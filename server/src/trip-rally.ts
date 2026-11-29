@@ -11,6 +11,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest, preHandlerHookHandl
 import { db } from './db.js';
 import { isOwnerEmail } from './trip-expenses.js';
 import { cleanSchedule, getSchedule, type SItem } from './trip-schedule.js';
+import { pushTo } from './trip-push.js';
 
 db.exec(`
   CREATE TABLE IF NOT EXISTS trip_rally (
@@ -102,6 +103,11 @@ export function registerRallyRoutes(
         .run(id, lat, lng, acc, tm, memo, uid, name, now);
       db.prepare("INSERT INTO trip_messages (uid, nick, kind, text, place, ts) VALUES (?, ?, 'text', ?, NULL, ?)").run(uid, name, text, now);
     })();
+    // 알림을 켠 가족(요청한 사람 제외)에게 잠금화면 알림 — 응답을 기다리지 않음
+    void pushTo({ exceptUid: uid }, {
+      title: '📍 여기로 집합', tag: 'rally', url: '/trip/#places',
+      body: `${name}님${tm ? ` · ${tm}까지` : ''}${memo ? ` · ${memo}` : ''}\n눌러서 위치·길찾기 보기`,
+    }, (s) => app.log.info(s)).catch(() => {});
     return reply.code(201).send({ active: view(getActive()) });
   });
 

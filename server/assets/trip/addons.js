@@ -1,5 +1,5 @@
 /* 가족여행 앱 덧붙임 기능 — 서버가 앱 화면 끝에 끼워 넣는 스크립트(비공개 index.html 수정 없이 동작).
- * ① 「여기로 집합」 ② 새 버전 알림 ③ 영수증 뷰어(아래 각 부분)
+ * ① 「여기로 집합」(+ 잠금화면 알림 켜기) ② 새 버전 알림 ③ 영수증 뷰어(아래 각 부분)
  * ── ① 여기로 집합 ──
  * - 장소 탭 맨 위: 진행 중인 집합 요청을 강조 카드(지도·길찾기·완료/취소)로, 없으면 「지금 내 위치로 집합 요청」 버튼
  * - 진행 중이면 장소 탭 버튼에 빨간 점
@@ -10,6 +10,7 @@
   if (window.__rallyLoaded) return; window.__rallyLoaded = true;
   var API = (window.TRIP_CONFIG && window.TRIP_CONFIG.apiBase) || 'api';
   var me = null, active = null, timer = null, busy = false, lastSig = '';
+  var notif = 'checking';   /* 알림 상태: checking | unsupported | ios-browser | off | denied | on | busy */
 
   var css = document.createElement('style');
   css.textContent = [
@@ -45,6 +46,8 @@
     '.rv-body{flex:1;overflow:auto;-webkit-overflow-scrolling:touch;padding:10px 8px calc(16px + env(safe-area-inset-bottom));display:flex;flex-direction:column;align-items:center;gap:10px}',
     '.rv-body img,.rv-body canvas{max-width:100%;height:auto;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.18);border-radius:4px}',
     '.rv-msg{margin:auto;color:var(--muted,#5b6f6b);font-size:14px;text-align:center;padding:24px;line-height:1.6}',
+    '.nt-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;color:var(--muted,#5b6f6b);padding:0 2px}',
+    '.nt-row span{flex:1;min-width:0}',
     '.rl-toast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#111827;color:#fff;border-radius:20px;padding:9px 16px;z-index:50;max-width:90%;width:max-content;font-size:14px}'
   ].join('');
   document.head.appendChild(css);
@@ -74,7 +77,7 @@
 
   function render() {
     var box = host(); if (!box) return;
-    var sig = JSON.stringify(active) + '|' + (me && me.id);
+    var sig = JSON.stringify(active) + '|' + (me && me.id) + '|' + notif;
     if (sig === lastSig && box.childNodes.length) { var a0 = box.querySelector('.rl-ago'); if (a0 && active) a0.textContent = ago(active.createdAt); return; }
     lastSig = sig; box.textContent = '';
     var tab = placesTab(); if (tab) tab.classList.toggle('rl-badge', !!active);
@@ -82,7 +85,7 @@
       var ask = el('div', 'rl-ask');
       ask.appendChild(el('p', '', '일행과 흩어졌나요? 지금 내 위치를 집합 장소로 알릴 수 있어요.'));
       var go = el('button', 'rl-btn go', '📍 여기로 집합'); go.type = 'button'; go.onclick = openSheet; ask.appendChild(go);
-      box.appendChild(ask); return;
+      box.appendChild(ask); box.appendChild(notifRow()); return;
     }
     var a = active, card = el('div', 'rl-on'); card.setAttribute('role', 'alert');
     var hd = el('div', 'rl-hd'); hd.appendChild(el('span', 'rl-dot')); hd.appendChild(el('span', '', '여기로 집합')); card.appendChild(hd);
@@ -103,7 +106,67 @@
     }
     card.appendChild(row);
     if (mine) card.appendChild(el('div', 'rl-sub', '「집합 완료」를 누르면 이 표시는 사라지고, 일정에 「여기서 집합」(시간·메모·위치)이 자동으로 기록돼요.'));
-    box.appendChild(card);
+    box.appendChild(card); box.appendChild(notifRow());
+  }
+
+  /* ── 잠금화면 알림(웹 푸시) ──
+   * 서비스워커(/trip/sw.js, 범위 /trip/) + 브라우저 푸시 구독 → 서버(api/push/*)에 저장.
+   * 「여기로 집합」이 만들어지면 서버가 알림을 켠 가족(보낸 사람 제외)에게 보낸다.
+   * 아이폰은 홈 화면에 추가한 앱(iOS 16.4+)에서만, 버튼을 눌러 직접 허용해야 함. */
+  var isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  var standalone = window.navigator.standalone === true || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
+  var swReg = null;
+  function b64ToBytes(b) { var s = atob((b + '==='.slice((b.length + 3) % 4)).replace(/-/g, '+').replace(/_/g, '/')), out = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) out[i] = s.charCodeAt(i); return out; }
+  function setNotif(v) { notif = v; lastSig = ''; render(); }
+  function sendSub(sub) { return req('/push/subscribe', { method: 'POST', body: { subscription: sub.toJSON ? sub.toJSON() : sub } }); }
+  function subscribe() {
+    return req('/push/key').then(function (j) {
+      return swReg.pushManager.getSubscription().then(function (old) {
+        if (old) return old;
+        return swReg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(j.key) });
+      });
+    }).then(sendSub);
+  }
+  function initNotif() {
+    if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
+      return setNotif(isIOS && !standalone ? 'ios-browser' : 'unsupported');
+    }
+    navigator.serviceWorker.register('/trip/sw.js', { scope: '/trip/' }).then(function () { return navigator.serviceWorker.ready; }).then(function (reg) {
+      swReg = reg;
+      if (Notification.permission === 'denied') return setNotif('denied');
+      if (Notification.permission !== 'granted') return setNotif('off');
+      // 이미 허용됨 → 구독을 서버와 다시 맞춤(기기·계정이 바뀌었거나 만료됐을 수 있음)
+      return subscribe().then(function () { setNotif('on'); }, function () { setNotif('off'); });
+    }).catch(function () { setNotif('unsupported'); });
+  }
+  function enableNotif() {
+    if (!swReg || notif === 'busy') return;
+    setNotif('busy');
+    Notification.requestPermission().then(function (p) {
+      if (p !== 'granted') return setNotif(p === 'denied' ? 'denied' : 'off');
+      return subscribe().then(function () { setNotif('on'); toast('알림을 켰어요. 「테스트」로 확인해 보세요'); });
+    }).catch(function () { setNotif('off'); toast('알림을 켜지 못했어요 — 잠시 후 다시 시도해 주세요'); });
+  }
+  function testNotif() {
+    req('/push/test', { method: 'POST' }).then(function (r) {
+      toast(r.ok ? '테스트 알림을 보냈어요 (잠금화면을 확인해 보세요)' : '보내지 못했어요 — 알림을 다시 켜 주세요', 3500);
+      if (!r.ok && !r.total) setNotif('off');
+    }).catch(function (e) { toast(e.message || '보내지 못했어요'); });
+  }
+  function notifRow() {
+    var row = el('div', 'nt-row');
+    if (notif === 'on') {
+      row.appendChild(el('span', '', '🔔 이 기기는 집합 알림을 받아요'));
+      var t = el('button', 'rl-btn', '테스트'); t.type = 'button'; t.onclick = testNotif; row.appendChild(t);
+    } else if (notif === 'off' || notif === 'busy') {
+      row.appendChild(el('span', '', '누가 「여기로 집합」을 보내면 잠금화면 알림으로 받을 수 있어요.'));
+      var b = el('button', 'rl-btn go', notif === 'busy' ? '켜는 중…' : '🔔 집합 알림 받기'); b.type = 'button'; b.disabled = notif === 'busy'; b.onclick = enableNotif; row.appendChild(b);
+    } else if (notif === 'denied') {
+      row.appendChild(el('span', '', '🔕 알림이 꺼져 있어요. 휴대폰 설정 → 알림에서 「시드니 여행」(또는 이 브라우저)을 허용해 주세요.'));
+    } else if (notif === 'ios-browser') {
+      row.appendChild(el('span', '', '🔔 아이폰은 「홈 화면에 추가」한 앱에서 열어야 집합 알림을 받을 수 있어요.'));
+    }
+    return row;
   }
 
   function load() {
@@ -281,6 +344,7 @@
   }, true);
   window.__tripOpenReceipt = openViewer;   /* 테스트용 */
 
+  initNotif();
   req('/me').then(function (j) { me = j; checkUpdate(j); }).catch(function () {}).then(function () { load(); loop(); });
   // 장소 탭이 다시 그려져도 카드가 유지되게(앱이 장소 목록을 새로 그릴 때)
   var mo = new MutationObserver(function () { if (!document.getElementById('rl-box')) { lastSig = ''; render(); } });
