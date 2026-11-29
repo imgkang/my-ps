@@ -1,5 +1,5 @@
 /* 가족여행 앱 덧붙임 기능 — 서버가 앱 화면 끝에 끼워 넣는 스크립트(비공개 index.html 수정 없이 동작).
- * ① 「여기로 집합」 ② 새 버전 알림(아래 「새 버전 알림」 부분)
+ * ① 「여기로 집합」 ② 새 버전 알림 ③ 영수증 뷰어(아래 각 부분)
  * ── ① 여기로 집합 ──
  * - 장소 탭 맨 위: 진행 중인 집합 요청을 강조 카드(지도·길찾기·완료/취소)로, 없으면 「지금 내 위치로 집합 요청」 버튼
  * - 진행 중이면 장소 탭 버튼에 빨간 점
@@ -38,6 +38,13 @@
     '.up-bar span{flex:1}.up-bar small{opacity:.7;margin-left:4px}',
     '.up-bar button{border:0;border-radius:999px;padding:7px 13px;font:inherit;font-size:13px;font-weight:700;cursor:pointer}',
     '.up-bar .up-go{background:var(--gold,#e3a91b);color:#2a1d00}.up-bar .up-x{background:transparent;color:#fff;opacity:.75;padding:7px 8px}',
+    '.rv-bg{position:fixed;inset:0;z-index:70;background:var(--bg,#f3f6f6);display:flex;flex-direction:column}',
+    '.rv-bar{display:flex;align-items:center;gap:8px;padding:calc(env(safe-area-inset-top) + 8px) 10px 8px;background:var(--accent,#0f6b4f);color:var(--accent-ink,#fff)}',
+    '.rv-bar b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px}',
+    '.rv-bar button,.rv-bar a{border:0;border-radius:999px;padding:8px 13px;font:inherit;font-size:14px;font-weight:700;background:rgba(255,255,255,.18);color:inherit;text-decoration:none;cursor:pointer;flex:none}',
+    '.rv-body{flex:1;overflow:auto;-webkit-overflow-scrolling:touch;padding:10px 8px calc(16px + env(safe-area-inset-bottom));display:flex;flex-direction:column;align-items:center;gap:10px}',
+    '.rv-body img,.rv-body canvas{max-width:100%;height:auto;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.18);border-radius:4px}',
+    '.rv-msg{margin:auto;color:var(--muted,#5b6f6b);font-size:14px;text-align:center;padding:24px;line-height:1.6}',
     '.rl-toast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#111827;color:#fff;border-radius:20px;padding:9px 16px;z-index:50;max-width:90%;width:max-content;font-size:14px}'
   ].join('');
   document.head.appendChild(css);
@@ -173,6 +180,106 @@
   window.addEventListener('pageshow', function (e) { if (e.persisted) pollUpdate(); });   /* 뒤로가기 캐시로 되살아난 화면 */
   setInterval(pollUpdate, 60000);
   window.__tripCheckUpdate = pollUpdate;   /* 테스트·수동 확인용 */
+
+  /* ── ③ 영수증 뷰어 ──
+   * 홈 화면 앱(특히 아이폰)에서 영수증 링크를 그대로 열면 앱 창이 파일로 바뀌고 뒤로가기도 없어 돌아올 수 없었음.
+   * → 영수증 링크(…/api/receipts/<id>) 클릭을 가로채 앱 안 전체 화면 뷰어로 연다. 「✕ 닫기」·안드로이드 뒤로가기로 닫힘.
+   *   사진은 그대로, PDF 는 pdf.js(서버에 함께 넣은 3.11.174)로 모든 페이지를 그림. 「공유」로 다른 앱에 보내기·저장. */
+  var RC_RE = /\/trip\/api\/receipts\/([A-Za-z0-9_-]+)$/;
+  var PDFJS = '/trip/vendor/pdfjs/';
+  var viewer = null;
+  function loadPdfJs() {
+    if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+    return new Promise(function (ok, fail) {
+      var sc = document.createElement('script'); sc.src = PDFJS + 'pdf.min.js';
+      sc.onload = function () { if (!window.pdfjsLib) return fail(new Error('pdf.js')); window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.js'; ok(window.pdfjsLib); };
+      sc.onerror = function () { fail(new Error('pdf.js 를 불러오지 못했어요')); };
+      document.head.appendChild(sc);
+    });
+  }
+  function closeViewer(fromPop) {
+    if (!viewer) return;
+    var v = viewer; viewer = null;
+    v.bg.remove(); document.body.style.overflow = v.ov;
+    v.urls.forEach(function (u) { URL.revokeObjectURL(u); });
+    if (!fromPop && history.state && history.state.tripViewer) history.back();
+  }
+  window.addEventListener('popstate', function () { if (viewer) closeViewer(true); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && viewer) closeViewer(false); });
+  function openViewer(url, name) {
+    closeViewer(false);
+    var bg = el('div', 'rv-bg'); bg.setAttribute('role', 'dialog'); bg.setAttribute('aria-modal', 'true'); bg.setAttribute('aria-label', name);
+    var bar = el('div', 'rv-bar'), x = el('button', '', '✕ 닫기'); x.type = 'button'; x.onclick = function () { closeViewer(false); };
+    bar.appendChild(x); bar.appendChild(el('b', '', name));
+    var share = el('button', '', '공유'); share.type = 'button'; share.hidden = true; bar.appendChild(share);
+    var body = el('div', 'rv-body'), msg = el('div', 'rv-msg', '불러오는 중…'); body.appendChild(msg);
+    bg.appendChild(bar); bg.appendChild(body); document.body.appendChild(bg);
+    viewer = { bg: bg, urls: [], ov: document.body.style.overflow };
+    document.body.style.overflow = 'hidden';
+    try { history.pushState({ tripViewer: 1 }, '', location.href); } catch (_) {}
+    x.focus();
+    var mine = viewer;
+    fetch(url, { credentials: 'same-origin' }).then(function (r) {
+      if (!r.ok) throw new Error(r.status === 401 ? '로그인이 필요해요. 새로고침해 주세요.' : '파일을 불러오지 못했어요 (' + r.status + ')');
+      return r.blob();
+    }).then(function (blob) {
+      if (viewer !== mine) return;
+      var type = blob.type || '';
+      // 공유(카톡·파일 앱 저장 등) — 지원 기기만, 아니면 내려받기 링크
+      try {
+        var file = new File([blob], name, { type: type });
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          share.hidden = false;
+          share.onclick = function () { navigator.share({ files: [file], title: name }).catch(function () {}); };
+        } else {
+          var u0 = URL.createObjectURL(blob); mine.urls.push(u0);
+          var dl = el('a', '', '저장'); dl.href = u0; dl.download = name; bar.replaceChild(dl, share);
+        }
+      } catch (_) {}
+      if (/^image\//.test(type)) {
+        var u = URL.createObjectURL(blob); mine.urls.push(u);
+        var img = el('img'); img.alt = name; img.src = u;
+        img.onerror = function () { msg.textContent = '이 기기에서는 이 사진 형식(' + type + ')을 표시할 수 없어요. 「공유」·「저장」으로 다른 앱에서 열어 주세요.'; if (!msg.parentNode) body.appendChild(msg); img.remove(); };
+        msg.remove(); body.appendChild(img); return;
+      }
+      if (type !== 'application/pdf') { msg.textContent = '미리보기를 지원하지 않는 파일이에요. 「공유」·「저장」으로 열어 주세요.'; return; }
+      return blob.arrayBuffer().then(function (buf) {
+        return loadPdfJs().then(function (lib) {
+          return lib.getDocument({ data: new Uint8Array(buf), cMapUrl: PDFJS + 'cmaps/', cMapPacked: true }).promise;
+        });
+      }).then(function (pdf) {
+        if (viewer !== mine) return;
+        msg.textContent = '페이지 그리는 중… (총 ' + pdf.numPages + '쪽)';
+        var w = Math.max(280, body.clientWidth - 16), dpr = Math.min(window.devicePixelRatio || 1, 3), n = 0;
+        function next() {
+          if (viewer !== mine || n >= pdf.numPages) { if (viewer === mine) msg.remove(); return; }
+          n++;
+          return pdf.getPage(n).then(function (page) {
+            var v1 = page.getViewport({ scale: 1 }), vp = page.getViewport({ scale: (w / v1.width) * dpr });
+            var c = document.createElement('canvas'); c.width = Math.floor(vp.width); c.height = Math.floor(vp.height);
+            c.style.width = Math.floor(vp.width / dpr) + 'px'; c.setAttribute('aria-label', name + ' ' + n + '쪽');
+            body.insertBefore(c, msg);
+            return page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+          }).then(next);
+        }
+        return next();
+      });
+    }).catch(function (e) {
+      if (viewer !== mine) return;
+      msg.textContent = (e && e.message) || '파일을 열지 못했어요';
+      if (!msg.parentNode) body.appendChild(msg);
+    });
+  }
+  // 영수증 링크 클릭 가로채기(앱의 일정 화면·편집 창 어디서든). 새 창(target=_blank) 대신 뷰어.
+  document.addEventListener('click', function (e) {
+    if (e.defaultPrevented || e.button > 0 || e.metaKey || e.ctrlKey || e.shiftKey) return;
+    var a = e.target && e.target.closest && e.target.closest('a[href]'); if (!a) return;
+    var path; try { path = new URL(a.href, location.href).pathname; } catch (_) { return; }
+    if (!RC_RE.test(path)) return;
+    e.preventDefault(); e.stopPropagation();
+    openViewer(a.href, (a.textContent || '영수증').replace(/^\s*📎\s*/, '').trim() || '영수증');
+  }, true);
+  window.__tripOpenReceipt = openViewer;   /* 테스트용 */
 
   req('/me').then(function (j) { me = j; checkUpdate(j); }).catch(function () {}).then(function () { load(); loop(); });
   // 장소 탭이 다시 그려져도 카드가 유지되게(앱이 장소 목록을 새로 그릴 때)
