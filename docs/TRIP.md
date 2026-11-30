@@ -3,7 +3,7 @@
 `https://mypm.growpension.com/trip/` 에서 서비스. 서버 코드는 `server/src/trip.ts`.
 
 ## 버전
-MyPM 과 별도로 관리한다. 기준값: `server/src/trip.ts` 의 `TRIP_VERSION` (현재 `v0.015`).
+MyPM 과 별도로 관리한다. 기준값: `server/src/trip.ts` 의 `TRIP_VERSION` (현재 `v0.016`).
 확인 방법: 로그인 화면 하단 표기, `GET /trip/api/me` 의 `version`, 모든 `/trip` 응답의 `X-Trip-Version` 헤더.
 여행앱만 바뀐 배포에서는 MyPM 버전(sw.js `CACHE_NAME` 등)을 올리지 않는다.
 
@@ -100,6 +100,18 @@ server/private/trip/
 - 사진은 그대로, PDF 는 pdf.js 로 모든 페이지를 canvas 로 그림. 「공유」(Web Share, 지원 기기) 또는 「저장」.
 - pdf.js 3.11.174(Apache-2.0)는 `server/assets/trip/vendor/pdfjs-3.11.174/`에 함께 넣어 `/trip/vendor/pdfjs/*` 로 직접 서빙
   (외부 CDN 의존 없음 · 한국어 PDF 용 cmap 만 포함: Adobe-Korea1·KSC·UniKS). 경로에 버전이 있어 30일 캐시.
+
+## 잠금화면 알림 — 웹 푸시 (v0.016~)
+「여기로 집합」이 만들어지면 알림을 켠 가족(보낸 사람 제외)의 휴대폰에 잠금화면 알림. 누르면 앱의 장소 탭.
+- 서버 `server/src/trip-push.ts`: 외부 패키지 없이 Node crypto 로 RFC 8291(aes128gcm 암호화) + RFC 8292(VAPID ES256 서명) 구현.
+  (자동 배포가 npm install 을 하지 않으므로 새 의존성 추가 안 함)
+- VAPID 개인키는 처음 쓸 때 생성해 **DB `app_meta.trip_vapid_private`** 에 저장(코드·저장소에 없음). 이 값이 바뀌면 모든 기기가 알림을 다시 켜야 함 → DB 백업 필수.
+  VAPID `sub` 은 사용자 이메일 대신 사이트 주소(`TRIP_PUSH_SUBJECT` 로 변경 가능).
+- 구독 저장 `trip_push_subs`(endpoint·키·uid). 알림 서버가 404/410 을 주면 만료로 보고 자동 삭제.
+- 서비스워커 `/trip/sw.js`(`server/assets/trip/sw.js`, 범위 /trip/, 공개) — 푸시 → 알림 표시, 알림 클릭 → 열린 앱으로 이동/새로 열기. fetch 는 가로채지 않음.
+- 화면(addons.js, 장소 탭 집합 카드 아래): 「🔔 집합 알림 받기」(권한 요청 + 구독) / 「테스트」 / 차단·미지원 안내.
+  **아이폰은 홈 화면에 추가한 앱(iOS 16.4+)에서만** 가능 — 사파리 탭에서는 안내만 표시.
+- API: `GET /trip/api/push/key`, `POST /trip/api/push/subscribe|unsubscribe|test`.
 
 ## 경비 탭 (소유자 전용)
 기존 `trip.html` 경비 페이지를 여행앱 「경비」 탭으로 옮김(`trip.html` 은 MyPM v0.700 에서 삭제). 데이터는 서버 DB(`trip_expenses`, `trip_expense_settings`).
