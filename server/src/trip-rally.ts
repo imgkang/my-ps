@@ -103,12 +103,15 @@ export function registerRallyRoutes(
         .run(id, lat, lng, acc, tm, memo, uid, name, now);
       db.prepare("INSERT INTO trip_messages (uid, nick, kind, text, place, ts) VALUES (?, ?, 'text', ?, NULL, ?)").run(uid, name, text, now);
     })();
-    // 알림을 켠 가족(요청한 사람 제외)에게 잠금화면 알림 — 응답을 기다리지 않음
-    void pushTo({ exceptUid: uid }, {
+    // 알림을 켠 가족(요청한 사람 제외)에게 잠금화면 알림. 몇 명에게 갔는지 보낸 사람에게 알려 주려고
+    // 최대 6초까지 결과를 기다리고, 그보다 오래 걸리면 '보내는 중'으로 응답(전송은 계속됨).
+    const sending = pushTo({ exceptUid: uid }, {
       title: '📍 여기로 집합', tag: 'rally', url: '/trip/#places',
       body: `${name}님${tm ? ` · ${tm}까지` : ''}${memo ? ` · ${memo}` : ''}\n눌러서 위치·길찾기 보기`,
-    }, (s) => app.log.info(s)).catch(() => {});
-    return reply.code(201).send({ active: view(getActive()) });
+    }, (s) => app.log.info(s)).catch(() => null);
+    const r = await Promise.race([sending, new Promise<'slow'>((ok) => setTimeout(() => ok('slow'), 6000))]);
+    const notify = r === 'slow' ? { pending: true } : r ? { people: r.people, devices: r.total, okPeople: r.okPeople, ok: r.ok, fail: r.fail } : { error: true };
+    return reply.code(201).send({ active: view(getActive()), notify });
   });
 
   const end = (status: 'done' | 'cancelled') => async (req: FastifyRequest, reply: FastifyReply) => {

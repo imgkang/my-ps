@@ -190,6 +190,17 @@
     }).catch(function (e) { toast(e.message || '처리하지 못했어요'); load(); }).then(function () { busy = false; });
   }
 
+  // 보낸 사람에게: 잠금화면 알림이 몇 명(기기 몇 대)에게 갔는지
+  function notifyText(n) {
+    var base = '집합 위치를 알렸어요 · ';
+    if (!n || n.error) return base + '채팅에 남겼어요 (알림 전송 결과는 확인하지 못했어요)';
+    if (n.pending) return base + '알림을 보내는 중이에요 · 채팅에도 남겼어요';
+    if (!n.devices) return base + '알림을 켠 가족이 아직 없어요 — 채팅에만 남겼어요';
+    if (!n.ok) return base + '알림을 보내지 못했어요(' + n.devices + '대) — 채팅에는 남겼어요';
+    return base + '알림을 ' + n.okPeople + '명(기기 ' + n.ok + '대)에게 보냈어요' + (n.fail ? ' · ' + n.fail + '대 실패' : '');
+  }
+  window.__tripNotifyText = notifyText;   /* 테스트용 */
+
   function openSheet() {
     if (!navigator.geolocation) { toast('이 기기에서는 위치를 쓸 수 없어요'); return; }
     var bg = el('div', 'rl-sheet-bg'), sh = el('div', 'rl-sheet'); bg.appendChild(sh);
@@ -216,7 +227,7 @@
     send.onclick = function () {
       if (!pos || busy) return; busy = true; send.disabled = true;
       req('/rally', { method: 'POST', body: { lat: pos.lat, lng: pos.lng, acc: pos.acc, tm: tm.value || '', memo: memo.value.trim(), nick: nick() } })
-        .then(function (j) { active = j.active; lastSig = ''; render(); bg.remove(); toast('집합 위치를 알렸어요 (채팅에도 남겼어요)'); })
+        .then(function (j) { active = j.active; lastSig = ''; render(); bg.remove(); toast(notifyText(j.notify), 5000); })
         .catch(function (e) { toast(e.message || '보내지 못했어요'); send.disabled = false; })
         .then(function () { busy = false; });
     };
