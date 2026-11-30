@@ -33,10 +33,11 @@ import { registerExpenseRoutes, isOwnerEmail } from './trip-expenses.js';
 import { registerScheduleRoutes, schedulePlaceKeys } from './trip-schedule.js';
 import { registerRallyRoutes } from './trip-rally.js';
 import { registerPushRoutes } from './trip-push.js';
+import { registerLiveRoutes } from './trip-live.js';
 
 // 여행앱 버전 — MyPM(v0.xxx)과 별개로 관리한다. 여행앱 서버 코드를 바꿀 때마다 +0.001.
 // (MyPM 버전·sw.js CACHE_NAME 은 MyPM 파일이 바뀔 때만 올린다)
-export const TRIP_VERSION = 'v0.017';
+export const TRIP_VERSION = 'v0.018';
 
 const BASE = env.TRIP_BASE;
 const COOKIE = 'trip_sess';
@@ -567,6 +568,8 @@ export default async function tripRoutes(app: FastifyInstance) {
   registerRallyRoutes(app, api, { requireTripAuth, requireSameOrigin, user: (req) => tripUser(req) });
   // ── 웹 푸시 알림 ──
   registerPushRoutes(app, api, { requireTripAuth, requireSameOrigin, user: (req) => tripUser(req) }, { allowHttpEndpoint: env.TRIP_COOKIE_INSECURE });
+  // ── 내 위치 알리기 ──
+  registerLiveRoutes(app, api, { requireTripAuth, requireSameOrigin, user: (req) => tripUser(req) });
 
   // ── 경비 (소유자 전용) ──
   registerExpenseRoutes(app, api, { requireTripAuth, requireSameOrigin, email: (req) => tripUser(req).email });
@@ -604,6 +607,17 @@ export default async function tripRoutes(app: FastifyInstance) {
   });
   // 영수증 뷰어용 PDF 라이브러리(pdf.js 3.11.174, Apache-2.0) — 저장소에 함께 넣어 직접 서빙(외부 CDN 의존 없음).
   // 경로에 버전이 있어 오래 캐시해도 안전. 파일명은 안전한 문자만, 하위 폴더는 cmaps 만 허용.
+  // 「내 위치 알리기」 지도 라이브러리(Leaflet 1.9.4, BSD-2) — 저장소에 함께 넣어 직접 서빙
+  app.get(`${BASE}/vendor/leaflet/*`, async (req, reply) => {
+    const rel = String((req.params as any)['*'] ?? '');
+    if (!/^(images\/)?[A-Za-z0-9._-]+\.(js|css|png)$/.test(rel) || rel.includes('..')) return reply.code(404).send('not found');
+    try {
+      const buf = await readFile(resolve(ASSET_DIR, 'vendor', 'leaflet-1.9.4', rel));
+      reply.header('Cache-Control', 'public, max-age=2592000, immutable');
+      const t = rel.endsWith('.js') ? 'text/javascript; charset=utf-8' : rel.endsWith('.css') ? 'text/css; charset=utf-8' : 'image/png';
+      return reply.type(t).send(buf);
+    } catch { return reply.code(404).send('not found'); }
+  });
   app.get(`${BASE}/vendor/pdfjs/*`, async (req, reply) => {
     const rel = String((req.params as any)['*'] ?? '');
     if (!/^(cmaps\/)?[A-Za-z0-9._-]+\.(js|bcmap)$/.test(rel) || rel.includes('..')) return reply.code(404).send('not found');

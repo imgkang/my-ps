@@ -3,7 +3,7 @@
 `https://mypm.growpension.com/trip/` 에서 서비스. 서버 코드는 `server/src/trip.ts`.
 
 ## 버전
-MyPM 과 별도로 관리한다. 기준값: `server/src/trip.ts` 의 `TRIP_VERSION` (현재 `v0.017`).
+MyPM 과 별도로 관리한다. 기준값: `server/src/trip.ts` 의 `TRIP_VERSION` (현재 `v0.018`).
 확인 방법: 로그인 화면 하단 표기, `GET /trip/api/me` 의 `version`, 모든 `/trip` 응답의 `X-Trip-Version` 헤더.
 여행앱만 바뀐 배포에서는 MyPM 버전(sw.js `CACHE_NAME` 등)을 올리지 않는다.
 
@@ -114,6 +114,17 @@ server/private/trip/
 - API: `GET /trip/api/push/key`, `POST /trip/api/push/subscribe|unsubscribe|test`.
 - 보낸 사람에게 결과 표시(v0.017): `POST /trip/api/rally` 가 최대 6초 전송 결과를 기다려 `notify`({people, devices, okPeople, ok, fail} 또는 {pending})를 돌려주고,
   화면에 「알림을 N명(기기 M대)에게 보냈어요」 / 「알림을 켠 가족이 아직 없어요 — 채팅에만 남겼어요」 등. 보낸 사람 본인 기기는 대상이 아님.
+
+## 내 위치 알리기 (v0.018~)
+장소 탭 「여기로 집합」 바로 아래. 켠 가족끼리 서로의 현재 위치를 **한 지도**에서 본다(여기로 집합 지점은 ⭐).
+- 서버 `server/src/trip-live.ts`: `GET|POST|DELETE /trip/api/live`. 테이블 `trip_live` 에 사람마다 **최신 위치 1건만**(이력 없음).
+  끄면 즉시 삭제, 2시간 갱신이 없으면 자동 삭제. 같은 사람 8초에 1번까지.
+- 화면(addons.js): 켜기 스위치(이 기기에 기억 → 다시 열면 이어서), `watchPosition` 으로 15초마다·앱 복귀 시 전송, 12초마다 가족 위치 조회.
+  사람별 색 마커(이름 첫 글자)·정확도 원·「N분 전」, 10분 넘으면 흐리게. 목록 칩 누르면 그 사람으로 이동, 「모두 보기」.
+- **한계: 웹앱은 화면이 꺼지거나 앱이 뒤로 가면 위치를 보낼 수 없다** → 앱이 열려 있는 동안만 실시간.
+- 지도: Leaflet 1.9.4(BSD-2)를 `server/assets/trip/vendor/leaflet-1.9.4/`에 넣어 `/trip/vendor/leaflet/*` 로 서빙,
+  바탕 지도는 OpenStreetMap 타일(무료, 출처 표기 필수 — 지도 오른쪽 아래). 구글 지도는 여러 명을 한 지도에 그리려면 유료 키가 필요해 쓰지 않음.
+- 주의: 지도 크기가 0(다른 탭)일 때 맞추면 마커가 지도 밖에 그려짐 → 보일 때(ResizeObserver) 맞춤. Leaflet 은 한 번만 불러옴.
 
 ## 경비 탭 (소유자 전용)
 기존 `trip.html` 경비 페이지를 여행앱 「경비」 탭으로 옮김(`trip.html` 은 MyPM v0.700 에서 삭제). 데이터는 서버 DB(`trip_expenses`, `trip_expense_settings`).
