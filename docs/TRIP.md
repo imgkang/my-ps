@@ -3,7 +3,7 @@
 `https://mypm.growpension.com/trip/` 에서 서비스. 서버 코드는 `server/src/trip.ts`.
 
 ## 버전
-MyPM 과 별도로 관리한다. 기준값: `server/src/trip.ts` 의 `TRIP_VERSION` (현재 `v0.016`).
+MyPM 과 별도로 관리한다. 기준값: `server/src/trip.ts` 의 `TRIP_VERSION` (현재 `v0.017`).
 확인 방법: 로그인 화면 하단 표기, `GET /trip/api/me` 의 `version`, 모든 `/trip` 응답의 `X-Trip-Version` 헤더.
 여행앱만 바뀐 배포에서는 MyPM 버전(sw.js `CACHE_NAME` 등)을 올리지 않는다.
 
@@ -112,6 +112,8 @@ server/private/trip/
 - 화면(addons.js, 장소 탭 집합 카드 아래): 「🔔 집합 알림 받기」(권한 요청 + 구독) / 「테스트」 / 차단·미지원 안내.
   **아이폰은 홈 화면에 추가한 앱(iOS 16.4+)에서만** 가능 — 사파리 탭에서는 안내만 표시.
 - API: `GET /trip/api/push/key`, `POST /trip/api/push/subscribe|unsubscribe|test`.
+- 보낸 사람에게 결과 표시(v0.017): `POST /trip/api/rally` 가 최대 6초 전송 결과를 기다려 `notify`({people, devices, okPeople, ok, fail} 또는 {pending})를 돌려주고,
+  화면에 「알림을 N명(기기 M대)에게 보냈어요」 / 「알림을 켠 가족이 아직 없어요 — 채팅에만 남겼어요」 등. 보낸 사람 본인 기기는 대상이 아님.
 
 ## 경비 탭 (소유자 전용)
 기존 `trip.html` 경비 페이지를 여행앱 「경비」 탭으로 옮김(`trip.html` 은 MyPM v0.700 에서 삭제). 데이터는 서버 DB(`trip_expenses`, `trip_expense_settings`).

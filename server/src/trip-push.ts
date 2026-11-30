@@ -93,16 +93,17 @@ export async function pushTo(filter: { exceptUid?: string; onlyUid?: string }, m
   const all = db.prepare('SELECT endpoint, uid, p256dh, auth FROM trip_push_subs').all() as Sub[];
   const subs = all.filter((s) => (!filter.exceptUid || s.uid !== filter.exceptUid) && (!filter.onlyUid || s.uid === filter.onlyUid));
   let ok = 0, gone = 0, fail = 0;
+  const okUids = new Set<string>();
   await Promise.all(subs.map(async (s) => {
     try {
       const st = await sendOne(s, msg);
-      if (st >= 200 && st < 300) { ok++; db.prepare('UPDATE trip_push_subs SET last_ok = ? WHERE endpoint = ?').run(Date.now(), s.endpoint); }
+      if (st >= 200 && st < 300) { ok++; okUids.add(s.uid); db.prepare('UPDATE trip_push_subs SET last_ok = ? WHERE endpoint = ?').run(Date.now(), s.endpoint); }
       else if (st === 404 || st === 410) { gone++; db.prepare('DELETE FROM trip_push_subs WHERE endpoint = ?').run(s.endpoint); }
       else fail++;
     } catch { fail++; }
   }));
   log?.(`[trip-push] ${msg.tag ?? ''} 대상 ${subs.length} · 성공 ${ok} · 만료삭제 ${gone} · 실패 ${fail}`);
-  return { total: subs.length, ok, gone, fail };
+  return { total: subs.length, people: new Set(subs.map((s) => s.uid)).size, ok, okPeople: okUids.size, gone, fail };
 }
 
 const ENDPOINT_RE = /^https:\/\/[A-Za-z0-9.-]+(:\d+)?\/\S{1,1500}$/;
