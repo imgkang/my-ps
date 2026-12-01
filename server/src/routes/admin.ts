@@ -1,8 +1,8 @@
 // 관리자 API — 서버 상태 조회 및 재시작
 // 모든 엔드포인트는 UPDATE_TOKEN 으로 보호됨.
 import type { FastifyInstance } from 'fastify';
-import { readFileSync, existsSync, statSync, openSync, readSync, closeSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { readFileSync, existsSync, statSync, openSync, readSync, closeSync, writeFileSync, mkdirSync } from 'node:fs';
+import { resolve, dirname } from 'node:path';
 import { exec } from 'node:child_process';
 import { env } from '../env.js';
 import { db } from '../db.js';
@@ -391,5 +391,40 @@ export default async function adminRoutes(app: FastifyInstance) {
       app.log.error(`[admin] 여행앱 파일 저장 실패: ${name} ${e?.message}`);
       return reply.code(500).send({ error: '저장 실패 — 서버 로그 확인' });
     }
+  });
+
+  // ── 여행앱 채팅 비우기 (가족에게 배포하기 전 테스트 메시지 정리 등) ──
+  // GET  /api/admin/trip-chat            → { count, last }  메시지 수·마지막 메시지 시각
+  // POST /api/admin/trip-chat/clear      body: { confirm: '채팅삭제' }  → 지우기 전에 DB 폴더에 JSON 백업 후 전부 삭제
+  //  - 메시지 번호(AUTOINCREMENT)는 되돌리지 않는다: 열려 있는 앱이 '마지막으로 받은 번호' 이후만 가져오므로,
+  //    번호가 1부터 다시 시작하면 새 메시지를 못 받는다.
+  const chatCount = () => {
+    try { return db.prepare('SELECT COUNT(*) AS c, MAX(ts) AS last FROM trip_messages').get() as { c: number; last: number | null }; }
+    catch { return { c: 0, last: null }; }
+  };
+  app.get('/api/admin/trip-chat', async (req, reply) => {
+    if (!checkToken(req, reply)) return;
+    reply.header('Cache-Control', 'no-store');
+    const r = chatCount();
+    return { count: r.c, last: r.last };
+  });
+  app.post('/api/admin/trip-chat/clear', async (req, reply) => {
+    if (!checkToken(req, reply)) return;
+    reply.header('Cache-Control', 'no-store');
+    if ((req.body as any)?.confirm !== '채팅삭제') return reply.code(400).send({ error: "확인 문구 '채팅삭제' 가 필요합니다" });
+    const rows = db.prepare('SELECT id, uid, nick, kind, text, place, ts FROM trip_messages ORDER BY id').all();
+    if (!rows.length) return { ok: true, deleted: 0, backup: null };
+    const dir = dirname(resolve(env.DB_PATH));
+    mkdirSync(dir, { recursive: true });
+    const name = `trip-chat-backup-${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
+    try {
+      writeFileSync(resolve(dir, name), JSON.stringify({ exportedAt: new Date().toISOString(), messages: rows }, null, 1), 'utf8');
+    } catch (e: any) {
+      app.log.error(`[admin] 채팅 백업 실패 — 삭제 중단: ${e?.message}`);
+      return reply.code(500).send({ error: '백업 파일을 만들지 못해 삭제하지 않았습니다' });
+    }
+    const deleted = db.prepare('DELETE FROM trip_messages').run().changes;
+    app.log.info(`[admin] 여행앱 채팅 비움: ${deleted}건 (백업 ${name})`);
+    return { ok: true, deleted, backup: name };
   });
 }
