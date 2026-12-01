@@ -399,7 +399,7 @@ export default async function adminRoutes(app: FastifyInstance) {
   //  - 메시지 번호(AUTOINCREMENT)는 되돌리지 않는다: 열려 있는 앱이 '마지막으로 받은 번호' 이후만 가져오므로,
   //    번호가 1부터 다시 시작하면 새 메시지를 못 받는다.
   const chatCount = () => {
-    try { return db.prepare('SELECT COUNT(*) AS c, MAX(ts) AS last FROM trip_messages').get() as { c: number; last: number | null }; }
+    try { return db.prepare('SELECT COUNT(*) AS c, MAX(ts) AS last FROM trip_messages WHERE deleted = 0').get() as { c: number; last: number | null }; }
     catch { return { c: 0, last: null }; }
   };
   app.get('/api/admin/trip-chat', async (req, reply) => {

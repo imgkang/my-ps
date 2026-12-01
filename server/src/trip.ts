@@ -37,7 +37,7 @@ import { registerLiveRoutes } from './trip-live.js';
 
 // 여행앱 버전 — MyPM(v0.xxx)과 별개로 관리한다. 여행앱 서버 코드를 바꿀 때마다 +0.001.
 // (MyPM 버전·sw.js CACHE_NAME 은 MyPM 파일이 바뀔 때만 올린다)
-export const TRIP_VERSION = 'v0.020';
+export const TRIP_VERSION = 'v0.021';
 
 const BASE = env.TRIP_BASE;
 const COOKIE = 'trip_sess';
@@ -246,11 +246,26 @@ function rateLimited(uid: number): boolean {
   return false;
 }
 
-type MessageRow = { id: number; uid: string; nick: string; kind: string; text: string; place: string | null; ts: number };
+// 메시지 수정·삭제(v0.021): 본인 메시지만. 삭제는 표시만(deleted=1, 내용 비움), changed_at 은 바뀐 순서 번호.
+// 열려 있는 앱은 GET /messages?after=<마지막 id>&since=<마지막 chg> 로 새 메시지 + 그 사이 수정·삭제(changes)를 함께 받는다.
+{
+  const cols = new Set((db.prepare('PRAGMA table_info(trip_messages)').all() as { name: string }[]).map((c) => c.name));
+  if (!cols.has('edited_at')) db.exec('ALTER TABLE trip_messages ADD COLUMN edited_at INTEGER');
+  if (!cols.has('deleted')) db.exec('ALTER TABLE trip_messages ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0');
+  if (!cols.has('changed_at')) db.exec('ALTER TABLE trip_messages ADD COLUMN changed_at INTEGER');
+  db.exec('CREATE INDEX IF NOT EXISTS trip_messages_changed ON trip_messages(changed_at)');
+}
+type MessageRow = { id: number; uid: string; nick: string; kind: string; text: string; place: string | null; ts: number; edited_at?: number | null };
 function toMessage(r: MessageRow) {
   const m: Record<string, unknown> = { id: r.id, uid: r.uid, nick: r.nick, kind: r.kind, text: r.text, ts: r.ts };
   if (r.place) m.place = r.place;
+  if (r.edited_at) m.edited = r.edited_at;
   return m;
+}
+// 바뀐 순서 번호 — 같은 밀리초에 두 번 바뀌어도 겹치지 않게 항상 이전 값보다 크게
+function nextChg(): number {
+  const r = db.prepare('SELECT COALESCE(MAX(changed_at), 0) AS m FROM trip_messages').get() as { m: number };
+  return Math.max(Date.now(), r.m + 1);
 }
 
 // ── 정적 파일 ──
@@ -496,9 +511,21 @@ export default async function tripRoutes(app: FastifyInstance) {
     const after = raw === undefined || raw === '' ? 0 : Number(raw);
     if (!Number.isSafeInteger(after) || after < 0) return reply.code(400).send({ error: 'bad after' });
     const rows = db
-      .prepare('SELECT id, uid, nick, kind, text, place, ts FROM trip_messages WHERE id > ? ORDER BY id ASC LIMIT ?')
+      .prepare('SELECT id, uid, nick, kind, text, place, ts, edited_at FROM trip_messages WHERE id > ? AND deleted = 0 ORDER BY id ASC LIMIT ?')
       .all(after, MAX_PAGE) as MessageRow[];
-    return { messages: rows.map(toMessage) };
+    const chg = (db.prepare('SELECT COALESCE(MAX(changed_at), 0) AS m FROM trip_messages').get() as { m: number }).m;
+    const out: Record<string, unknown> = { messages: rows.map(toMessage), chg };
+    // since 를 보내면 그 뒤 수정·삭제된 메시지 목록도(앱이 이미 화면에 들고 있는 메시지 갱신용)
+    const rawSince = (req.query as any)?.since;
+    if (rawSince !== undefined && rawSince !== '') {
+      const since = Number(rawSince);
+      if (!Number.isSafeInteger(since) || since < 0) return reply.code(400).send({ error: 'bad since' });
+      const ch = db
+        .prepare('SELECT id, text, edited_at, deleted FROM trip_messages WHERE changed_at > ? AND id <= ? ORDER BY changed_at ASC LIMIT 500')
+        .all(since, after) as { id: number; text: string; edited_at: number | null; deleted: number }[];
+      out.changes = ch.map((c) => (c.deleted ? { id: c.id, deleted: true } : { id: c.id, text: c.text, edited: c.edited_at }));
+    }
+    return out;
   });
 
   app.post(
@@ -533,6 +560,40 @@ export default async function tripRoutes(app: FastifyInstance) {
       return reply
         .code(201)
         .send(toMessage({ id: Number(info.lastInsertRowid), uid, nick, kind, text, place, ts }));
+    }
+  );
+
+  // 내 메시지 수정 (글 메시지만 — 장소 카드는 삭제만)
+  const ownMsg = (req: FastifyRequest, reply: FastifyReply) => {
+    const id = Number((req.params as any).id);
+    if (!Number.isSafeInteger(id) || id < 1) { reply.code(400).send({ error: 'bad id' }); return null; }
+    const r = db.prepare('SELECT id, uid, nick, kind, text, place, ts, edited_at, deleted FROM trip_messages WHERE id = ?').get(id) as (MessageRow & { deleted: number }) | undefined;
+    if (!r || r.deleted) { reply.code(404).send({ error: '없는 메시지예요' }); return null; }
+    if (r.uid !== String(tripUser(req).id)) { reply.code(403).send({ error: '내가 쓴 메시지만 수정·삭제할 수 있어요' }); return null; }
+    return r;
+  };
+  app.put(
+    `${api}/messages/:id`,
+    { preHandler: [requireSameOrigin, requireTripAuth], bodyLimit: BODY_LIMIT },
+    async (req, reply) => {
+      const r = ownMsg(req, reply); if (!r) return;
+      if (r.kind !== 'text') return reply.code(400).send({ error: '장소 카드는 고칠 수 없어요(삭제만 가능)' });
+      const b = req.body as any;
+      const text = typeof b?.text === 'string' ? clean(b.text, true).trim() : '';
+      if (len(text) < 1 || len(text) > 1000) return reply.code(400).send({ error: 'bad text' });
+      if (rateLimited(tripUser(req).id)) return reply.code(429).send({ error: 'rate limited' });
+      const now = Date.now();
+      db.prepare('UPDATE trip_messages SET text = ?, edited_at = ?, changed_at = ? WHERE id = ?').run(text, now, nextChg(), r.id);
+      return toMessage({ ...r, text, edited_at: now });
+    }
+  );
+  app.delete(
+    `${api}/messages/:id`,
+    { preHandler: [requireSameOrigin, requireTripAuth] },
+    async (req, reply) => {
+      const r = ownMsg(req, reply); if (!r) return;
+      db.prepare("UPDATE trip_messages SET deleted = 1, text = '', place = NULL, changed_at = ? WHERE id = ?").run(nextChg(), r.id);
+      return { ok: true, id: r.id };
     }
   );
 
