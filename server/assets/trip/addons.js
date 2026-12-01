@@ -1,5 +1,5 @@
 /* 가족여행 앱 덧붙임 기능 — 서버가 앱 화면 끝에 끼워 넣는 스크립트(비공개 index.html 수정 없이 동작).
- * ① 「여기로 집합」(+ 잠금화면 알림 켜기) ② 새 버전 알림 ③ 영수증 뷰어(아래 각 부분)
+ * ① 「여기로 집합」(+ 잠금화면 알림 켜기) ④ 내 위치 알리기(가족 위치 지도) ② 새 버전 알림 ③ 영수증 뷰어
  * ── ① 여기로 집합 ──
  * - 장소 탭 맨 위: 진행 중인 집합 요청을 강조 카드(지도·길찾기·완료/취소)로, 없으면 「지금 내 위치로 집합 요청」 버튼
  * - 진행 중이면 장소 탭 버튼에 빨간 점
@@ -48,6 +48,23 @@
     '.rv-msg{margin:auto;color:var(--muted,#5b6f6b);font-size:14px;text-align:center;padding:24px;line-height:1.6}',
     '.nt-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;color:var(--muted,#5b6f6b);padding:0 2px}',
     '.nt-row span{flex:1;min-width:0}',
+    '.lv-box{background:var(--surface,#fff);border:1px solid var(--line,#d9e2e0);border-radius:14px;padding:10px 12px;display:flex;flex-direction:column;gap:8px}',
+    '.lv-hd{display:flex;align-items:center;gap:10px}',
+    '.lv-hd b{font-size:15px;color:var(--ink,#15302b)}.lv-hd .lv-st{flex:1;min-width:0;font-size:12px;color:var(--muted,#5b6f6b)}',
+    '.lv-sw{position:relative;width:52px;height:30px;border-radius:999px;border:0;background:var(--line,#c9d3d1);cursor:pointer;flex:none;transition:background .2s}',
+    '.lv-sw::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3);transition:left .2s}',
+    '.lv-sw[aria-checked="true"]{background:var(--accent,#0f6b4f)}.lv-sw[aria-checked="true"]::after{left:25px}',
+    '.lv-map{width:100%;height:260px;border-radius:10px;overflow:hidden;background:var(--bg,#eef3f2);z-index:0}',
+    '.lv-list{display:flex;flex-wrap:wrap;gap:6px}',
+    '.lv-chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line,#d9e2e0);background:var(--bg,#f3f6f6);color:var(--ink,#15302b);border-radius:999px;padding:4px 10px 4px 4px;font:inherit;font-size:12px;cursor:pointer}',
+    '.lv-chip i{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;color:#fff;font-style:normal;font-weight:700;font-size:12px}',
+    '.lv-chip.old{opacity:.55}',
+    '.lv-pin{width:34px;height:34px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);display:grid;place-items:center;border:3px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.35)}',
+    '.lv-pin span{transform:rotate(45deg);color:#fff;font-weight:800;font-size:13px}',
+    '.lv-pin.old{filter:grayscale(.7);opacity:.75}',
+    '.lv-me{outline:3px solid var(--gold,#e3a91b);outline-offset:1px}',
+    '.lv-rally{font-size:26px;line-height:1;filter:drop-shadow(0 2px 3px rgba(0,0,0,.35))}',
+    '.lv-empty{font-size:13px;color:var(--muted,#5b6f6b);padding:4px 2px}',
     '.rl-toast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#111827;color:#fff;border-radius:20px;padding:9px 16px;z-index:50;max-width:90%;width:max-content;font-size:14px}'
   ].join('');
   document.head.appendChild(css);
@@ -66,13 +83,22 @@
   function ago(ms) { var m = Math.max(0, Math.round((Date.now() - ms) / 60000)); return m < 1 ? '방금' : m < 60 ? m + '분 전' : Math.floor(m / 60) + '시간 ' + (m % 60) + '분 전'; }
   function nick() { try { return localStorage.getItem('syd27-nick') || ''; } catch (_) { return ''; } }
 
+  // 장소 탭 맨 위: #rl-wrap = #rl-box(집합 카드) + #lv-box(내 위치 알리기·지도 — 지도는 한 번만 만들고 유지) + #nt-box(알림 설정)
   function host() {
     var v = document.getElementById('v-places') || document.querySelector('section[aria-label="장소"],section[aria-label="집합장소"]') || document.getElementById('main');
     if (!v) return null;
-    var b = document.getElementById('rl-box');
-    if (!b) { b = el('div', 'rl-box'); b.id = 'rl-box'; v.insertBefore(b, v.firstChild); }
-    return b;
+    var w = document.getElementById('rl-wrap');
+    if (!w) {
+      w = el('div', 'rl-box'); w.id = 'rl-wrap';
+      var b = el('div', 'rl-box'); b.id = 'rl-box';
+      var l = el('div', 'lv-box'); l.id = 'lv-box';
+      var n = el('div'); n.id = 'nt-box';
+      w.appendChild(b); w.appendChild(l); w.appendChild(n); v.insertBefore(w, v.firstChild);
+      if (window.__tripLiveMount) window.__tripLiveMount(l);
+    }
+    return document.getElementById('rl-box');
   }
+  function ntBox() { return document.getElementById('nt-box'); }
   function placesTab() { return document.querySelector('nav.tabs button[data-v="places"]'); }
 
   function render() {
@@ -85,7 +111,7 @@
       var ask = el('div', 'rl-ask');
       ask.appendChild(el('p', '', '일행과 흩어졌나요? 지금 내 위치를 집합 장소로 알릴 수 있어요.'));
       var go = el('button', 'rl-btn go', '📍 여기로 집합'); go.type = 'button'; go.onclick = openSheet; ask.appendChild(go);
-      box.appendChild(ask); box.appendChild(notifRow()); return;
+      box.appendChild(ask); renderNt(); if (window.__tripLiveRally) window.__tripLiveRally(null); return;
     }
     var a = active, card = el('div', 'rl-on'); card.setAttribute('role', 'alert');
     var hd = el('div', 'rl-hd'); hd.appendChild(el('span', 'rl-dot')); hd.appendChild(el('span', '', '여기로 집합')); card.appendChild(hd);
@@ -106,7 +132,7 @@
     }
     card.appendChild(row);
     if (mine) card.appendChild(el('div', 'rl-sub', '「집합 완료」를 누르면 이 표시는 사라지고, 일정에 「여기서 집합」(시간·메모·위치)이 자동으로 기록돼요.'));
-    box.appendChild(card); box.appendChild(notifRow());
+    box.appendChild(card); renderNt(); if (window.__tripLiveRally) window.__tripLiveRally(a);
   }
 
   /* ── 잠금화면 알림(웹 푸시) ──
@@ -153,6 +179,7 @@
       if (!r.ok && !r.total) setNotif('off');
     }).catch(function (e) { toast(e.message || '보내지 못했어요'); });
   }
+  function renderNt() { var n = ntBox(); if (n) { n.textContent = ''; n.appendChild(notifRow()); } }
   function notifRow() {
     var row = el('div', 'nt-row');
     if (notif === 'on') {
@@ -255,6 +282,152 @@
   setInterval(pollUpdate, 60000);
   window.__tripCheckUpdate = pollUpdate;   /* 테스트·수동 확인용 */
 
+  /* ── ④ 내 위치 알리기 ──
+   * 켜면 이 기기의 위치를 서버(api/live)에 보내고, 켠 가족 모두를 한 지도(Leaflet + OpenStreetMap)에 표시.
+   * 웹앱은 화면이 켜져 앱이 앞에 있을 때만 위치를 보낼 수 있음 → 사람마다 「N분 전」 표시, 2시간 갱신 없으면 서버가 감춤.
+   * 켬/끔 상태는 이 기기에 기억(다시 열면 이어서 알림). 끄면 서버에서 내 위치를 바로 지움. */
+  var LIVE_KEY = 'syd27-live-on';
+  var LV = { on: false, watch: null, last: null, lastSent: 0, people: [], rally: null, map: null, layer: null, fitted: false, box: null, timer: null };
+  var COLORS = ['#0f6b4f', '#2563eb', '#c2410c', '#7c3aed', '#be123c', '#0e7490', '#4d7c0f', '#a16207'];
+  function colorOf(uid) { var h = 0; String(uid).split('').forEach(function (c) { h = (h * 31 + c.charCodeAt(0)) >>> 0; }); return COLORS[h % COLORS.length]; }
+  function lsOn() { try { return localStorage.getItem(LIVE_KEY) === '1'; } catch (_) { return false; } }
+  function lsSet(v) { try { v ? localStorage.setItem(LIVE_KEY, '1') : localStorage.removeItem(LIVE_KEY); } catch (_) {} }
+  function initial(n) { return (String(n || '?').trim()[0] || '?').toUpperCase(); }
+  function since(ms) { var m = Math.max(0, Math.round((Date.now() - ms) / 60000)); return m < 1 ? '방금' : m < 60 ? m + '분 전' : Math.floor(m / 60) + '시간 ' + (m % 60) + '분 전'; }
+  var leafletP = null;   /* 한 번만 불러옴(동시에 두 번 불러오면 Leaflet 이 두 벌 실행돼 지도가 깨짐) */
+  function loadLeaflet() {
+    if (window.L) return Promise.resolve(window.L);
+    if (leafletP) return leafletP;
+    return (leafletP = new Promise(function (ok, fail) {
+      var css = document.createElement('link'); css.rel = 'stylesheet'; css.href = '/trip/vendor/leaflet/leaflet.css'; document.head.appendChild(css);
+      var sc = document.createElement('script'); sc.src = '/trip/vendor/leaflet/leaflet.js';
+      sc.onload = function () { window.L ? ok(window.L) : fail(new Error('지도')); }; sc.onerror = function () { leafletP = null; fail(new Error('지도를 불러오지 못했어요')); };
+      document.head.appendChild(sc);
+    }));
+  }
+  function lvSend(pos, force) {
+    var now = Date.now();
+    LV.last = pos;
+    if (!force && now - LV.lastSent < 15000) return;   /* 15초에 한 번 */
+    LV.lastSent = now;
+    req('/live', { method: 'POST', body: { lat: pos.lat, lng: pos.lng, acc: pos.acc, nick: nick() } }).then(lvLoad).catch(function (e) {
+      if (e.status === 401) lvStop(true);
+    });
+  }
+  function lvStart(fromToggle) {
+    if (!navigator.geolocation) { toast('이 기기에서는 위치를 쓸 수 없어요'); return; }
+    LV.on = true; lsSet(true); lvRenderHead('위치를 찾는 중…');
+    if (LV.watch != null) navigator.geolocation.clearWatch(LV.watch);
+    LV.watch = navigator.geolocation.watchPosition(function (p) {
+      var first = !LV.last;
+      lvSend({ lat: p.coords.latitude, lng: p.coords.longitude, acc: Math.round(p.coords.accuracy || 0) }, first);
+      lvRenderHead();
+    }, function (err) {
+      if (err && err.code === 1) { lvStop(false); lsSet(false); toast('위치 권한이 꺼져 있어요. 휴대폰 설정에서 이 앱(브라우저)의 위치 권한을 허용해 주세요.', 4500); }
+      else lvRenderHead('위치를 아직 못 찾았어요 — 하늘이 보이는 곳에서 잠시 기다려 주세요');
+    }, { enableHighAccuracy: true, maximumAge: 10000, timeout: 30000 });
+    if (fromToggle) toast('내 위치 알리기를 켰어요 · 앱이 열려 있는 동안 가족에게 보여요', 3500);
+  }
+  function lvStop(remove) {
+    LV.on = false; LV.last = null; LV.lastSent = 0;
+    if (LV.watch != null && navigator.geolocation) navigator.geolocation.clearWatch(LV.watch);
+    LV.watch = null;
+    if (remove) req('/live', { method: 'DELETE' }).then(lvLoad).catch(function () {});
+    lvRenderHead();
+  }
+  function lvToggle() {
+    if (LV.on) { lsSet(false); lvStop(true); toast('내 위치 알리기를 껐어요 · 서버에서 내 위치를 지웠어요', 3000); }
+    else lvStart(true);
+  }
+  function lvRenderHead(msg) {
+    if (!LV.box) return;
+    var sw = LV.box.querySelector('.lv-sw'), st = LV.box.querySelector('.lv-st');
+    sw.setAttribute('aria-checked', String(LV.on));
+    st.textContent = msg || (LV.on ? (LV.last ? '켜짐 · 앱이 열려 있는 동안 가족에게 내 위치가 보여요' : '켜짐 · 위치를 찾는 중…') : '꺼짐 · 켜면 가족에게 내 위치가 보여요');
+  }
+  function lvLoad() {
+    return req('/live').then(function (j) { LV.people = j.people || []; lvDraw(); }).catch(function () {});
+  }
+  function lvDraw() {
+    if (!LV.box) return;
+    var mapEl = LV.box.querySelector('.lv-map'), list = LV.box.querySelector('.lv-list'), empty = LV.box.querySelector('.lv-empty');
+    var ppl = LV.people, has = ppl.length > 0 || !!LV.rally;
+    mapEl.hidden = !has; empty.hidden = has;
+    list.textContent = '';
+    ppl.forEach(function (p) {
+      var old = Date.now() - p.updatedAt > 10 * 60000;
+      var c = el('button', 'lv-chip' + (old ? ' old' : '')); c.type = 'button';
+      var dot = el('i', '', initial(p.name)); dot.style.background = colorOf(p.uid); c.appendChild(dot);
+      c.appendChild(document.createTextNode((p.me ? '나(' + p.name + ')' : p.name) + ' · ' + since(p.updatedAt)));
+      c.onclick = function () { if (LV.map) LV.map.setView([p.lat, p.lng], Math.max(LV.map.getZoom(), 16)); };
+      list.appendChild(c);
+    });
+    if (!has) return;
+    loadLeaflet().then(function (L) {
+      /* 그리는 시점의 최신 상태로(늦게 끝난 예전 호출이 새 목록을 덮어쓰지 않게) */
+      var ppl = LV.people;
+      if (!LV.people.length && !LV.rally) return;
+      if (!LV.map) {
+        LV.map = L.map(mapEl, { zoomControl: true, attributionControl: true });
+        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap' }).addTo(LV.map);
+        LV.layer = L.layerGroup().addTo(LV.map);
+        LV.map.setView([-33.8688, 151.2093], 13);
+      }
+      if (mapEl.clientWidth) LV.map.invalidateSize(false);
+      LV.layer.clearLayers();
+      var pts = [];
+      if (LV.rally) {
+        var rp = [LV.rally.lat, LV.rally.lng]; pts.push(rp);
+        L.marker(rp, { icon: L.divIcon({ className: '', html: '<div class="lv-rally">⭐</div>', iconSize: [28, 28], iconAnchor: [14, 14] }), zIndexOffset: 500 })
+          .bindPopup('<b>📍 여기로 집합</b><br>' + (LV.rally.tm ? LV.rally.tm + '까지 · ' : '') + escHtml(LV.rally.memo || '')).addTo(LV.layer);
+      }
+      ppl.forEach(function (p) {
+        var ll = [p.lat, p.lng], old = Date.now() - p.updatedAt > 10 * 60000; pts.push(ll);
+        if (p.acc && p.acc < 300) L.circle(ll, { radius: p.acc, color: colorOf(p.uid), weight: 1, fillOpacity: .08 }).addTo(LV.layer);
+        var html = '<div class="lv-pin' + (old ? ' old' : '') + (p.me ? ' lv-me' : '') + '" style="background:' + colorOf(p.uid) + '"><span>' + escHtml(initial(p.name)) + '</span></div>';
+        var dir = 'https://www.google.com/maps/dir/?api=1&destination=' + p.lat.toFixed(6) + ',' + p.lng.toFixed(6) + '&travelmode=walking';
+        L.marker(ll, { icon: L.divIcon({ className: '', html: html, iconSize: [34, 34], iconAnchor: [17, 34], popupAnchor: [0, -30] }), zIndexOffset: p.me ? 400 : 0 })
+          .bindPopup('<b>' + escHtml(p.me ? '나 (' + p.name + ')' : p.name) + '</b><br>' + since(p.updatedAt) + (p.acc ? ' · 오차 약 ' + p.acc + 'm' : '') + (p.me ? '' : '<br><a href="' + dir + '" target="_blank" rel="noopener">↗ 길찾기(도보)</a>'))
+          .addTo(LV.layer);
+      });
+      LV.pts = pts; lvFit();
+    }).catch(function (e) { empty.hidden = false; empty.textContent = e.message || '지도를 불러오지 못했어요'; });
+  }
+  // 모든 사람·집합 지점이 보이게 맞춤. 지도가 아직 화면에 안 보여 크기가 0이면(다른 탭) 보일 때까지 미룸.
+  function lvFit() {
+    if (!LV.map || LV.fitted || !LV.pts || !LV.pts.length) return;
+    var mapEl = LV.box && LV.box.querySelector('.lv-map');
+    if (!mapEl || !mapEl.clientWidth || !mapEl.clientHeight) return;
+    LV.map.invalidateSize(false);
+    LV.fitted = true;
+    LV.pts.length === 1 ? LV.map.setView(LV.pts[0], 16) : LV.map.fitBounds(LV.pts, { padding: [36, 36], maxZoom: 17 });
+  }
+  function escHtml(s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  window.__tripLiveMount = function (box) {
+    LV.box = box; LV.map = null; LV.fitted = false; box.textContent = '';
+    var hd = el('div', 'lv-hd'); hd.appendChild(el('b', '', '📡 내 위치 알리기')); hd.appendChild(el('span', 'lv-st'));
+    var sw = el('button', 'lv-sw'); sw.type = 'button'; sw.setAttribute('role', 'switch'); sw.setAttribute('aria-label', '내 위치 알리기'); sw.onclick = lvToggle; hd.appendChild(sw);
+    box.appendChild(hd);
+    var m = el('div', 'lv-map'); m.hidden = true; box.appendChild(m);
+    // 탭 전환 등으로 지도 크기가 바뀌면(0 → 실제 크기) 다시 맞춤
+    if (window.ResizeObserver) new ResizeObserver(function () { if (LV.map && m.clientWidth) { LV.map.invalidateSize(false); lvFit(); } }).observe(m);
+    var all = el('button', 'rl-btn', '모두 보기'); all.type = 'button'; all.style.alignSelf = 'flex-start';
+    all.onclick = function () { LV.fitted = false; lvDraw(); };
+    box.appendChild(el('div', 'lv-list')); box.appendChild(all);
+    box.appendChild(el('div', 'lv-empty', '지금 위치를 알리는 가족이 없어요. 켜면 여기 지도에 함께 보여요.'));
+    lvRenderHead(); lvDraw();
+  };
+  window.__tripLiveRally = function (a) {
+    var nr = a ? { lat: a.lat, lng: a.lng, tm: a.tm, memo: a.memo } : null;
+    if (JSON.stringify(nr) !== JSON.stringify(LV.rally)) { LV.rally = nr; LV.fitted = false; lvDraw(); }
+  };
+  function lvLoop() { clearTimeout(LV.timer); LV.timer = setTimeout(function () { (document.hidden ? Promise.resolve() : lvLoad()).then(lvLoop, lvLoop); }, 12000); }
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) return;
+    lvLoad();
+    if (LV.on && LV.last) lvSend(LV.last, true);   /* 앱으로 돌아오면 바로 갱신 */
+  });
+
   /* ── ③ 영수증 뷰어 ──
    * 홈 화면 앱(특히 아이폰)에서 영수증 링크를 그대로 열면 앱 창이 파일로 바뀌고 뒤로가기도 없어 돌아올 수 없었음.
    * → 영수증 링크(…/api/receipts/<id>) 클릭을 가로채 앱 안 전체 화면 뷰어로 연다. 「✕ 닫기」·안드로이드 뒤로가기로 닫힘.
@@ -356,8 +529,10 @@
   window.__tripOpenReceipt = openViewer;   /* 테스트용 */
 
   initNotif();
+  if (lsOn()) lvStart(false);   /* 지난번에 켜 둔 기기면 이어서 알림 */
+  lvLoad(); lvLoop();
   req('/me').then(function (j) { me = j; checkUpdate(j); }).catch(function () {}).then(function () { load(); loop(); });
   // 장소 탭이 다시 그려져도 카드가 유지되게(앱이 장소 목록을 새로 그릴 때)
-  var mo = new MutationObserver(function () { if (!document.getElementById('rl-box')) { lastSig = ''; render(); } });
+  var mo = new MutationObserver(function () { if (!document.getElementById('rl-wrap')) { lastSig = ''; render(); } });
   var v = document.getElementById('v-places') || document.getElementById('main'); if (v) mo.observe(v, { childList: true });
 })();
