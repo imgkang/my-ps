@@ -1,5 +1,5 @@
 /* 가족여행 앱 덧붙임 기능 — 서버가 앱 화면 끝에 끼워 넣는 스크립트(비공개 index.html 수정 없이 동작).
- * ① 「여기로 집합」(+ 잠금화면 알림 켜기) ④ 내 위치 알리기(가족 위치 지도) ② 새 버전 알림 ③ 영수증 뷰어
+ * ① 「여기로 집합」(+ 잠금화면 알림 켜기) ④ 내 위치 알리기(가족 위치 지도) ② 새 버전 알림 ③ 영수증 뷰어 ⑤ 채팅 이름 기본값
  * ── ① 여기로 집합 ──
  * - 장소 탭 맨 위: 진행 중인 집합 요청을 강조 카드(지도·길찾기·완료/취소)로, 없으면 「지금 내 위치로 집합 요청」 버튼
  * - 진행 중이면 장소 탭 버튼에 빨간 점
@@ -65,6 +65,7 @@
     '.lv-me{outline:3px solid var(--gold,#e3a91b);outline-offset:1px}',
     '.lv-rally{font-size:26px;line-height:1;filter:drop-shadow(0 2px 3px rgba(0,0,0,.35))}',
     '.lv-empty{font-size:13px;color:var(--muted,#5b6f6b);padding:4px 2px}',
+    '#nick-chips{display:none!important}',   /* ⑤ 「아빠·엄마…」 고르기 버튼 숨김 — 아래 입력칸(기본값: 구글 아이디)만 사용 */
     '.rl-toast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#111827;color:#fff;border-radius:20px;padding:9px 16px;z-index:50;max-width:90%;width:max-content;font-size:14px}'
   ].join('');
   document.head.appendChild(css);
@@ -82,6 +83,7 @@
   var embed = function (lat, lng) { return 'https://maps.google.com/maps?q=' + lat.toFixed(6) + ',' + lng.toFixed(6) + '&z=17&output=embed'; };
   function ago(ms) { var m = Math.max(0, Math.round((Date.now() - ms) / 60000)); return m < 1 ? '방금' : m < 60 ? m + '분 전' : Math.floor(m / 60) + '시간 ' + (m % 60) + '분 전'; }
   function nick() { try { return localStorage.getItem('syd27-nick') || ''; } catch (_) { return ''; } }
+  function nickOrId() { return nick() || (me && me.loginId ? String(me.loginId).slice(0, 12) : ''); }
 
   // 장소 탭 맨 위: #rl-wrap = #rl-box(집합 카드) + #lv-box(내 위치 알리기·지도 — 지도는 한 번만 만들고 유지) + #nt-box(알림 설정)
   function host() {
@@ -253,7 +255,7 @@
     }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 });
     send.onclick = function () {
       if (!pos || busy) return; busy = true; send.disabled = true;
-      req('/rally', { method: 'POST', body: { lat: pos.lat, lng: pos.lng, acc: pos.acc, tm: tm.value || '', memo: memo.value.trim(), nick: nick() } })
+      req('/rally', { method: 'POST', body: { lat: pos.lat, lng: pos.lng, acc: pos.acc, tm: tm.value || '', memo: memo.value.trim(), nick: nickOrId() } })
         .then(function (j) { active = j.active; lastSig = ''; render(); bg.remove(); toast(notifyText(j.notify), 5000); })
         .catch(function (e) { toast(e.message || '보내지 못했어요'); send.disabled = false; })
         .then(function () { busy = false; });
@@ -310,7 +312,7 @@
     LV.last = pos;
     if (!force && now - LV.lastSent < 15000) return;   /* 15초에 한 번 */
     LV.lastSent = now;
-    req('/live', { method: 'POST', body: { lat: pos.lat, lng: pos.lng, acc: pos.acc, nick: nick() } }).then(lvLoad).catch(function (e) {
+    req('/live', { method: 'POST', body: { lat: pos.lat, lng: pos.lng, acc: pos.acc, nick: nickOrId() } }).then(lvLoad).catch(function (e) {
       if (e.status === 401) lvStop(true);
     });
   }
@@ -531,10 +533,28 @@
   }, true);
   window.__tripOpenReceipt = openViewer;   /* 테스트용 */
 
+  /* ── ⑤ 채팅 이름 기본값 ──
+   * 「채팅에서 쓸 이름」 창의 가족 호칭 버튼(아빠·엄마…)은 숨기고, 입력칸 기본값을 로그인한 구글 아이디(@ 앞부분, 최대 12자)로.
+   * 이미 정한 이름이 있으면 그 이름을 그대로 보여 줌. 앱의 이름 창(#sheet-nick)이 열릴 때마다 맞춤. */
+  function prepNickSheet() {
+    var sh = document.getElementById('sheet-nick'), inp = document.getElementById('nick-custom');
+    if (!sh || !inp) return;
+    var lab = sh.querySelector('label[for="nick-custom"]'); if (lab) lab.textContent = '이름 (기본: 내 구글 아이디)';
+    if (sh.classList.contains('on')) {
+      var want = nick() || (me && me.loginId ? String(me.loginId).slice(0, 12) : '');
+      if (want && !sh.__rlFilled) { inp.value = want; sh.__rlFilled = true; }
+    } else sh.__rlFilled = false;
+  }
+  (function () {
+    var sh = document.getElementById('sheet-nick'); if (!sh) return;
+    new MutationObserver(prepNickSheet).observe(sh, { attributes: true, attributeFilter: ['class'] });
+    prepNickSheet();
+  })();
+
   initNotif();
   if (lsOn()) lvStart(false);   /* 지난번에 켜 둔 기기면 이어서 알림 */
   lvLoad(); lvLoop();
-  req('/me').then(function (j) { me = j; checkUpdate(j); }).catch(function () {}).then(function () { load(); loop(); });
+  req('/me').then(function (j) { me = j; checkUpdate(j); var sh = document.getElementById('sheet-nick'); if (sh) { sh.__rlFilled = false; prepNickSheet(); } }).catch(function () {}).then(function () { load(); loop(); });
   // 장소 탭이 다시 그려져도 카드가 유지되게(앱이 장소 목록을 새로 그릴 때)
   var mo = new MutationObserver(function () { if (!document.getElementById('rl-wrap')) { lastSig = ''; render(); } });
   var v = document.getElementById('v-places') || document.getElementById('main'); if (v) mo.observe(v, { childList: true });

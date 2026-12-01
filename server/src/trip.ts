@@ -37,7 +37,7 @@ import { registerLiveRoutes } from './trip-live.js';
 
 // 여행앱 버전 — MyPM(v0.xxx)과 별개로 관리한다. 여행앱 서버 코드를 바꿀 때마다 +0.001.
 // (MyPM 버전·sw.js CACHE_NAME 은 MyPM 파일이 바뀔 때만 올린다)
-export const TRIP_VERSION = 'v0.019';
+export const TRIP_VERSION = 'v0.020';
 
 const BASE = env.TRIP_BASE;
 const COOKIE = 'trip_sess';
@@ -485,7 +485,9 @@ export default async function tripRoutes(app: FastifyInstance) {
   app.get(`${api}/me`, { preHandler: requireTripAuth }, async (req) => {
     const u = tripUser(req);
     const admin = isAdminEmail(u.email);
-    return { id: String(u.id), displayName: u.name ?? undefined, isAdmin: admin, isOwner: isOwnerEmail(u.email), canWrite: true, version: TRIP_VERSION, build: await buildId() };
+    return { id: String(u.id), displayName: u.name ?? undefined, isAdmin: admin, isOwner: isOwnerEmail(u.email), canWrite: true, version: TRIP_VERSION, build: await buildId(),
+      // 채팅 이름 기본값용 — 본인 이메일의 @ 앞부분(본인에게만 응답)
+      loginId: u.email.split('@')[0] };
   });
 
   // ── 메시지 ──
