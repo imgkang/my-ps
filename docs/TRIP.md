@@ -3,7 +3,7 @@
 `https://mypm.growpension.com/trip/` 에서 서비스. 서버 코드는 `server/src/trip.ts`.
 
 ## 버전
-MyPM 과 별도로 관리한다. 기준값: `server/src/trip.ts` 의 `TRIP_VERSION` (현재 `v0.018`).
+MyPM 과 별도로 관리한다. 기준값: `server/src/trip.ts` 의 `TRIP_VERSION` (현재 `v0.019`).
 확인 방법: 로그인 화면 하단 표기, `GET /trip/api/me` 의 `version`, 모든 `/trip` 응답의 `X-Trip-Version` 헤더.
 여행앱만 바뀐 배포에서는 MyPM 버전(sw.js `CACHE_NAME` 등)을 올리지 않는다.
 
@@ -125,6 +125,8 @@ server/private/trip/
 - 지도: Leaflet 1.9.4(BSD-2)를 `server/assets/trip/vendor/leaflet-1.9.4/`에 넣어 `/trip/vendor/leaflet/*` 로 서빙,
   바탕 지도는 OpenStreetMap 타일(무료, 출처 표기 필수 — 지도 오른쪽 아래). 구글 지도는 여러 명을 한 지도에 그리려면 유료 키가 필요해 쓰지 않음.
 - 주의: 지도 크기가 0(다른 탭)일 때 맞추면 마커가 지도 밖에 그려짐 → 보일 때(ResizeObserver) 맞춤. Leaflet 은 한 번만 불러옴.
+- 주의(v0.019): OpenStreetMap 타일 서버는 **Referer 없는 요청을 「Access blocked」(403)** 로 막는다. 앱 응답은 `Referrer-Policy: same-origin` 이라
+  외부에 주소를 안 보내므로, 타일 레이어에만 `referrerPolicy: 'strict-origin'`(사이트 주소만, 경로 없음)을 준다. 구글지도 미리보기 iframe 도 같은 값.
 
 ## 경비 탭 (소유자 전용)
 기존 `trip.html` 경비 페이지를 여행앱 「경비」 탭으로 옮김(`trip.html` 은 MyPM v0.700 에서 삭제). 데이터는 서버 DB(`trip_expenses`, `trip_expense_settings`).
