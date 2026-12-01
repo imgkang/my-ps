@@ -3,7 +3,7 @@
 `https://mypm.growpension.com/trip/` 에서 서비스. 서버 코드는 `server/src/trip.ts`.
 
 ## 버전
-MyPM 과 별도로 관리한다. 기준값: `server/src/trip.ts` 의 `TRIP_VERSION` (현재 `v0.019`).
+MyPM 과 별도로 관리한다. 기준값: `server/src/trip.ts` 의 `TRIP_VERSION` (현재 `v0.020`).
 확인 방법: 로그인 화면 하단 표기, `GET /trip/api/me` 의 `version`, 모든 `/trip` 응답의 `X-Trip-Version` 헤더.
 여행앱만 바뀐 배포에서는 MyPM 버전(sw.js `CACHE_NAME` 등)을 올리지 않는다.
 
@@ -127,6 +127,11 @@ server/private/trip/
 - 주의: 지도 크기가 0(다른 탭)일 때 맞추면 마커가 지도 밖에 그려짐 → 보일 때(ResizeObserver) 맞춤. Leaflet 은 한 번만 불러옴.
 - 주의(v0.019): OpenStreetMap 타일 서버는 **Referer 없는 요청을 「Access blocked」(403)** 로 막는다. 앱 응답은 `Referrer-Policy: same-origin` 이라
   외부에 주소를 안 보내므로, 타일 레이어에만 `referrerPolicy: 'strict-origin'`(사이트 주소만, 경로 없음)을 준다. 구글지도 미리보기 iframe 도 같은 값.
+
+## 채팅 이름 기본값 (v0.020~)
+「채팅에서 쓸 이름」 창의 가족 호칭 버튼(아빠·엄마…)은 숨기고(addons.js CSS `#nick-chips`), 입력칸 기본값을
+**로그인한 구글 아이디(@ 앞부분, 최대 12자)** 로 채운다. `/api/me` 에 본인 `loginId` 추가. 이미 정한 이름은 유지.
+「여기로 집합」·「내 위치 알리기」의 이름도 채팅 이름이 없으면 아이디를 쓴다.
 
 ## 경비 탭 (소유자 전용)
 기존 `trip.html` 경비 페이지를 여행앱 「경비」 탭으로 옮김(`trip.html` 은 MyPM v0.700 에서 삭제). 데이터는 서버 DB(`trip_expenses`, `trip_expense_settings`).
