@@ -121,7 +121,7 @@
     card.appendChild(meta);
     var sub = el('div', 'rl-sub'); sub.appendChild(document.createTextNode(a.byName + '님 요청 · ')); sub.appendChild(el('span', 'rl-ago', ago(a.createdAt)));
     if (a.acc) sub.appendChild(document.createTextNode(' · 위치 오차 약 ' + a.acc + 'm')); card.appendChild(sub);
-    var fr = el('iframe', 'rl-map'); fr.src = embed(a.lat, a.lng); fr.loading = 'lazy'; fr.title = '집합 위치 지도'; fr.referrerPolicy = 'no-referrer-when-downgrade'; card.appendChild(fr);
+    var fr = el('iframe', 'rl-map'); fr.src = embed(a.lat, a.lng); fr.loading = 'lazy'; fr.title = '집합 위치 지도'; fr.referrerPolicy = 'strict-origin'; card.appendChild(fr);
     var row = el('div', 'rl-row');
     var m = el('a', 'rl-btn', '📍 구글지도'); m.href = 'https://www.google.com/maps/search/?api=1&query=' + mapsQ(a); m.target = '_blank'; m.rel = 'noopener'; row.appendChild(m);
     var d = el('a', 'rl-btn go', '↗ 길찾기(도보)'); d.href = 'https://www.google.com/maps/dir/?api=1&destination=' + mapsQ(a) + '&travelmode=walking'; d.target = '_blank'; d.rel = 'noopener'; row.appendChild(d);
@@ -369,7 +369,10 @@
       if (!LV.people.length && !LV.rally) return;
       if (!LV.map) {
         LV.map = L.map(mapEl, { zoomControl: true, attributionControl: true });
-        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap' }).addTo(LV.map);
+        /* OpenStreetMap 타일 서버는 출처(Referer)가 없는 요청을 「Access blocked」로 막는다.
+           앱은 보안상 외부로 주소를 안 보내도록(Referrer-Policy: same-origin) 되어 있어, 지도 그림 요청에만
+           사이트 주소(https://mypm.growpension.com/)만 보내게 한다 — /trip/ 같은 경로는 안 보냄. */
+        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap', referrerPolicy: 'strict-origin' }).addTo(LV.map);
         LV.layer = L.layerGroup().addTo(LV.map);
         LV.map.setView([-33.8688, 151.2093], 13);
       }
