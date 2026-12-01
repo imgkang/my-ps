@@ -290,6 +290,22 @@
     </div>
   </div>
 
+  <!-- 여행앱 채팅 비우기 -->
+  <div class="card">
+    <div class="card-title">여행앱 채팅</div>
+    <div class="tf-row" style="border-bottom:0">
+      <div style="flex:1;min-width:0">
+        <div style="font-size:.85rem">채팅 메시지 <b id="tripChatCount">—</b></div>
+        <div style="font-size:.7rem;color:var(--muted);margin-top:2px" id="tripChatLast"></div>
+      </div>
+      <button type="button" class="tf-btn" id="tripChatClear" style="border-color:var(--red);color:var(--red)">채팅 모두 지우기</button>
+    </div>
+    <div class="section-note">
+      ※ 지우기 전에 서버 DB 폴더(server\data)에 <b>백업 파일</b>(trip-chat-backup-날짜.json)을 자동으로 남깁니다.
+      일정·공지·경비·계정은 그대로입니다. 열려 있는 가족 앱에는 새로고침 전까지 예전 메시지가 남아 보일 수 있어요.
+    </div>
+  </div>
+
   <!-- Task Scheduler 상태 -->
   <div class="card">
     <div class="card-title">Task Scheduler</div>
@@ -411,7 +427,7 @@ function showToast(msg, duration = 2500) {
 
 async function loadStatus() {
   countdown = 30;
-  progressStart(5, '서버 상태 확인 중...');
+  progressStart(6, '서버 상태 확인 중...');
   try {
     const res = await fetch(`${getBase()}/api/admin/status?token=${encodeURIComponent(token)}`);
     if (res.status === 401 || res.status === 403) {
@@ -438,6 +454,7 @@ async function loadStatus() {
       loadEngagement().catch(() => {}),
       loadAllowlist().then(() => progressTick('계정 ✓')).catch(() => progressTick('계정 실패')),
       loadTripFiles().then(() => progressTick('여행 파일 ✓')).catch(() => progressTick('여행 파일 실패')),
+      loadTripChat().then(() => progressTick('여행 채팅 ✓')).catch(() => progressTick('여행 채팅 실패')),
     ]);
     startAutoRefresh();
   } catch (e) {
@@ -676,6 +693,34 @@ document.getElementById('tripFileInput').addEventListener('change', async ev => 
     showToast(`${name} 올림${d.info ? ` (${d.info})` : ''}${d.backedUp ? ' · 이전 파일 백업됨' : ''}`, 3500);
     loadTripFiles();
   } catch { showToast('올리기 실패 — 서버 상태 확인', 3000); }
+});
+
+// ── 여행앱 채팅 비우기 ──
+async function loadTripChat() {
+  const cnt = document.getElementById('tripChatCount'), last = document.getElementById('tripChatLast');
+  try {
+    const res = await fetch(`${getBase()}/api/admin/trip-chat?token=${encodeURIComponent(token)}`, { cache: 'no-store' });
+    if (!res.ok) { cnt.textContent = '조회 실패'; last.textContent = res.status === 404 ? '서버가 최신 빌드인지 확인' : ''; return; }
+    const d = await res.json();
+    cnt.textContent = `${d.count}건`;
+    last.textContent = d.last ? '마지막 메시지: ' + new Date(d.last).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }) : '메시지가 없습니다';
+    document.getElementById('tripChatClear').disabled = !d.count;
+  } catch { cnt.textContent = '조회 중 오류'; }
+}
+document.getElementById('tripChatClear').addEventListener('click', async () => {
+  const n = document.getElementById('tripChatCount').textContent;
+  const typed = prompt(`여행앱 채팅 메시지 ${n}을(를) 모두 지웁니다.\n(지우기 전에 서버에 백업 파일을 남깁니다)\n\n계속하려면 「채팅삭제」라고 입력하세요.`);
+  if (typed === null) return;
+  if (typed.trim() !== '채팅삭제') { showToast('확인 문구가 달라 지우지 않았습니다', 3000); return; }
+  try {
+    const res = await fetch(`${getBase()}/api/admin/trip-chat/clear?token=${encodeURIComponent(token)}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirm: '채팅삭제' }),
+    });
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok) { showToast(d.error || '지우기 실패', 4000); return; }
+    showToast(d.deleted ? `채팅 ${d.deleted}건을 지웠습니다 (백업: ${d.backup})` : '지울 메시지가 없습니다', 4500);
+    loadTripChat();
+  } catch { showToast('지우기 요청 실패 — 서버 상태 확인', 3000); }
 });
 
 let logErrorsOnly = true;

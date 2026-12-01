@@ -136,6 +136,12 @@ server/private/trip/
   (페이지를 지워도 브라우저 저장 데이터는 남아 있어, 아직 안 옮긴 기기에서도 이 버튼으로 가져올 수 있음)
 - 화면 코드는 비공개 `index.html` 안에 있음(관리 페이지에서 업로드)
 
+## 채팅 비우기 (MyPM v0.701~)
+관리 페이지(admin.html) 「여행앱 채팅」 카드 → 「채팅 모두 지우기」(확인 문구 `채팅삭제` 입력).
+- 지우기 전에 DB 폴더(`server/data/`, git 제외)에 `trip-chat-backup-<시각>.json` 백업을 만들고, 백업 실패 시 지우지 않음.
+- 메시지 번호(AUTOINCREMENT)는 되돌리지 않음 — 열려 있는 앱은 마지막으로 받은 번호 이후만 가져오므로.
+- API: `GET /api/admin/trip-chat`, `POST /api/admin/trip-chat/clear` (UPDATE_TOKEN).
+
 ## 보관 (수동 결정)
 자동 삭제 없음. 여행 후 집 PC에서:
 ```powershell
