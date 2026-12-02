@@ -4164,7 +4164,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.702';
+const APP_VERSION = 'MyGP v0.703';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -4740,7 +4740,7 @@ function getAccountNetTotal(accId) {
 // ===== 돈의 출처 (세공 / 퇴직금 / 안세공) =====
 // - DC 계좌: 입금 원금 전부 = 퇴직금
 // - ISA: 연금계좌가 아니므로 출처 집계 대상 아님 (ISA→연금 이전분은 받는 연금계좌에서 집계)
-// - 개인연금·IRP(추가계좌 포함): 세공 = 순입금(계좌이전 포함) − 안세공, 안세공 = anse 합
+// - 개인연금·IRP(추가계좌 포함): 입금 시 세공 = 입금액 − 안세공. 출금은 안세공 → 세공 → 운용수익 순으로 차감
 // 입금 원금 총합과 (세공+퇴직금+안세공)은 일치하지 않을 수 있음 (ISA 수익이 붙어 이전된 경우 등).
 function isIsaAccount(accId) {
   if (accId === 'isa' || accId === 'wife_isa') return true;
@@ -4752,8 +4752,26 @@ function getAccFundSources(accId, endDate) {
   const net = txns.reduce((s, t) => s + (Number(t.amount) || 0), 0);
   if (DC_ACC_IDS.has(accId)) return { segong: 0, retire: Math.max(0, net), anse: 0 };
   if (isIsaAccount(accId))   return { segong: 0, retire: 0, anse: 0 };
-  const anse = Math.max(0, txns.reduce((s, t) => s + (Number(t.anse) || 0), 0));
-  return { segong: Math.max(0, net - anse), retire: 0, anse };
+  // 날짜순으로 재생. 일반 출금은 안세공 → 세공 → 운용수익 순으로 차감 (운용수익분은 원금 출처에 영향 없음).
+  // 계좌이전(from/to)은 기록된 안세공 증감을 그대로 쓰고, 나머지 금액을 세공으로 본다.
+  const sorted = txns.slice().sort((x, y) =>
+    (x.date || '').localeCompare(y.date || '') || ((Number(y.amount) || 0) - (Number(x.amount) || 0)));
+  let anse = 0, segong = 0;
+  for (const t of sorted) {
+    const amt = Number(t.amount) || 0;
+    const tAnse = Number(t.anse) || 0;
+    if (t.transfer || amt >= 0) {
+      anse += tAnse;
+      segong += amt - tAnse;
+      if (anse < 0) { segong += anse; anse = 0; }
+      if (segong < 0) segong = 0;
+    } else {
+      let w = -amt;
+      const fromAnse = Math.min(anse, w);   anse -= fromAnse;   w -= fromAnse;
+      const fromSeg  = Math.min(segong, w); segong -= fromSeg;  // 남은 w 는 운용수익에서 인출
+    }
+  }
+  return { segong: Math.max(0, segong), retire: 0, anse: Math.max(0, anse) };
 }
 function getTotalFundSources(endDate) {
   const r = { segong: 0, retire: 0, anse: 0 };
