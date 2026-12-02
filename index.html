@@ -4234,7 +4234,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.727';
+const APP_VERSION = 'MyGP v0.728';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -7667,7 +7667,8 @@ function renderRecordsList() {
     const prev = items[i - 1];
     if (!prev) return { ...x, profit: null, rate: null };
     const profit = (x.v - prev.v) - (x.p - prev.p);
-    return { ...x, profit, rate: prev.v ? profit / prev.v * 100 : null };
+    const base = dietzBase(accIds, _recEndStr(prev.rec), _recEndStr(x.rec), prev.v);
+    return { ...x, profit, rate: base > 0 ? profit / base * 100 : null };
   });
   const cells = x => `
     <span class="amount"><div>${formatMil(x.v)}</div><div class="sub">${formatMil(x.p)}</div></span>
@@ -7700,7 +7701,7 @@ function renderRecordsList() {
     <div class="records-year-summary" style="grid-template-columns:${_REC_LIST_COLS}">
       <span ${collapsible ? `onclick="toggleYearRows(${y})" style="display:flex;align-items:center;gap:4px;cursor:pointer;user-select:none"` : ''}>
         ${collapsible ? `<span id="year-toggle-${y}" style="font-size:10px;color:var(--muted);flex-shrink:0">${collapsed ? '▶' : '▼'}</span>` : ''}
-        ${y}년${collapsible ? '' : ` <span style="font-size:10px;font-weight:500;color:var(--muted)">${String(x.rec.month).padStart(2,'0')}.${String(x.rec.day || '').padStart(2,'0')}</span>`}
+        ${y}년${collapsible ? '' : ` <span style="font-size:10px;font-weight:500;color:var(--muted)">${x.rec.day ? `${String(x.rec.month).padStart(2,'0')}.${String(x.rec.day).padStart(2,'0')}` : `${x.rec.month}월`}</span>`}
       </span>
       ${cells(x)}
       <span></span>
@@ -7744,6 +7745,39 @@ function getAccountFlows(accId) {
   }
   return out;
 }
+// ===== 기간 수익률 분모 (Modified Dietz) =====
+// 분모 = 시작 평가액 + Σ(기간 중 입출금 × 기간 끝까지 남은 비율). 입금기록 계승 반영(getAccountFlows).
+// 수익률 = 기간손익 / 분모. 계좌기록 리스트·연간계획 표/차트가 같은 기준을 쓰도록 공용.
+function dietzBase(accIds, startStr, endStr, startValue) {
+  const t0 = Date.parse(startStr + 'T00:00:00'), t1 = Date.parse(endStr + 'T00:00:00');
+  const span = t1 - t0;
+  let d = Number(startValue) || 0;
+  for (const id of accIds) {
+    for (const f of getAccountFlows(id)) {
+      if (f.date <= startStr || f.date > endStr) continue;
+      const w = span > 0 ? Math.max(0, Math.min(1, (t1 - Date.parse(f.date + 'T00:00:00')) / span)) : 1;
+      d += f.amount * w;
+    }
+  }
+  return d;
+}
+// 연간 분모: 올해까지는 실제 입출금 날짜(올해는 오늘까지), 미래 예상 연도는 날짜가 없으므로
+// 계획 입금이 연중 고르게 들어온다고 보고 원금증가 × ½
+function annualDietzBase(accIds, yr, prevWon, princIncWon) {
+  const now = new Date(), cy = now.getFullYear();
+  if (yr > cy) return (Number(prevWon) || 0) + (Number(princIncWon) || 0) * 0.5;
+  const pad = n => String(n).padStart(2, '0');
+  let end = `${yr}-12-31`;
+  if (yr === cy) {
+    // 올해 평가액은 최신 기록값이므로 기간 끝도 그 기록일 (없으면 오늘) — 계좌기록 리스트와 일치
+    const recs = monthlyRecords.filter(r => r.year === cy);
+    end = recs.length
+      ? recs.map(r => `${r.year}-${pad(r.month)}-${pad(r.day || new Date(r.year, r.month, 0).getDate())}`).sort().pop()
+      : `${cy}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  }
+  return dietzBase(accIds, `${yr - 1}-12-31`, end, prevWon);
+}
+
 function getAccountPrincipalAt(accId, year, month) {
   // 해당 월 말일 YYYY-MM-DD 문자열
   const lastDay = new Date(year, month, 0).getDate();
@@ -9841,7 +9875,7 @@ function renderEvalTable() {
     const prevWon = getTotalWonPrev(i);
     if (prevWon == null) { body += _eTd(yr, '-'); continue; }
     const princIncWon = (princMil[yr] - getPrincMilPrev(i)) * 1_000_000;
-    const base = prevWon + princIncWon;
+    const base = annualDietzBase(_evalAllIds, yr, prevWon, princIncWon);
     const profit = tw - prevWon - princIncWon;
     const rate = base > 0 ? profit / base * 100 : 0;
     body += _eTd(yr, fmtRate(rate));
@@ -10278,7 +10312,7 @@ function renderAnnualCharts() {
     const prev = evalAllWon[i - 1], curr = evalAllWon[i];
     if (prev == null || curr == null) return null;
     const princInc = ((prinAll[i] || 0) - (prinAll[i - 1] || 0)) * 1_000_000; // 백만원 → 원
-    const base = prev + princInc;
+    const base = annualDietzBase(allIds, yr, prev, princInc);  // Modified Dietz (표·계좌기록과 동일)
     if (base <= 0) return null;
     return Math.round((curr - prev - princInc) / base * 1000) / 10;
   });
@@ -17967,13 +18001,13 @@ function buildEvalCellInfoLines(type, yr, accId) {
       const tw   = totalWon[yr];
       const prev = getTwPrev();
       const princInc = ((princMil[yr] || 0) - getPrincPrev()) * 1_000_000;
-      const base = prev + princInc;
+      const base = prev + princInc * 0.5;  // 예상 연도: 계획 입금이 연중 고르게 들어온다고 가정 (Modified Dietz)
       const profit = tw - prev - princInc;
       const rate = base > 0 ? profit / base * 100 : 0;
       return row('당해년도이익률',
         `<div>분자: ${yr}년 평가금 − 전년 평가금 − 원금증가액</div>`
         + `<div style="padding-left:8px">= ${mw(Math.round(profit / 1_000_000))} 백만원</div>`
-        + `<div>분모: 전년 평가금 + 원금증가액</div>`
+        + `<div>분모: 전년 평가금 + 원금증가액 × ½ (연중 고르게 입금 가정)</div>`
         + `<div style="padding-left:8px">= ${mw(Math.round(base / 1_000_000))} 백만원</div>`
         + `<div style="margin-top:4px;border-top:1px dashed #475569;padding-top:4px">= <b>${rate.toFixed(2)}%</b></div>`);
     }
