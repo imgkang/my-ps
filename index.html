@@ -4251,7 +4251,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.742';
+const APP_VERSION = 'MyGP v0.743';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -17536,13 +17536,17 @@ function renderWdScenarioTable() {
   const maxSurv = hasNew ? Math.max(...list.map(s => s.metrics.survivabilityScore ?? s.metrics.score)) : 0;
   const fmt = v => (v || 0).toLocaleString('ko-KR');
   let h = `<div style="overflow-x:auto"><table class="wd-scenario-table"><thead><tr>
-    <th style="text-align:left">이름</th><th>저장일</th><th>인출시작</th><th>은퇴나이</th>
+    <th style="text-align:left">이름</th><th>저장일</th><th>인출시작</th><th>시작나이</th>
     <th>수익률</th><th>생존점수</th><th>세후 실수령</th><th>최저수령</th><th>실효세율</th><th></th>
   </tr></thead><tbody>`;
   list.forEach((sc, i) => {
     const m = sc.metrics;
     const cfg = sc.wdPlan || sc.settings || {};
     const isActive = i === _wdSelectedScenIdx;
+    // 인출 시작 연도·나이: 구간1 시작 연도 − 본인 출생연도 (저장된 '그래프 시작 나이'와 무관)
+    const _scStartYr = cfg.periods?.[0]?.startYear || cfg.startYear;
+    const _scBY = Number(appSettings.myBirthYear || cfg.myBirthYear) || 0;
+    const _scAge = _scBY > 0 && _scStartYr ? _scStartYr - _scBY : null;
     const hasSurv = m.survivabilityScore != null;
     const survVal = hasSurv ? m.survivabilityScore : m.score;
     const best = survVal === maxSurv;
@@ -17552,7 +17556,7 @@ function renderWdScenarioTable() {
     h += `<tr${isActive ? ' class="wd-sc-active"' : ''}>
       <td><span onclick="loadWdScenario(${i})" title="클릭하여 선택" style="cursor:pointer">${isActive ? '▶ ' : ''}${sc.name}</span> <button onclick="event.stopPropagation();renameWdScenario(${i})" style="background:none;border:none;cursor:pointer;font-size:11px;padding:0 2px;color:#94a3b8" title="이름 변경">✏️</button></td>
       <td>${sc.savedAt}</td>
-      <td>${cfg.startYear}년</td><td>${cfg.retireAge || 60}세</td>
+      <td>${_scStartYr}년</td><td>${_scAge != null ? _scAge + '세' : '-'}</td>
       <td>${cfg.returnRate}%</td>
       <td ${best ? 'class="wd-scenario-best"' : ''} style="color:${sColor};font-weight:700">
         ${best ? '⭐ ' : ''}${fmt(survVal)}${hasSurv ? '' : 'M'}</td>
