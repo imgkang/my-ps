@@ -795,6 +795,30 @@ function Render() {
     monthPnlRate = moBase > 0 ? monthPnl / moBase * 100 : null;
   }
 
+  // 올해 손익: 작년 마지막 기록 → 오늘, 그 뒤 순입금 제외. 수익률은 Modified Dietz(입금 시점 가중)
+  let yearPnl = null, yearPnlRate = null;
+  const prevYrRecs = ST.monthly.filter(r => r.year < _yr);
+  if (prevYrRecs.length) {
+    const pr = prevYrRecs.sort((a, b) => b.year !== a.year ? b.year - a.year : b.month !== a.month ? b.month - a.month : (b.day || 0) - (a.day || 0))[0];
+    const prevVal = _activeAccs.reduce((s, a) => s + (Number(pr.accounts[a.id]) || 0), 0);
+    if (prevVal > 0) {
+      const pad2 = n => String(n).padStart(2, '0');
+      const prevEnd = `${pr.year}-${pad2(pr.month)}-${pad2(pr.day || new Date(pr.year, pr.month, 0).getDate())}`;
+      const t0 = Date.parse(prevEnd + 'T00:00:00'), t1 = Date.now();
+      const span = Math.max(1, t1 - t0);
+      let yrDeps = 0, wDeps = 0;
+      for (const t of ST.deposits.transactions) {
+        if (!(t.date > prevEnd) || !_activeAccIds.includes(t.accId)) continue;
+        const amt = t.type === 'withdraw' ? -Number(t.amount) : Number(t.amount);
+        yrDeps += amt;
+        wDeps += amt * Math.max(0, Math.min(1, (t1 - Date.parse(t.date + 'T00:00:00')) / span));
+      }
+      yearPnl = totalValue - prevVal - yrDeps;
+      const base = prevVal + wDeps;
+      yearPnlRate = base > 0 ? yearPnl / base * 100 : null;
+    }
+  }
+
   // Hero card
   const tvYest = totalValue - todayPnl;
   const todayRate = tvYest > 0 ? todayPnl / tvYest * 100 : 0;
@@ -813,6 +837,7 @@ function Render() {
     <div class="nk-hero-value-row"><div class="nk-hero-value">${CFG.fmt.hero(totalValue)}</div>${CFG.labels.heroUnit}</div>
     <div class="nk-hero-row ${heroDayCls}"><span>${heroDaySign}${CFG.fmt.hero(todayPnl)} (${heroDayRSign}${todayRate.toFixed(2)}%)</span><span class="nk-hero-label">${fmtHeroAsOf(snapPricedAt()) || '오늘'}</span></div>
     <div class="nk-hero-row ${heroMoCls}"><span>${monthPnl != null ? heroMoSign + CFG.fmt.hero(monthPnl) + ` (${heroMoRSign}${(monthPnlRate||0).toFixed(2)}%)` : '-'}</span><span class="nk-hero-label">${_yr}년 ${_thisM}월</span></div>
+    <div class="nk-hero-row ${yearPnl == null ? '' : yearPnl >= 0 ? 'diff-positive' : 'diff-negative'}"><span>${yearPnl != null ? (yearPnl >= 0 ? '+' : '') + CFG.fmt.hero(yearPnl) + (yearPnlRate != null ? ` (${yearPnlRate >= 0 ? '+' : ''}${yearPnlRate.toFixed(2)}%)` : '') : '-'}</span><span class="nk-hero-label">${_yr}년</span></div>
     <div class="nk-hero-row ${heroPnlCls}"><span>${deposited > 0 ? heroPnlSign + CFG.fmt.hero(pnl) + ` (${heroPnlRSign}${pnlRate.toFixed(2)}%)` : '-'}<span style="font-size:13px;font-weight:500;opacity:0.8"> · XIRR <span class="${heroXirrCls}">${xirrText}</span></span></span><span class="nk-hero-label">누적</span></div>
   </div>`;
 

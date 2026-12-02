@@ -4251,7 +4251,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.742';
+const APP_VERSION = 'MyGP v0.745';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -8241,12 +8241,46 @@ function render() {
   const _prevMonRec = [...monthlyRecords]
     .filter(r => r.year * 12 + r.month < _curYm)
     .sort((a, b) => (b.year * 12 + b.month) - (a.year * 12 + a.month) || (b.day || 0) - (a.day || 0))[0];
-  const _prevMonVal   = _prevMonRec ? _recSum(_prevMonRec) : 0;
-  const thisMonChange = _prevMonVal > 0 ? totalValue - _prevMonVal : null;
-  const thisMonRate   = _prevMonVal > 0 && thisMonChange != null ? (thisMonChange / _prevMonVal) * 100 : null;
+  // 이번 달 손익: 직전 기록 → 오늘 평가액, 그 뒤 순입금 제외 · 수익률은 Modified Dietz (올해 줄과 같은 기준)
+  const _activeIdsMon = getActiveAccounts().map(a => a.id);
+  const _prevMonVal   = _prevMonRec ? _activeIdsMon.reduce((s, id) => s + (Number(_prevMonRec.accounts[id]) || 0), 0) : 0;
+  let thisMonChange = null, thisMonRate = null;
+  if (_prevMonVal > 0) {
+    const _p2 = n => String(n).padStart(2, '0');
+    const _pmEnd = `${_prevMonRec.year}-${_p2(_prevMonRec.month)}-${_p2(_prevMonRec.day || new Date(_prevMonRec.year, _prevMonRec.month, 0).getDate())}`;
+    const _tdStr = `${_now.getFullYear()}-${_p2(_now.getMonth() + 1)}-${_p2(_now.getDate())}`;
+    const _moFlows = _activeIdsMon.reduce((s, id) => s + getAccountFlows(id)
+      .filter(f => f.date > _pmEnd && f.date <= _tdStr).reduce((a, f) => a + f.amount, 0), 0);
+    thisMonChange = totalValue - _prevMonVal - _moFlows;
+    const _moBase = dietzBase(_activeIdsMon, _pmEnd, _tdStr, _prevMonVal);
+    thisMonRate = _moBase > 0 ? thisMonChange / _moBase * 100 : null;
+  }
   const thisMonCls    = (thisMonChange || 0) >= 0 ? 'diff-positive' : 'diff-negative';
   const thisMonSign   = (thisMonChange || 0) >= 0 ? '+' : '';
   const thisMonLabel  = `${_now.getFullYear()}년 ${_now.getMonth() + 1}월`;
+
+  // 올해 손익 (작년 마지막 기록 → 오늘 평가액, 그 뒤 순입금 제외) · 수익률은 Modified Dietz (연간계획과 같은 기준)
+  const _cy = _now.getFullYear();
+  const _activeIdsHero = getActiveAccounts().map(a => a.id);
+  const _prevYrRec = [...monthlyRecords]
+    .filter(r => r.year < _cy)
+    .sort((a, b) => (b.year * 12 + b.month) - (a.year * 12 + a.month) || (b.day || 0) - (a.day || 0))[0];
+  let thisYrChange = null, thisYrRate = null;
+  if (_prevYrRec) {
+    const _pad2 = n => String(n).padStart(2, '0');
+    const _prevEnd = `${_prevYrRec.year}-${_pad2(_prevYrRec.month)}-${_pad2(_prevYrRec.day || new Date(_prevYrRec.year, _prevYrRec.month, 0).getDate())}`;
+    const _todayStr = `${_cy}-${_pad2(_now.getMonth() + 1)}-${_pad2(_now.getDate())}`;
+    const _prevYrVal = _activeIdsHero.reduce((s, id) => s + (Number(_prevYrRec.accounts[id]) || 0), 0);
+    if (_prevYrVal > 0) {
+      const _yrFlows = _activeIdsHero.reduce((s, id) => s + getAccountFlows(id)
+        .filter(f => f.date > _prevEnd && f.date <= _todayStr).reduce((a, f) => a + f.amount, 0), 0);
+      thisYrChange = totalValue - _prevYrVal - _yrFlows;
+      const _yrBase = dietzBase(_activeIdsHero, _prevEnd, _todayStr, _prevYrVal);
+      thisYrRate = _yrBase > 0 ? thisYrChange / _yrBase * 100 : null;
+    }
+  }
+  const thisYrCls  = (thisYrChange || 0) >= 0 ? 'diff-positive' : 'diff-negative';
+  const thisYrSign = (thisYrChange || 0) >= 0 ? '+' : '';
 
   // 천원 단위 포매터
   const fmtT  = n => Math.round(n / 1000).toLocaleString('ko-KR');
@@ -8288,7 +8322,8 @@ function render() {
         <div class="pf-hero-unit">(천원)</div>
       </div>
       <div class="pf-hero-row ${dayChangeCls}"><span>${fmtTS(totalDayChange)} ${fmtPct(totalDayRate)}</span><span class="pf-hero-label">${fmtHeroAsOf(_snapPricedAt) || '오늘'}</span></div>
-      <div class="pf-hero-row ${thisMonCls}"><span>${thisMonChange != null ? fmtTS(thisMonChange, thisMonSign) + ' ' + fmtPct(thisMonRate, thisMonSign) : '-'}</span><span class="pf-hero-label">${thisMonLabel}</span></div>
+      <div class="pf-hero-row ${thisMonCls}"><span>${thisMonChange != null ? fmtTS(thisMonChange, thisMonSign) + ' ' + fmtPct(thisMonRate, thisMonRate != null && thisMonRate >= 0 ? '+' : '') : '-'}</span><span class="pf-hero-label">${thisMonLabel}</span></div>
+      <div class="pf-hero-row ${thisYrCls}"><span>${thisYrChange != null ? fmtTS(thisYrChange, thisYrSign) + ' ' + fmtPct(thisYrRate, thisYrRate != null && thisYrRate >= 0 ? '+' : '') : '-'}</span><span class="pf-hero-label">${_cy}년</span></div>
       <div class="pf-hero-row ${profitCls}"><span>${totalGrandPricipal > 0 ? fmtTS(totalProfit, profitSign) + ' ' + fmtPct(totalProfitRate, profitSign) : '-'}</span><span class="pf-hero-label">누적</span></div>
       ${sinceHtml}
     </div>
@@ -17536,13 +17571,17 @@ function renderWdScenarioTable() {
   const maxSurv = hasNew ? Math.max(...list.map(s => s.metrics.survivabilityScore ?? s.metrics.score)) : 0;
   const fmt = v => (v || 0).toLocaleString('ko-KR');
   let h = `<div style="overflow-x:auto"><table class="wd-scenario-table"><thead><tr>
-    <th style="text-align:left">이름</th><th>저장일</th><th>인출시작</th><th>은퇴나이</th>
+    <th style="text-align:left">이름</th><th>저장일</th><th>인출시작</th><th>시작나이</th>
     <th>수익률</th><th>생존점수</th><th>세후 실수령</th><th>최저수령</th><th>실효세율</th><th></th>
   </tr></thead><tbody>`;
   list.forEach((sc, i) => {
     const m = sc.metrics;
     const cfg = sc.wdPlan || sc.settings || {};
     const isActive = i === _wdSelectedScenIdx;
+    // 인출 시작 연도·나이: 구간1 시작 연도 − 본인 출생연도 (저장된 '그래프 시작 나이'와 무관)
+    const _scStartYr = cfg.periods?.[0]?.startYear || cfg.startYear;
+    const _scBY = Number(appSettings.myBirthYear || cfg.myBirthYear) || 0;
+    const _scAge = _scBY > 0 && _scStartYr ? _scStartYr - _scBY : null;
     const hasSurv = m.survivabilityScore != null;
     const survVal = hasSurv ? m.survivabilityScore : m.score;
     const best = survVal === maxSurv;
@@ -17552,7 +17591,7 @@ function renderWdScenarioTable() {
     h += `<tr${isActive ? ' class="wd-sc-active"' : ''}>
       <td><span onclick="loadWdScenario(${i})" title="클릭하여 선택" style="cursor:pointer">${isActive ? '▶ ' : ''}${sc.name}</span> <button onclick="event.stopPropagation();renameWdScenario(${i})" style="background:none;border:none;cursor:pointer;font-size:11px;padding:0 2px;color:#94a3b8" title="이름 변경">✏️</button></td>
       <td>${sc.savedAt}</td>
-      <td>${cfg.startYear}년</td><td>${cfg.retireAge || 60}세</td>
+      <td>${_scStartYr}년</td><td>${_scAge != null ? _scAge + '세' : '-'}</td>
       <td>${cfg.returnRate}%</td>
       <td ${best ? 'class="wd-scenario-best"' : ''} style="color:${sColor};font-weight:700">
         ${best ? '⭐ ' : ''}${fmt(survVal)}${hasSurv ? '' : 'M'}</td>
