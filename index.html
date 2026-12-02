@@ -1149,6 +1149,13 @@ registerMobileTooltipDismiss();
   .apt .r-sub td { background: #f0fdf4; font-weight: 700; }
   .mplan-cut-note { font-size: 11px; color: #b45309; margin-top: 2px; }
   .mplan-cut-note.cont { color: #15803d; }
+  .mplan-isa-tr { margin-top: 12px; padding: 10px 12px; background: #f8fafc; border: 1px solid var(--border); border-radius: 8px; }
+  .mplan-isa-tr .mplan-form-row { margin-top: 8px; }
+  .mplan-isa-modes { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 10px; font-size: 13px; }
+  .mplan-isa-modes label { display: flex; align-items: center; gap: 4px; cursor: pointer; }
+  .mplan-isa-info { margin-top: 8px; font-size: 12px; color: #334155; line-height: 1.6; }
+  .mplan-isa-info.bad { color: #dc2626; font-weight: 600; }
+  .mplan-isa-note { font-size: 11px; color: #4338ca; margin-top: 2px; }
   .mplan-form-cont { display: flex; align-items: flex-start; gap: 8px; margin-top: 12px; font-size: 13px; font-weight: 600; cursor: pointer; }
   .mplan-form-cont input { margin-top: 3px; }
   .mplan-form-cont small { display: block; font-size: 11px; font-weight: 400; color: var(--muted); margin-top: 2px; line-height: 1.4; }
@@ -4244,7 +4251,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.738';
+const APP_VERSION = 'MyGP v0.739';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -9394,6 +9401,85 @@ function _planPeriodsAfter(p, year, today) {
   return cnt;
 }
 
+// ===== ISA 만기 → 연금계좌 이전 (적립계획 isaTransfer 설정) =====
+// p.isaTransfer = { on, toAccId, maturity:'YYYY-MM-DD', mode:'all'|'keep'|'fixed', amt(만원) }
+//  - 만기 예상 잔고 B = (ISA 만기연도 연말 예상값, 이전 미적용) ÷ 만기~연말 성장분
+//  - 이전액 X: all=B / keep=B−amt / fixed=amt(<B). 이전하지 않은 잔액은 만기에 0원(다른 곳 사용 가정)
+//  - 받는 계좌: 원금 += ISA원금×X/B, 세공 += min(X×10%, 300만원), 안세공 += X − 세공
+//  - 미래 연도(만기연도 > 올해)만 반영. 실제 이전은 입출금 기록(계좌이전)으로 처리.
+let _isaTrSkip = 0;          // >0 이면 이전 효과 계산 제외 (만기 잔고 계산 중 재귀 방지)
+let _isaTrCache = { key: null, list: [] };
+const ISA_TR_SEG_MAX = 3_000_000;
+function _isaTrYearFrac(T) {
+  const d = new Date(T), yEnd = new Date(d.getFullYear(), 11, 31).getTime();
+  return Math.max(0, (yEnd - T) / (365 * 86400000));
+}
+// 만기 예상 잔고(원) — 이 계획 기준. planOverride 로 폼의 임시 계획을 넣어 계산 가능
+function isaMaturityBalanceWon(p, planOverride) {
+  const tr = p.isaTransfer || {};
+  const T = Date.parse((tr.maturity || '') + 'T00:00:00');
+  if (!isFinite(T)) return 0;
+  const Y = new Date(T).getFullYear();
+  const r = (annualPlan.projRate || 7) / 100;
+  const plans = annualPlan.monthlyPlans || [];
+  let saved = null;
+  if (planOverride) {
+    saved = plans.slice();
+    const i = plans.findIndex(x => x.id === planOverride.id);
+    if (i >= 0) plans[i] = planOverride; else plans.push(planOverride);
+  }
+  _isaTrSkip++;
+  try {
+    const E = computeAccStartBal(p.accId, Y);
+    return Math.max(0, E / Math.pow(1 + r, _isaTrYearFrac(T)));
+  } finally {
+    _isaTrSkip--;
+    if (saved) annualPlan.monthlyPlans = saved;
+  }
+}
+function getIsaTransfers() {
+  if (_isaTrSkip) return [];
+  const plans = (annualPlan.monthlyPlans || []).filter(p => p.isaTransfer?.on && p.isaTransfer.toAccId && p.isaTransfer.maturity);
+  if (!plans.length) return [];
+  const lastRec = monthlyRecords.length ? monthlyRecords[monthlyRecords.length - 1] : null;
+  const txns = depositData.transactions || [];
+  const key = JSON.stringify([plans, annualPlan.projRate, planDepositCutoffYear(), monthlyRecords.length,
+    lastRec, txns.length, txns.reduce((s, t) => s + (Number(t.amount) || 0) + (Number(t.anse) || 0), 0)]);
+  if (_isaTrCache.key === key) return _isaTrCache.list;
+  const cy = new Date().getFullYear();
+  const list = [];
+  _isaTrCache = { key, list };  // 재귀 호출 시 빈 목록 사용
+  for (const p of plans) {
+    const tr = p.isaTransfer;
+    const T = Date.parse(tr.maturity + 'T00:00:00');
+    if (!isFinite(T)) continue;
+    const Y = new Date(T).getFullYear();
+    if (Y <= cy) continue;
+    const B = isaMaturityBalanceWon(p);
+    if (B <= 0) continue;
+    const amt = (Number(tr.amt) || 0) * 10000;
+    let X = tr.mode === 'keep' ? B - amt : tr.mode === 'fixed' ? Math.min(amt, B) : B;
+    X = Math.max(0, X);
+    let isaPrin = 0;
+    _isaTrSkip++;
+    try { isaPrin = getCellManwon(p.accId, Y) * 1_000_000; } finally { _isaTrSkip--; }
+    const prinMoved = B > 0 ? Math.max(0, isaPrin) * (X / B) : 0;
+    const seg = Math.min(X * 0.1, ISA_TR_SEG_MAX);
+    list.push({ planId: p.id, from: p.accId, to: tr.toAccId, T, year: Y, B, X, isaPrin, prinMoved, seg, anse: X - seg });
+  }
+  return list;
+}
+// 받는 계좌의 (올해 이후 ~ upToYear) 이전 유입 합계 (백만원) — 세공 계산용
+function getIsaTransferInMil(accId, upToYear) {
+  const cy = new Date().getFullYear();
+  const o = { prin: 0, anse: 0, seg: 0 };
+  for (const t of getIsaTransfers()) {
+    if (t.to !== accId || t.year <= cy || t.year > upToYear) continue;
+    o.prin += t.prinMoved / 1e6; o.anse += t.anse / 1e6; o.seg += t.seg / 1e6;
+  }
+  return o;
+}
+
 // 해당 연도에 입금된 모든 금액이 연말까지 성장한 후의 총합 (원).
 // 모델: 매월 1일에 입금된 금액이 그 해 12월 31일까지 (1+r)^((13-M)/12) 배 성장.
 // 1월 입금 → (1+r), 12월 입금 → (1+r)^(1/12). projRate=0 이면 단순 합산.
@@ -9426,21 +9512,39 @@ function getMonthlyPlanYearEndValueWon(accId, year, projRate, sinceT = -Infinity
       }
     }
   }
+  // ISA 만기 이전: ISA 는 만기 잔고 전부 차감(잔액 0), 받는 계좌는 이전액이 만기~연말 성장
+  for (const t of getIsaTransfers()) {
+    if (t.year !== year || t.T <= sinceT) continue;
+    const g = Math.pow(1 + r, _isaTrYearFrac(t.T));
+    if (t.from === accId) total -= t.B * g;
+    if (t.to === accId) total += t.X * g;
+  }
   return total;
 }
 
 // Monthly/annual plan principal increment for accId in a specific year (만원)
 function getMonthlyPlanIncrManwon(accId, year) {
-  return (annualPlan.monthlyPlans || [])
+  let v = (annualPlan.monthlyPlans || [])
     .filter(p => p.accId === accId)
     .reduce((s, p) => s + _planPeriodsInYear(p, year) * (p.monthlyAmt || 0), 0);
+  // ISA 만기 이전: ISA 원금은 만기에 전부 빠지고, 받는 계좌는 이전 비율만큼 원금 유입 (만원)
+  for (const t of getIsaTransfers()) {
+    if (t.year !== year) continue;
+    if (t.from === accId) v -= t.isaPrin / 10000;
+    if (t.to === accId) v += t.prinMoved / 10000;
+  }
+  return v;
 }
 
 // Monthly/annual plan anse increment for accId in a specific year (만원)
 function getMonthlyPlanAnseIncrManwon(accId, year) {
-  return (annualPlan.monthlyPlans || [])
+  let v = (annualPlan.monthlyPlans || [])
     .filter(p => p.accId === accId)
     .reduce((s, p) => s + _planPeriodsInYear(p, year) * (p.monthlyAnse || 0), 0);
+  for (const t of getIsaTransfers()) {
+    if (t.year === year && t.to === accId) v += t.anse / 10000;  // 이전액 − 세공
+  }
+  return v;
 }
 
 // "오늘 이후" 발생할 plan 원금 합계 (만원). currentYear 셀의 +남은계획 표시용.
@@ -9687,7 +9791,10 @@ function renderEvalTable() {
       if (DC_ACC_IDS.has(id)) r = { anse: 0, retire: Math.max(0, c.retire + dPrin), segong: 0 };
       else {
         const dAnse = getCellAnseManwon(id, yr) - getCellAnseManwon(id, currentYear);
-        r = { anse: Math.max(0, c.anse + dAnse), retire: 0, segong: Math.max(0, c.segong + dPrin - dAnse) };
+        // ISA 이전 유입은 원금·안세공과 별개로 세공(10%, 최대 300만원)을 더함
+        const tin = getIsaTransferInMil(id, yr);
+        r = { anse: Math.max(0, c.anse + dAnse), retire: 0,
+              segong: Math.max(0, c.segong + (dPrin - tin.prin) - (dAnse - tin.anse) + tin.seg) };
       }
     }
     return (_srcCache[k] = r);
@@ -9711,7 +9818,8 @@ function renderEvalTable() {
   const _ev6Nums = (id, yr, vals) => {
     const kind = _ev6Kind(id);
     const v = vals[yr];
-    const ev = v ? v / 1e6 : null;  // 평가 기록이 없거나 0 이면 평가액·수익 '-'
+    // 평가 기록이 없거나 0(0.5백만 미만 — ISA 만기 이전 후 계산 오차 포함) 이면 평가액·수익 '-'
+    const ev = v && Math.abs(v) >= 500_000 ? v / 1e6 : null;
     // 원금: 입금기록 계승 반영(그래프 원금선과 동일). 이전받기 전 해에도 계승한 원금이 보임
     const prin = _prinFlowMil(id, yr);
     // 당해수익 = (평가액 증가) − (원금 증가). 전년 평가가 없고 원금만 있으면 '-'
@@ -10049,11 +10157,18 @@ function renderMonthlyPlanList() {
       : p.continueAfterWd
         ? `<div class="mplan-cut-note cont">▶ 인출 시작(${_cut}년) 이후에도 입금 반영</div>`
         : `<div class="mplan-cut-note">⏸ ${p.startYear >= _cut ? '전체 기간' : `${_cut}.1~ 기간`}은 인출 시작(${_cut}년)으로 계산에서 제외</div>`;
+    let isaNote = '';
+    if (p.isaTransfer?.on) {
+      const t = getIsaTransfers().find(x => x.planId === p.id);
+      const man = v => Math.round(v / 10000).toLocaleString('ko-KR');
+      isaNote = `<div class="mplan-isa-note">🔁 ${p.isaTransfer.maturity} 만기 → ${getAccName(p.isaTransfer.toAccId)} 이전`
+        + (t ? ` · 예상 ${man(t.X)}만원 (잔고 ${man(t.B)}만원 중)` : ' · (올해 이전 만기 — 계좌이전 기록으로 처리)') + `</div>`;
+    }
     return `<div class="ob-plan-item" style="cursor:default">
       <div class="ob-plan-info">
         <strong>${getAccName(p.accId)}</strong>${badge}<br>
         <small>${(p.monthlyAmt||0).toLocaleString('ko-KR')}만원/${freq}${anseStr} · ${p.startYear}.${p.startMonth}~${p.endYear}.${p.endMonth} · 총 ${totals.total.toLocaleString('ko-KR')}만원 · 잔여 <span style="color:${totals.remaining>0?'var(--accent,#1976d2)':'var(--muted)'}">${totals.remaining.toLocaleString('ko-KR')}만원</span></small>
-        ${cutNote}
+        ${cutNote}${isaNote}
       </div>
       <div style="display:flex;gap:4px;flex-shrink:0;align-items:center">
         <button class="tbl-icon-btn" onclick="openMplanForm('${p.id}','annual')" title="편집">✏️</button>
@@ -10154,6 +10269,13 @@ function openMplanForm(id, source) {
     document.getElementById('mplanFormStart').value = fmtDt(p.startYear, p.startMonth, p.startDay||1);
     document.getElementById('mplanFormEnd').value = fmtDt(p.endYear, p.endMonth, p.endDay||1);
     document.getElementById('mplanFormContinue').checked = !!p.continueAfterWd;
+    const tr = p.isaTransfer || {};
+    document.getElementById('mplanIsaTrOn').checked = !!tr.on;
+    document.getElementById('mplanIsaTrDate').value = tr.maturity || fmtDt(p.endYear, p.endMonth, p.endDay||1);
+    document.getElementById('mplanIsaTrTo').dataset.want = tr.toAccId || '';
+    document.getElementById('mplanIsaTrTo').value = '';
+    document.querySelectorAll('input[name="mplanIsaTrMode"]').forEach(r => { r.checked = r.value === (tr.mode || 'all'); });
+    document.getElementById('mplanIsaTrAmt').value = tr.amt ? Number(tr.amt).toLocaleString('ko-KR') : '';
   } else {
     document.getElementById('mplanFormTitle').textContent = '적립 계획 추가';
     document.getElementById('mplanFormFreq').value = 'monthly';
@@ -10163,8 +10285,87 @@ function openMplanForm(id, source) {
     document.getElementById('mplanFormStart').value = today;
     document.getElementById('mplanFormEnd').value = today;
     document.getElementById('mplanFormContinue').checked = false;
+    document.getElementById('mplanIsaTrOn').checked = false;
+    document.getElementById('mplanIsaTrDate').value = '';
+    document.getElementById('mplanIsaTrTo').dataset.want = '';
+    document.querySelectorAll('input[name="mplanIsaTrMode"]').forEach(r => { r.checked = r.value === 'all'; });
+    document.getElementById('mplanIsaTrAmt').value = '';
   }
+  accSel.onchange = updateMplanIsaTr;
+  updateMplanIsaTr();
   modal.style.display = 'flex';
+}
+
+// ── 적립계획 폼: ISA 만기 이전 ──
+function _accOwnerIsWife(id) {
+  return WIFE_ACC_IDS.includes(id) || (appSettings.wife?.extraAccounts || []).some(e => e.id === id);
+}
+function _mplanIsaTrRead() {
+  const mode = (document.querySelector('input[name="mplanIsaTrMode"]:checked') || {}).value || 'all';
+  return {
+    on: !!document.getElementById('mplanIsaTrOn')?.checked,
+    toAccId: document.getElementById('mplanIsaTrTo')?.value || '',
+    maturity: document.getElementById('mplanIsaTrDate')?.value || '',
+    mode,
+    amt: Number(String(document.getElementById('mplanIsaTrAmt')?.value || '').replace(/[^\d]/g, '')) || 0,
+  };
+}
+// 폼 값으로 만든 임시 계획 (만기 잔고 미리보기·검증용)
+function _mplanFormDraft() {
+  const sd = _parseDateInput(document.getElementById('mplanFormStart').value) || {};
+  const ed = _parseDateInput(document.getElementById('mplanFormEnd').value) || {};
+  return {
+    id: _mplanFormEditId || '__draft__',
+    accId: document.getElementById('mplanFormAcc').value,
+    frequency: document.getElementById('mplanFormFreq').value || 'monthly',
+    monthlyAmt: Number(document.getElementById('mplanFormAmt').value) || 0,
+    monthlyAnse: Number(document.getElementById('mplanFormAnse').value) || 0,
+    startYear: sd.y, startMonth: sd.m, startDay: sd.d, endYear: ed.y, endMonth: ed.m, endDay: ed.d,
+    ...(document.getElementById('mplanFormContinue')?.checked ? { continueAfterWd: true } : {}),
+    isaTransfer: { ..._mplanIsaTrRead(), on: false },  // 미리보기 계산 시 자기 이전은 제외
+  };
+}
+function updateMplanIsaTr() {
+  const wrap = document.getElementById('mplanIsaTr');
+  if (!wrap) return;
+  const accId = document.getElementById('mplanFormAcc').value;
+  const isIsa = isIsaAccount(accId);
+  wrap.style.display = isIsa ? '' : 'none';
+  if (!isIsa) return;
+  // 받을 계좌: 같은 사람의 현재 활성 연금계좌(DC·ISA 제외)
+  const sel = document.getElementById('mplanIsaTrTo');
+  const prev = sel.value || sel.dataset.want || '';
+  const wife = _accOwnerIsWife(accId);
+  const opts = getActiveAccounts().filter(a => !DC_ACC_IDS.has(a.id) && !isIsaAccount(a.id) && _accOwnerIsWife(a.id) === wife);
+  sel.innerHTML = opts.map(a => `<option value="${a.id}">${getAccName(a.id)}</option>`).join('');
+  if (opts.some(a => a.id === prev)) sel.value = prev;
+  const tr = _mplanIsaTrRead();
+  document.getElementById('mplanIsaTrBody').style.display = tr.on ? '' : 'none';
+  const amtRow = document.getElementById('mplanIsaTrAmtRow');
+  amtRow.style.display = tr.mode === 'all' ? 'none' : '';
+  document.getElementById('mplanIsaTrAmtLabel').textContent = tr.mode === 'keep' ? '남길 금액' : '이전 금액';
+  const info = document.getElementById('mplanIsaTrInfo');
+  info.className = 'mplan-isa-info';
+  if (!tr.on) return;
+  if (!opts.length) { info.className += ' bad'; info.textContent = '이전받을 수 있는 연금계좌(개인연금·IRP)가 없습니다'; return; }
+  if (!tr.maturity) { info.textContent = '만기일을 입력하세요'; return; }
+  if (Number(tr.maturity.slice(0, 4)) <= new Date().getFullYear()) {
+    info.className += ' bad'; info.textContent = '만기일은 내년 이후여야 합니다 (올해 이전은 계좌이전 기록으로 입력)'; return;
+  }
+  const draft = _mplanFormDraft();
+  const B = isaMaturityBalanceWon({ ...draft, isaTransfer: tr }, draft);
+  const man = v => Math.round(v / 10000).toLocaleString('ko-KR');
+  const amt = tr.amt * 10000;
+  let X = tr.mode === 'keep' ? B - amt : tr.mode === 'fixed' ? amt : B;
+  if ((tr.mode === 'fixed' && amt >= B) || (tr.mode === 'keep' && amt >= B)) {
+    info.className += ' bad';
+    info.textContent = `만기 예상 잔고 약 ${man(B)}만원 — ${tr.mode === 'fixed' ? '이전 금액' : '남길 금액'}은 예상 잔고보다 작아야 합니다`;
+    return;
+  }
+  X = Math.max(0, X);
+  const seg = Math.min(X * 0.1, ISA_TR_SEG_MAX);
+  info.innerHTML = `만기 예상 잔고 약 <b>${man(B)}만원</b> (예상수익률 ${annualPlan.projRate || 7}%)<br>`
+    + `→ 이전 <b>${man(X)}만원</b> (세공 ${man(seg)} · 안세공 ${man(X - seg)})${B - X > 0.5 ? `, 남는 ${man(B - X)}만원은 0원 처리` : ''}`;
 }
 
 function closeMplanForm() {
@@ -10189,6 +10390,25 @@ function saveMplanForm() {
   if (new Date(startYear, startMonth-1, startDay) > new Date(endYear, endMonth-1, endDay)) {
     alert('종료일이 시작일보다 빨리 설정되었습니다.'); return;
   }
+  // ISA 만기 이전 설정 검증
+  let isaTransfer = null;
+  if (isIsaAccount(accId) && document.getElementById('mplanIsaTrOn')?.checked) {
+    const tr = _mplanIsaTrRead();
+    if (!tr.toAccId) { alert('이전받을 연금계좌를 선택해 주세요.'); return; }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(tr.maturity)) { alert('ISA 만기일을 입력해 주세요.'); return; }
+    if (Number(tr.maturity.slice(0, 4)) <= new Date().getFullYear()) { alert('만기일은 내년 이후여야 합니다.\n올해 이전 만기는 계좌이전 기록으로 입력해 주세요.'); return; }
+    if (tr.mode !== 'all') {
+      if (tr.amt <= 0) { alert(tr.mode === 'keep' ? '남길 금액을 입력해 주세요.' : '이전 금액을 입력해 주세요.'); return; }
+      const draft = _mplanFormDraft();
+      const B = isaMaturityBalanceWon({ ...draft, isaTransfer: tr }, draft);
+      if (tr.amt * 10000 >= B) {
+        alert(`${tr.mode === 'keep' ? '남길 금액' : '이전 금액'}(${tr.amt.toLocaleString('ko-KR')}만원)은 만기 예상 잔고(약 ${Math.round(B / 10000).toLocaleString('ko-KR')}만원)보다 작아야 합니다.`);
+        return;
+      }
+    }
+    isaTransfer = { on: true, toAccId: tr.toAccId, maturity: tr.maturity, mode: tr.mode, amt: tr.mode === 'all' ? 0 : tr.amt };
+  }
+  const _extra = { ...(continueAfterWd ? { continueAfterWd: true } : {}), ...(isaTransfer ? { isaTransfer } : {}) };
   if (!annualPlan.monthlyPlans) annualPlan.monthlyPlans = [];
   const editId = _mplanFormEditId;
   const source = _mplanFormSource;
@@ -10198,7 +10418,7 @@ function saveMplanForm() {
   };
   closeMplanForm();
   if (editId) {
-    const newPlanData = { id: editId, accId, frequency, monthlyAmt, monthlyAnse, startYear, startMonth, startDay, endYear, endMonth, endDay, ...(continueAfterWd ? { continueAfterWd: true } : {}) };
+    const newPlanData = { id: editId, accId, frequency, monthlyAmt, monthlyAnse, startYear, startMonth, startDay, endYear, endMonth, endDay, ..._extra };
     const hasRecords = depositData.transactions.some(t => t.autoFromPlan === editId);
     if (hasRecords) {
       _pendingEditPlanData = newPlanData;
@@ -10210,7 +10430,7 @@ function saveMplanForm() {
     applyEditPlan(newPlanData, false);
     afterRender();
   } else {
-    const newPlan = { id: String(Date.now()), accId, frequency, monthlyAmt, monthlyAnse, startYear, startMonth, startDay, endYear, endMonth, endDay, ...(continueAfterWd ? { continueAfterWd: true } : {}) };
+    const newPlan = { id: String(Date.now()), accId, frequency, monthlyAmt, monthlyAnse, startYear, startMonth, startDay, endYear, endMonth, endDay, ..._extra };
     annualPlan.monthlyPlans.push(newPlan);
     // 마법사에서 추가한 계획은 keepPlanIds에 자동 포함 (완료 시 보존됨)
     if (source === 'wizard') {
@@ -10373,9 +10593,8 @@ function renderAnnualCharts() {
         mil.push(base ? Math.round(base / 1_000_000) : null);
         won.push(base || null);
       } else {
-        const prevMil = accIds.reduce((s, id) => s + getCellManwon(id, yr - 1), 0);
-        const currMil = accIds.reduce((s, id) => s + getCellManwon(id, yr), 0);
-        base = (base + Math.max(0, currMil - prevMil) * 1_000_000) * (1 + projRate);
+        // 표(연간 기록 및 계획)와 같은 모델: 전년×(1+r) + 그해 입금(월별, 연말까지 부분 성장) — ISA 만기 이전 포함
+        base = base * (1 + projRate) + accIds.reduce((s, id) => s + getMonthlyPlanYearEndValueWon(id, yr, projRate), 0);
         mil.push(Math.round(base / 1_000_000));
         won.push(base);
       }
@@ -20796,6 +21015,28 @@ window.addEventListener('message', e => {
       <input type="checkbox" id="mplanFormContinue">
       <span>인출 시작 이후에도 입금 계속<small>꺼짐: 인출계획 시작 전년도 12월까지만 계산에 반영 (예: 인출 후 새로 만든 연금계좌라면 켜기)</small></span>
     </label>
+    <!-- ISA 만기 → 연금계좌 이전 (계좌가 ISA 일 때만 표시) -->
+    <div id="mplanIsaTr" class="mplan-isa-tr" style="display:none">
+      <label class="mplan-form-cont" style="margin-top:0">
+        <input type="checkbox" id="mplanIsaTrOn" onchange="updateMplanIsaTr()">
+        <span>만기 시 연금계좌로 이전<small>만기 예상 잔고 중 이전액을 연금계좌로 옮기고, 남은 잔액은 0원(다른 곳 사용)으로 계산</small></span>
+      </label>
+      <div id="mplanIsaTrBody" style="display:none">
+        <div class="mplan-form-row"><label>만기일</label><input type="date" data-iux-date id="mplanIsaTrDate" oninput="updateMplanIsaTr()"></div>
+        <div class="mplan-form-row"><label>받을 계좌</label><select id="mplanIsaTrTo" onchange="updateMplanIsaTr()"></select></div>
+        <div class="mplan-isa-modes">
+          <label><input type="radio" name="mplanIsaTrMode" value="all" checked onchange="updateMplanIsaTr()"> 전액</label>
+          <label><input type="radio" name="mplanIsaTrMode" value="keep" onchange="updateMplanIsaTr()"> 일정액 남기고</label>
+          <label><input type="radio" name="mplanIsaTrMode" value="fixed" onchange="updateMplanIsaTr()"> 고정액</label>
+        </div>
+        <div class="mplan-form-row" id="mplanIsaTrAmtRow" style="display:none">
+          <label id="mplanIsaTrAmtLabel">남길 금액</label>
+          <input type="text" inputmode="numeric" id="mplanIsaTrAmt" placeholder="0" oninput="updateMplanIsaTr()">
+          <span class="mplan-form-unit">만원</span>
+        </div>
+        <div id="mplanIsaTrInfo" class="mplan-isa-info"></div>
+      </div>
+    </div>
     <div style="display:flex;gap:8px;margin-top:20px;justify-content:flex-end">
       <button class="btn-secondary" onclick="closeMplanForm()">취소</button>
       <button class="btn-primary" onclick="saveMplanForm()">저장</button>
