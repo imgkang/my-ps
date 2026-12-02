@@ -254,6 +254,17 @@ export default async function adminRoutes(app: FastifyInstance) {
     return { ok: true, day: r.day, recorded: n, results: r.results };
   });
 
+  // GET /api/admin/snapshots?token=...&n=12  — 최근 자동 계좌기록 현황 (DB 기준, 최신순)
+  app.get('/api/admin/snapshots', async (req, reply) => {
+    if (!checkToken(req, reply)) return;
+    const n = Math.min(Math.max(parseInt((req.query as any).n ?? '12', 10) || 12, 1), 100);
+    const rows = db.prepare(
+      `SELECT user_id AS userId, app, day, total, updated_at AS updatedAt
+         FROM account_snapshots ORDER BY day DESC, updated_at DESC LIMIT ?`,
+    ).all(n);
+    return { ok: true, rows };
+  });
+
   // POST /api/admin/restart-task?token=...  — Task Scheduler 태스크 재시작 (cloudflared 포함)
   app.post('/api/admin/restart-task', async (req, reply) => {
     if (!checkToken(req, reply)) return;
