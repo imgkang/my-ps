@@ -17,7 +17,12 @@ export interface Holding {
   change?: number;
   accounts?: Record<string, { qty?: number; avgPrice?: number }>;
 }
-export interface Txn { accId: string; date: string; amount?: number; anse?: number }
+// 계좌이전(transfer): inherit 가 있으면 XIRR 계산 시 이전일 현금흐름 대신 원래 입금일 흐름을 쓴다.
+//   role 'to'  : 받는 계좌가 원 계좌의 입금기록(inherit)을 계승 → 그 날짜들에 입금한 것으로
+//   role 'from': 보내는 계좌는 같은 입금기록을 넘겨줌 → 그 날짜들의 입금을 상쇄
+//   (to/from 이 대칭이라 전체 합계 XIRR 은 변하지 않음)
+export interface TransferInfo { role?: 'from' | 'to'; inherit?: { date: string; amount: number }[] }
+export interface Txn { accId: string; date: string; amount?: number; anse?: number; transfer?: TransferInfo }
 export interface MyPMData {
   holdings?: Holding[];
   cashAccounts?: Record<string, number>;
@@ -96,8 +101,18 @@ function calcXIRR(
     ? txns.filter((t) => t.accId === accId)
     : txns.filter((t) => activeIds.has(t.accId));
   if (!sel.length || totalCurrentValue <= 0) return null;
-  const sorted = sel.slice().sort((a, b) => String(a.date).localeCompare(String(b.date)));
-  const cashflows = sorted.map((t) => ({ date: new Date(t.date), amount: -(Number(t.amount) || 0) }));
+  const flows: { date: string; amount: number }[] = [];
+  for (const t of sel) {
+    const inh = t.transfer?.inherit;
+    if (accId && Array.isArray(inh) && inh.length && (t.transfer?.role === 'to' || t.transfer?.role === 'from')) {
+      const sign = t.transfer.role === 'to' ? -1 : 1;
+      for (const i of inh) flows.push({ date: String(i.date), amount: sign * (Number(i.amount) || 0) });
+    } else {
+      flows.push({ date: String(t.date), amount: -(Number(t.amount) || 0) });
+    }
+  }
+  const sorted = flows.sort((a, b) => a.date.localeCompare(b.date));
+  const cashflows = sorted.map((f) => ({ date: new Date(f.date), amount: f.amount }));
   cashflows.push({ date: now, amount: totalCurrentValue });
   return xirrCalc(cashflows);
 }
