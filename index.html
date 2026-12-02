@@ -479,6 +479,17 @@ registerMobileTooltipDismiss();
     display: inline-block; font-size: 10px; font-weight: 600; color: #065f46;
     background: #ecfdf5; border-radius: 4px; padding: 0 4px; vertical-align: middle;
   }
+  .rec-acc-tbl-wrap { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); overflow-x: auto; }
+  .rec-acc-tbl { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+  .rec-acc-tbl th { font-size: 11px; font-weight: 600; color: var(--muted); text-align: right; padding: 4px 6px; white-space: nowrap; }
+  .rec-acc-tbl th:first-child, .rec-acc-tbl td:first-child { text-align: left; }
+  .rec-acc-tbl td { text-align: right; padding: 6px; border-top: 1px solid #f1f5f9; white-space: nowrap; }
+  .rec-acc-tbl tbody tr { cursor: pointer; }
+  .rec-acc-tbl tbody tr:hover { background: #f8fafc; }
+  .rec-acc-tbl tr.active { background: #f0fdf4; }
+  .rec-acc-tbl tr.active td:first-child { color: #166534; font-weight: 700; box-shadow: inset 3px 0 0 var(--primary); }
+  .rec-acc-tbl tr.total td { font-weight: 700; }
+  .rec-acc-tbl .pos { color: #16a34a; } .rec-acc-tbl .neg { color: #dc2626; }
   .rec-acc-btns {
     display: flex; flex-wrap: wrap; justify-content: center; gap: 6px;
     margin-top: 8px; padding: 8px 4px 0; border-top: 1px solid var(--border);
@@ -748,13 +759,6 @@ registerMobileTooltipDismiss();
   }
   .deposit-grand { flex-wrap: wrap; row-gap: 4px; }
   .deposit-grand .fund-src { flex-basis: 100%; }
-  .rec-fund-src {
-    background: #f8fafc; border: 1px solid var(--border); border-radius: 8px;
-    padding: 8px 12px; margin-bottom: 10px;
-    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px;
-  }
-  .rec-fund-src .rfs-label { font-size: 12px; font-weight: 700; color: var(--text); }
-  .rec-fund-src .rfs-label small { font-weight: 500; color: var(--muted); margin-left: 4px; }
   .txn-anse-badge {
     font-size: 10px; color: #92400e; font-weight: 500; margin-left: 4px;
   }
@@ -3116,7 +3120,7 @@ registerMobileTooltipDismiss();
         <button class="rec-period-btn" data-period="1y" onclick="setRecChartPeriod('1y')">1Y</button>
         <button class="rec-period-btn" data-period="ytd" onclick="setRecChartPeriod('ytd')">올해</button>
       </div>
-      <div class="rec-acc-btns" id="recAccBtns"></div>
+      <div class="rec-acc-tbl-wrap" id="recAccBtns"></div>
     </div>
 
     <!-- 접히는 입력 폼 -->
@@ -3143,7 +3147,6 @@ registerMobileTooltipDismiss();
       </div>
     </div>
 
-    <div class="rec-fund-src" id="recFundSrc" style="display:none"></div>
     <div class="records-list-wrap">
       <div class="records-inner">
         <div class="records-table-header" id="recordsTableHeader"></div>
@@ -4178,7 +4181,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.715';
+const APP_VERSION = 'MyGP v0.716';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -7071,20 +7074,50 @@ function _autoSnapshotPoints(cutoffX, accId) {
 
 // 계좌기록 그래프 계좌 필터 (null = 전체)
 let _recAccFilter = null;
+// 계좌별 현재 상태 표 (포트폴리오 계좌 상세와 같은 값). 행을 누르면 그 계좌만 그래프로.
+//   평가액 = 보유종목 평가 + 현금, 원금 = 순입금, 손익 = 평가액 − 원금, 누적 = 손익/원금,
+//   XIRR = 서버 선계산 스냅샷(없으면 '-')
 function renderRecAccBtns() {
   const el = document.getElementById('recAccBtns');
   if (!el) return;
   const accs = getActiveAccounts();
   if (_recAccFilter && !accs.some(a => a.id === _recAccFilter)) _recAccFilter = null;
-  el.innerHTML = [`<button class="rec-acc-btn${_recAccFilter ? '' : ' active'}" onclick="setRecAccFilter(null)">전체</button>`]
-    .concat(accs.map(a => `<button class="rec-acc-btn${_recAccFilter === a.id ? ' active' : ''}" onclick="setRecAccFilter('${a.id}')">${getAccName(a.id)}</button>`))
-    .join('');
+  const snap = getDisplayDerivedForXirr();
+  const xirrOf = id => {
+    const v = id ? snap?.data?.accounts?.[id]?.xirr : snap?.data?.totals?.xirr;
+    return typeof v === 'number' ? v : null;
+  };
+  const pct = v => v == null ? '-' : `${v >= 0 ? '+' : ''}${v.toFixed(1)}%`;
+  const cls = v => v == null ? '' : (v >= 0 ? 'pos' : 'neg');
+  const row = (id, name, value, principal, xirr, extra) => {
+    const profit = value - principal;
+    const rate = principal > 0 ? profit / principal * 100 : null;
+    const x = xirr != null ? xirr * 100 : null;
+    const active = (_recAccFilter || null) === id;
+    return `<tr class="${extra || ''}${active ? ' active' : ''}" onclick="setRecAccFilter(${id ? `'${id}'` : 'null'})">
+      <td>${name}</td>
+      <td>${formatMil(value)}</td>
+      <td>${formatMil(principal)}</td>
+      <td class="${cls(profit)}">${formatMilSigned(profit)}</td>
+      <td class="${cls(rate)}">${pct(rate)}</td>
+      <td class="${cls(x)}">${pct(x)}</td>
+    </tr>`;
+  };
+  let tv = 0, tp = 0;
+  const body = accs.map(a => {
+    const v = computeAccountValue(a.id), p = getAccountNetTotal(a.id);
+    tv += v; tp += p;
+    return row(a.id, getAccName(a.id), v, p, xirrOf(a.id));
+  }).join('');
+  el.innerHTML = `<table class="rec-acc-tbl">
+    <thead><tr><th>계좌 <span style="font-weight:400">(백만원)</span></th><th>평가액</th><th>원금</th><th>손익</th><th>누적</th><th>XIRR</th></tr></thead>
+    <tbody>${row(null, '전체', tv, tp, xirrOf(null), 'total')}${body}</tbody>
+  </table>`;
 }
 function setRecAccFilter(accId) {
   _recAccFilter = (accId && _recAccFilter !== accId) ? accId : null;
   renderRecAccBtns();
   renderRecChart();
-  renderRecFundSources();
 }
 
 function setRecChartPeriod(period) {
@@ -7311,40 +7344,6 @@ function getTotalPrincipalAtRec(rec) {
     .reduce((s, t) => s + (Number(t.amount) || 0), 0);
 }
 
-// 계좌기록: 최신 기록의 평가총액 = 세공 + 퇴직금 + 안세공 + 운용수익
-function renderRecFundSources() {
-  const el = document.getElementById('recFundSrc');
-  if (!el) return;
-  if (!monthlyRecords.length) { el.style.display = 'none'; return; }
-  const rec = [...monthlyRecords].sort((a, b) =>
-    (b.year - a.year) || (b.month - a.month) || ((b.day || 0) - (a.day || 0)))[0];
-  const d = rec.day || new Date(rec.year, rec.month, 0).getDate();
-  const endStr = `${rec.year}-${String(rec.month).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
-  const dateStr = `${rec.year}.${String(rec.month).padStart(2,'0')}${rec.day ? '.' + String(rec.day).padStart(2,'0') : ''}`;
-  const accId = (typeof _recAccFilter !== 'undefined' && _recAccFilter) || null;
-  if (accId) {
-    // 선택한 계좌만
-    const total = Number(rec.accounts[accId]) || 0;
-    const name = getAccName(accId);
-    if (isIsaAccount(accId)) {
-      el.innerHTML = `<span class="rfs-label">${name} 평가액 ${formatMil(total)}<small>(${dateStr} 기준 · 백만원)</small></span><div class="fund-src"><span style="color:var(--muted);font-weight:500">ISA는 연금계좌가 아니라 출처 구분 대상이 아닙니다</span></div>`;
-    } else {
-      const src = getAccFundSources(accId, endStr);
-      const profit = total - src.segong - src.retire - src.anse;
-      el.innerHTML = `<span class="rfs-label">${name} 평가액 ${formatMil(total)}<small>(${dateStr} 기준 · 백만원)</small></span>${fundSrcHtml(src, profit, 'mil', true)}`;
-    }
-    el.style.display = '';
-    return;
-  }
-  // ISA 는 출처(세공/퇴직금/안세공) 대상이 아니므로 평가액에서도 제외 (운용수익 왜곡 방지)
-  const pensionAccs = getActiveAccounts().filter(a => !isIsaAccount(a.id));
-  const total = pensionAccs.reduce((s, a) => s + (Number(rec.accounts[a.id]) || 0), 0);
-  const src = getTotalFundSources(endStr);
-  const profit = total - src.segong - src.retire - src.anse;
-  el.innerHTML = `<span class="rfs-label">연금계좌 평가액 ${formatMil(total)}<small>(${dateStr} 기준 · ISA 제외 · 백만원)</small></span>${fundSrcHtml(src, profit, 'mil')}`;
-  el.style.display = '';
-}
-
 function renderRecordsTableHeader() {
   const header = document.getElementById('recordsTableHeader');
   if (!header) return;
@@ -7365,7 +7364,6 @@ function renderRecordsTableHeader() {
 function renderRecordsList() {
   const list = document.getElementById('recordsList');
   if (!list) return;
-  renderRecFundSources();
 
   if (!monthlyRecords.length) {
     list.innerHTML = '<div class="records-empty">아직 저장된 기록이 없습니다. 위에서 추가해 주세요.</div>';
