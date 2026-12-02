@@ -4239,7 +4239,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.732';
+const APP_VERSION = 'MyGP v0.733';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -9879,6 +9879,18 @@ function renderEvalTable() {
     body += _eTd(yr, fmtCellWithPlanRem(inc, _evalAllIds, yr, fmtDiff));
   }
   body += '</tr>';
+
+  // 안세공 · 세공 (나+배우자 연금계좌 합, ISA 제외) — 예상 구간에서 전년과 같으면 회색
+  const _totSrc = (yr, key) => _evalAllIds.reduce((s, id) => s + (isIsaAccount(id) ? 0 : _srcMil(id, yr)[key]), 0);
+  for (const [key, label] of [['anse', '안세공'], ['segong', '세공']]) {
+    body += `<tr class="r-princ"><td style="padding-left:18px;font-weight:400">${label}</td>`;
+    for (const yr of years) {
+      const v = _totSrc(yr, key);
+      const same = yr > currentYear && years.includes(yr - 1) && Math.round(v) === Math.round(_totSrc(yr - 1, key));
+      body += _eTd(yr, Math.round(v) ? fmt(v) : '-', same ? 'color:#9ca3af' : '');
+    }
+    body += '</tr>';
+  }
 
   // 당해년도이익
   body += '<tr class="r-profit"><td>당해년도이익</td>';
