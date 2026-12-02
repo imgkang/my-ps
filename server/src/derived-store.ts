@@ -109,11 +109,11 @@ export async function recordWeeklySnapshot(
   userId: number,
   dayStr: string,
   opts?: { markets?: Array<'kr' | 'us'>; apps?: Array<'mypm' | 'kd' | 'nk'> },
-): Promise<void> {
+): Promise<string[]> {
   const markets = opts?.markets ?? ['kr', 'us'];
   const apps = opts?.apps ?? ['mypm', 'kd', 'nk'];
   const row = await recomputeWithLivePrices(userId, markets);
-  if (!row) return;
+  if (!row) return [];
   const d: any = row.data;
   const now = new Date().toISOString();
 
@@ -133,6 +133,7 @@ export async function recordWeeklySnapshot(
        priced_at = excluded.priced_at,
        updated_at = excluded.updated_at`,
   );
+  const recorded: string[] = [];
   for (const app of apps) {
     const src = sources[app];
     if (!src) continue;
@@ -143,7 +144,9 @@ export async function recordWeeklySnapshot(
     // 보유/계좌가 전혀 없는 앱은 빈 행을 만들지 않음.
     if (!Object.keys(valueMap).length && !src.total) continue;
     stmt.run(userId, app, dayStr, JSON.stringify(valueMap), src.total, row.pricedAt, now);
+    recorded.push(app);
   }
+  return recorded;
 }
 
 // 앱별 스냅샷 시계열 (day 오름차순).

@@ -13,6 +13,7 @@ import { listTripFiles, readTripFile, saveTripFile, validateTripFile, isTripFile
 import { listTripMembers, addTripMember, removeTripMember, isTripAdminEmail, tripSignedUpEmails } from '../trip-members.js';
 import { runBench, storeSnapshot, latestSnapshot, history, withDeltas, frontendCompare } from '../bench/index.js';
 import { computeScores, WINDOW_DAYS } from '../engagement.js';
+import { recordSnapshotsNow } from '../weekly-snapshots.js';
 
 // 큰 로그 파일에서 끝부분 maxBytes 만 읽어온다 (전체 로딩 방지).
 function tailBytes(path: string, maxBytes: number): string {
@@ -243,6 +244,14 @@ export default async function adminRoutes(app: FastifyInstance) {
     reply.send({ ok: true, message: '재시작 중... 약 10초 후 복구됩니다.' });
     app.log.warn('[admin] 관리자 요청으로 재시작 (독립 프로세스)');
     restartSelf(s => app.log.info(s), s => app.log.error(s));
+  });
+
+  // POST /api/admin/snapshot-now?token=...  — 자동 계좌기록을 지금 시세로 즉시 기록 (오늘 날짜, 같은 날이면 갱신)
+  app.post('/api/admin/snapshot-now', async (req, reply) => {
+    if (!checkToken(req, reply)) return;
+    const r = await recordSnapshotsNow();
+    const n = r.results.reduce((s, x) => s + x.apps.length, 0);
+    return { ok: true, day: r.day, recorded: n, results: r.results };
   });
 
   // POST /api/admin/restart-task?token=...  — Task Scheduler 태스크 재시작 (cloudflared 포함)

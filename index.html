@@ -4178,7 +4178,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.713';
+const APP_VERSION = 'MyGP v0.714';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -7121,7 +7121,7 @@ function renderRecChart() {
   series.expectedData = expectedSeriesMonthly(accId, series.evalData, getExpectedRate());
 
   if (_recChart) { _recChart.destroy(); _recChart = null; }
-  _recChart = createLineChart(canvas.getContext('2d'), series, xAxisOpts);
+  _recChart = createLineChart(canvas.getContext('2d'), series, xAxisOpts, { beginAtZero: true });  // 계좌기록은 y축 0부터
 }
 
 function toggleRecForm(forceOpen) {
@@ -7632,7 +7632,7 @@ function renderTrendChart(target, cfg) {
 }
 
 // 월 단위 자산/원금(+예상) 라인차트 — 포트폴리오·계좌상세·계좌기록 공용 래퍼.
-function createLineChart(ctx, series, xAxisOpts = null) {
+function createLineChart(ctx, series, xAxisOpts = null, opts = {}) {
   const xVals = series.evalData.map(d => d.x)
     .concat((series.autoData || []).map(d => d.x));
   const range = xVals.length > 1 ? Math.max(...xVals) - Math.min(...xVals) : 0;
@@ -7651,7 +7651,7 @@ function createLineChart(ctx, series, xAxisOpts = null) {
   return renderTrendChart(ctx, {
     lines,
     x: xAxisOpts ? { type: 'linear', axisOpts: xAxisOpts } : { type: 'linear', stepSize },
-    y: { unit: 'M' },
+    y: { unit: 'M', beginAtZero: !!opts.beginAtZero },
     legend: 'top'
   });
 }
