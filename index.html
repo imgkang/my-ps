@@ -4234,7 +4234,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.726';
+const APP_VERSION = 'MyGP v0.727';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -9655,9 +9655,8 @@ function renderEvalTable() {
     }
     if (kind === 'isa') return [ev, prin, yearly, ev == null ? null : ev - prin];
     const src = _srcMil(id, yr);
-    const srcSum = src.anse + src.retire + src.segong;
-    // 누적수익 = 평가액 − 출처합. 출처가 아직 없는 해(이전받기 전 계승 기간 등)는 평가액 − 원금
-    const cum = ev == null ? null : ev - (srcSum > 0.5 ? srcSum : prin);
+    // 누적수익 = 평가액 − 원금 (원금은 안세공+퇴직금+세공 과 다를 수 있음 — 예: ISA 수익이 붙어 이전된 경우)
+    const cum = ev == null ? null : ev - prin;
     if (kind === 'dc') return [ev, src.retire, yearly, cum];
     return [ev, prin, src.anse, src.segong, yearly, cum];
   };
