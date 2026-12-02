@@ -4251,7 +4251,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.743';
+const APP_VERSION = 'MyGP v0.744';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -8248,6 +8248,29 @@ function render() {
   const thisMonSign   = (thisMonChange || 0) >= 0 ? '+' : '';
   const thisMonLabel  = `${_now.getFullYear()}년 ${_now.getMonth() + 1}월`;
 
+  // 올해 손익 (작년 마지막 기록 → 오늘 평가액, 그 뒤 순입금 제외) · 수익률은 Modified Dietz (연간계획과 같은 기준)
+  const _cy = _now.getFullYear();
+  const _activeIdsHero = getActiveAccounts().map(a => a.id);
+  const _prevYrRec = [...monthlyRecords]
+    .filter(r => r.year < _cy)
+    .sort((a, b) => (b.year * 12 + b.month) - (a.year * 12 + a.month) || (b.day || 0) - (a.day || 0))[0];
+  let thisYrChange = null, thisYrRate = null;
+  if (_prevYrRec) {
+    const _pad2 = n => String(n).padStart(2, '0');
+    const _prevEnd = `${_prevYrRec.year}-${_pad2(_prevYrRec.month)}-${_pad2(_prevYrRec.day || new Date(_prevYrRec.year, _prevYrRec.month, 0).getDate())}`;
+    const _todayStr = `${_cy}-${_pad2(_now.getMonth() + 1)}-${_pad2(_now.getDate())}`;
+    const _prevYrVal = _activeIdsHero.reduce((s, id) => s + (Number(_prevYrRec.accounts[id]) || 0), 0);
+    if (_prevYrVal > 0) {
+      const _yrFlows = _activeIdsHero.reduce((s, id) => s + getAccountFlows(id)
+        .filter(f => f.date > _prevEnd && f.date <= _todayStr).reduce((a, f) => a + f.amount, 0), 0);
+      thisYrChange = totalValue - _prevYrVal - _yrFlows;
+      const _yrBase = dietzBase(_activeIdsHero, _prevEnd, _todayStr, _prevYrVal);
+      thisYrRate = _yrBase > 0 ? thisYrChange / _yrBase * 100 : null;
+    }
+  }
+  const thisYrCls  = (thisYrChange || 0) >= 0 ? 'diff-positive' : 'diff-negative';
+  const thisYrSign = (thisYrChange || 0) >= 0 ? '+' : '';
+
   // 천원 단위 포매터
   const fmtT  = n => Math.round(n / 1000).toLocaleString('ko-KR');
   const fmtTS = (n, sign) => (sign || (n >= 0 ? '+' : '')) + Math.round(n / 1000).toLocaleString('ko-KR');
@@ -8289,6 +8312,7 @@ function render() {
       </div>
       <div class="pf-hero-row ${dayChangeCls}"><span>${fmtTS(totalDayChange)} ${fmtPct(totalDayRate)}</span><span class="pf-hero-label">${fmtHeroAsOf(_snapPricedAt) || '오늘'}</span></div>
       <div class="pf-hero-row ${thisMonCls}"><span>${thisMonChange != null ? fmtTS(thisMonChange, thisMonSign) + ' ' + fmtPct(thisMonRate, thisMonSign) : '-'}</span><span class="pf-hero-label">${thisMonLabel}</span></div>
+      <div class="pf-hero-row ${thisYrCls}"><span>${thisYrChange != null ? fmtTS(thisYrChange, thisYrSign) + ' ' + fmtPct(thisYrRate, thisYrRate != null && thisYrRate >= 0 ? '+' : '') : '-'}</span><span class="pf-hero-label">${_cy}년</span></div>
       <div class="pf-hero-row ${profitCls}"><span>${totalGrandPricipal > 0 ? fmtTS(totalProfit, profitSign) + ' ' + fmtPct(totalProfitRate, profitSign) : '-'}</span><span class="pf-hero-label">누적</span></div>
       ${sinceHtml}
     </div>
