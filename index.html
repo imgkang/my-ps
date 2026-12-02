@@ -596,6 +596,18 @@ registerMobileTooltipDismiss();
   .records-year-summary > :first-child {
     position: sticky; left: 0; z-index: 1; background: #f0fdf4;
   }
+  .rec-list-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 2px 8px; flex-wrap: wrap; }
+  .rec-list-bar .rlb-title { font-size: 13px; font-weight: 700; color: var(--text); }
+  .rec-list-bar .rlb-title .acc { color: #dc2626; }
+  .rec-list-bar .rlb-title .acc.all { color: var(--text); }
+  .rec-list-modes { display: inline-flex; background: #f1f5f9; border-radius: 8px; padding: 2px; }
+  .rec-list-modes button { border: none; background: none; padding: 5px 12px; font-size: 12px; font-weight: 600; color: var(--muted); border-radius: 6px; cursor: pointer; }
+  .rec-list-modes button.active { background: #fff; color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+  .records-row .amount .sub, .records-year-summary .amount .sub { font-size: 11px; font-weight: 500; opacity: .7; margin-top: 1px; }
+  .records-table-header .amount { text-align: right; }
+  .records-table-header .sub { font-weight: 500; }
+  .records-row .pos, .records-year-summary .pos { color: #16a34a; }
+  .records-row .neg, .records-year-summary .neg { color: #dc2626; }
   .records-empty {
     padding: 30px 20px; text-align: center; color: var(--muted);
     font-size: 13px;
@@ -3188,6 +3200,7 @@ registerMobileTooltipDismiss();
       </div>
     </div>
 
+    <div class="rec-list-bar" id="recListBar"></div>
     <div class="records-list-wrap">
       <div class="records-inner">
         <div class="records-table-header" id="recordsTableHeader"></div>
@@ -4222,7 +4235,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.721';
+const APP_VERSION = 'MyGP v0.723';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -7357,6 +7370,7 @@ function setRecAccFilter(accId) {
   _recAccFilter = (accId && _recAccFilter !== accId) ? accId : null;
   renderRecAccBtns();
   renderRecChart();
+  renderRecordsList();
 }
 
 function setRecChartPeriod(period) {
@@ -7577,142 +7591,135 @@ function toggleYearRows(year) {
   if (btn) btn.textContent = _collapsedYears.has(year) ? '▶' : '▼';
 }
 
-function getTotalPrincipalAtRec(rec) {
-  if (!depositData || !Array.isArray(depositData.transactions)) return 0;
-  const d = rec.day || new Date(rec.year, rec.month, 0).getDate();
-  const endStr = `${rec.year}-${String(rec.month).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
-  const activeIds = new Set(getActiveAccounts().map(a => a.id));
-  return depositData.transactions
-    .filter(t => activeIds.has(t.accId) && typeof t.date === 'string' && t.date <= endStr)
-    .reduce((s, t) => s + (Number(t.amount) || 0), 0);
+// ===== 계좌기록 리스트 =====
+// 위 「계좌별 현황」에서 선택한 계좌(_recAccFilter, null=전체) 기준으로
+//   평가액/원금, 기간손익/기간손익률(직전 줄 대비) 을 두 줄씩 표시.
+// 보기: 'year'(연말 기록만) / 'month'(월별 마지막 기록만, 연간 줄 없음) / 'all'(연간 요약 + 전체 기록)
+let _recListMode = (() => { try { return localStorage.getItem('rec_list_mode_v1') || 'all'; } catch (_) { return 'all'; } })();
+function setRecListMode(m) {
+  _recListMode = m;
+  try { localStorage.setItem('rec_list_mode_v1', m); } catch (_) {}
+  renderRecListBar();
+  renderRecordsList();
 }
-
+function renderRecListBar() {
+  const el = document.getElementById('recListBar');
+  if (!el) return;
+  const acc = _recAccFilter || null;
+  const btn = (m, label) => `<button class="${_recListMode === m ? 'active' : ''}" onclick="setRecListMode('${m}')">${label}</button>`;
+  el.innerHTML = `<span class="rlb-title">📋 기록 · <span class="acc${acc ? '' : ' all'}">${acc ? getAccName(acc) : '전체'}</span></span>
+    <span class="rec-list-modes">${btn('year', '연간')}${btn('month', '월별')}${btn('all', '전체')}</span>`;
+}
+const _REC_LIST_COLS = '92px minmax(84px,1fr) minmax(84px,1fr) 56px';
 function renderRecordsTableHeader() {
   const header = document.getElementById('recordsTableHeader');
   if (!header) return;
-  const activeAccs = getActiveAccounts();
-  const cols = `80px minmax(80px,1fr) minmax(90px,1fr) minmax(75px,1fr) 60px ${activeAccs.map(() => 'minmax(80px, 1fr)').join(' ')} 60px`;
-  header.style.gridTemplateColumns = cols;
+  header.style.gridTemplateColumns = _REC_LIST_COLS;
   header.innerHTML = `
     <span>기록일</span>
-    <span style="text-align:right">원금 (백만)</span>
-    <span style="text-align:right">총합 (백만원)</span>
-    <span style="text-align:right">수익금 (백만)</span>
-    <span style="text-align:right">수익률</span>
-    ${activeAccs.map(a => `<span style="text-align:right">${getAccName(a.id)}</span>`).join('')}
-    <span></span>
-  `;
+    <span class="amount">평가액<div class="sub">원금</div></span>
+    <span class="amount">기간손익<div class="sub">기간손익률</div></span>
+    <span></span>`;
+  renderRecListBar();
 }
-
+function _recEndStr(rec) {
+  const d = rec.day || new Date(rec.year, rec.month, 0).getDate();
+  return `${rec.year}-${String(rec.month).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+}
+function _recStats(rec, accIds) {
+  const end = _recEndStr(rec);
+  let v = 0, p = 0;
+  for (const id of accIds) {
+    v += Number(rec.accounts[id]) || 0;
+    p += getAccountFlows(id).filter(f => f.date <= end).reduce((s, f) => s + f.amount, 0);
+  }
+  return { v, p };
+}
 function renderRecordsList() {
   const list = document.getElementById('recordsList');
   if (!list) return;
+  renderRecListBar();
+  const header = document.getElementById('recordsTableHeader');
+  if (header && header.style.gridTemplateColumns !== _REC_LIST_COLS) renderRecordsTableHeader();
 
   if (!monthlyRecords.length) {
     list.innerHTML = '<div class="records-empty">아직 저장된 기록이 없습니다. 위에서 추가해 주세요.</div>';
     return;
   }
+  const accId = _recAccFilter || null;
+  const accIds = accId ? [accId] : getActiveAccounts().map(a => a.id);
 
-  // 날짜 내림차순, 같은 날엔 최근 추가순 (id 내림차순)
-  const sorted = [...monthlyRecords].sort((a, b) => {
-    if (b.year !== a.year) return b.year - a.year;
-    if (b.month !== a.month) return b.month - a.month;
-    if ((b.day || 0) !== (a.day || 0)) return (b.day || 0) - (a.day || 0);
-    return String(b.id) > String(a.id) ? 1 : -1;
+  // 오래된 순 정렬 + 통계
+  let asc = [...monthlyRecords]
+    .sort((a, b) => (_recX(a) - _recX(b)) || (String(a.id) > String(b.id) ? 1 : -1))
+    .map(r => ({ rec: r, ..._recStats(r, accIds) }));
+  // 특정 계좌: 그 계좌가 아직 없던 기록(평가액·원금 모두 0)은 숨김
+  if (accId) asc = asc.filter(x => x.v || x.p);
+  if (!asc.length) {
+    list.innerHTML = '<div class="records-empty">이 계좌의 기록이 없습니다.</div>';
+    return;
+  }
+  // 묶음별 마지막 기록만 (asc 이므로 뒤에 오는 것이 더 늦은 날짜)
+  const lastOf = keyFn => { const m = new Map(); asc.forEach(x => m.set(keyFn(x.rec), x)); return [...m.values()]; };
+
+  const fmtSigned = v => `${v >= 0 ? '+' : ''}${formatMil(v)}`;
+  const cls = v => v == null ? '' : (v >= 0 ? 'pos' : 'neg');
+  const withProfit = items => items.map((x, i) => {
+    const prev = items[i - 1];
+    if (!prev) return { ...x, profit: null, rate: null };
+    const profit = (x.v - prev.v) - (x.p - prev.p);
+    return { ...x, profit, rate: prev.v ? profit / prev.v * 100 : null };
   });
+  const cells = x => `
+    <span class="amount"><div>${formatMil(x.v)}</div><div class="sub">${formatMil(x.p)}</div></span>
+    <span class="amount ${cls(x.profit)}"><div>${x.profit == null ? '-' : fmtSigned(x.profit)}</div>
+      <div class="sub">${x.rate == null ? '-' : `${x.rate >= 0 ? '+' : ''}${x.rate.toFixed(1)}%`}</div></span>`;
+  const dateStr = r => r.day
+    ? `${r.year}.${String(r.month).padStart(2,'0')}.${String(r.day).padStart(2,'0')}`
+    : `${r.year}.${String(r.month).padStart(2,'0')}`;
+  const recRow = x => `
+    <div class="records-row" style="grid-template-columns:${_REC_LIST_COLS}">
+      <span>${dateStr(x.rec)}${x.rec.auto ? ' <span class="rec-auto-badge" title="서버 자동기록">자동</span>' : ''}</span>
+      ${cells(x)}
+      <span style="display:flex;align-items:center;gap:2px">
+        <button class="tbl-icon-btn" onclick="editMonthlyRecord('${x.rec.id}')" title="편집">✏️</button>
+        <button class="tbl-icon-btn" onclick="deleteMonthlyRecord('${x.rec.id}')" title="삭제">🗑️</button>
+      </span>
+    </div>`;
 
-  const activeAccs = getActiveAccounts();
-  const cols = `80px minmax(80px,1fr) minmax(90px,1fr) minmax(75px,1fr) 60px ${activeAccs.map(() => 'minmax(80px, 1fr)').join(' ')} 60px`;
-
-  // 연도별 그룹화
-  const yearGroups = new Map();
-  for (const rec of sorted) {
-    if (!yearGroups.has(rec.year)) yearGroups.set(rec.year, []);
-    yearGroups.get(rec.year).push(rec);
+  if (_recListMode === 'month') {
+    const rows = withProfit(lastOf(r => r.year * 12 + r.month));
+    list.innerHTML = rows.slice().reverse().map(recRow).join('');
+    return;
   }
-  const sortedYears = [...yearGroups.keys()].sort((a, b) => b - a);
 
-  function makeMonthRow(rec, i) {
-    const total = activeAccs.reduce((s, a) => s + (Number(rec.accounts[a.id]) || 0), 0);
-    const principal = getTotalPrincipalAtRec(rec);
-    const prevRec = sorted[i + 1];
-    const prevTotal = prevRec ? activeAccs.reduce((s, a) => s + (Number(prevRec.accounts[a.id]) || 0), 0) : null;
-    const prevPrincipal = prevRec ? getTotalPrincipalAtRec(prevRec) : null;
-    const principalDiff = prevPrincipal !== null ? principal - prevPrincipal : 0;
-    const profit = prevTotal !== null ? (total - prevTotal) - principalDiff : null;
-    const profitRate = (prevTotal !== null && prevTotal !== 0) ? (profit / prevTotal * 100) : null;
-    const profitColor = profit !== null ? (profit >= 0 ? '#16a34a' : '#dc2626') : '';
-    const profitStr = profit !== null ? `${profit >= 0 ? '+' : ''}${formatMil(profit)}` : '-';
-    const rateStr = profitRate !== null ? `${profitRate >= 0 ? '+' : ''}${profitRate.toFixed(1)}%` : '-';
-    const principalDiffStr = (prevPrincipal !== null && Math.abs(principalDiff) >= 100)
-      ? ` <span style="font-size:11px;color:${principalDiff > 0 ? '#dc2626' : '#2563eb'}">(${principalDiff > 0 ? '+' : ''}${formatMil(principalDiff)})</span>`
-      : '';
-    const accCells = activeAccs.map(a => {
-      const v = Number(rec.accounts[a.id]) || 0;
-      return `<span class="amount">${v ? formatMil(v) : '-'}</span>`;
-    }).join('');
-    const dateStr = rec.day
-      ? `${rec.year}.${String(rec.month).padStart(2,'0')}.${String(rec.day).padStart(2,'0')}`
-      : `${rec.year}.${String(rec.month).padStart(2,'0')}`;
+  const years = withProfit(lastOf(r => r.year));
+  const yearRow = (x, collapsible) => {
+    const y = x.rec.year;
+    const collapsed = _collapsedYears.has(y);
     return `
-      <div class="records-row" style="grid-template-columns:${cols}">
-        <span>${dateStr}${rec.auto ? ' <span class="rec-auto-badge" title="서버 자동기록">자동</span>' : ''}</span>
-        <span style="text-align:right;color:var(--muted)">${formatMil(principal)}${principalDiffStr}</span>
-        <span class="total">${formatMil(total)}</span>
-        <span style="text-align:right;font-weight:600;color:${profitColor}">${profitStr}</span>
-        <span style="text-align:right;font-weight:600;color:${profitColor}">${rateStr}</span>
-        ${accCells}
-        <span style="display:flex;align-items:center;gap:2px">
-          <button class="tbl-icon-btn" onclick="editMonthlyRecord('${rec.id}')" title="편집">✏️</button>
-          <button class="tbl-icon-btn" onclick="deleteMonthlyRecord('${rec.id}')" title="삭제">🗑️</button>
-        </span>
-      </div>
-    `;
+    <div class="records-year-summary" style="grid-template-columns:${_REC_LIST_COLS}">
+      <span ${collapsible ? `onclick="toggleYearRows(${y})" style="display:flex;align-items:center;gap:4px;cursor:pointer;user-select:none"` : ''}>
+        ${collapsible ? `<span id="year-toggle-${y}" style="font-size:10px;color:var(--muted);flex-shrink:0">${collapsed ? '▶' : '▼'}</span>` : ''}
+        ${y}년${collapsible ? '' : ` <span style="font-size:10px;font-weight:500;color:var(--muted)">${String(x.rec.month).padStart(2,'0')}.${String(x.rec.day || '').padStart(2,'0')}</span>`}
+      </span>
+      ${cells(x)}
+      <span></span>
+    </div>`;
+  };
+
+  if (_recListMode === 'year') {
+    list.innerHTML = years.slice().reverse().map(x => yearRow(x, false)).join('');
+    return;
   }
 
-  list.innerHTML = sortedYears.map(year => {
-    const recs = yearGroups.get(year);
-    const lastRec = recs[0];
-    const oldestInYear = recs[recs.length - 1];
-    const oldestIdx = sorted.indexOf(oldestInYear);
-    const prevRec = oldestIdx + 1 < sorted.length ? sorted[oldestIdx + 1] : null;
-
-    const lastTotal = activeAccs.reduce((s, a) => s + (Number(lastRec.accounts[a.id]) || 0), 0);
-    const lastPrincipal = getTotalPrincipalAtRec(lastRec);
-    const prevTotal = prevRec ? activeAccs.reduce((s, a) => s + (Number(prevRec.accounts[a.id]) || 0), 0) : null;
-    const prevPrincipal = prevRec ? getTotalPrincipalAtRec(prevRec) : null;
-    const annualPrincipalDiff = prevPrincipal !== null ? lastPrincipal - prevPrincipal : null;
-    const annualProfit = prevTotal !== null ? (lastTotal - prevTotal) - annualPrincipalDiff : null;
-    const annualRate = (prevTotal !== null && prevTotal !== 0) ? (annualProfit / prevTotal * 100) : null;
-    const annualProfitColor = annualProfit !== null ? (annualProfit >= 0 ? '#16a34a' : '#dc2626') : '';
-    const annualProfitStr = annualProfit !== null ? `${annualProfit >= 0 ? '+' : ''}${formatMil(annualProfit)}` : '-';
-    const annualRateStr = annualRate !== null ? `${annualRate >= 0 ? '+' : ''}${annualRate.toFixed(1)}%` : '-';
-    const annualPrincipalDiffStr = (annualPrincipalDiff !== null && Math.abs(annualPrincipalDiff) >= 100)
-      ? ` <span style="font-size:11px;color:${annualPrincipalDiff > 0 ? '#dc2626' : '#2563eb'}">(${annualPrincipalDiff > 0 ? '+' : ''}${formatMil(annualPrincipalDiff)})</span>`
-      : '';
-    const yearAccCells = activeAccs.map(a => {
-      const v = Number(lastRec.accounts[a.id]) || 0;
-      return `<span class="amount">${v ? formatMil(v) : '-'}</span>`;
-    }).join('');
-
-    const isCollapsed = _collapsedYears.has(year);
-    const yearSummaryRow = `
-      <div class="records-year-summary" style="grid-template-columns:${cols}">
-        <span onclick="toggleYearRows(${year})" style="display:flex;align-items:center;gap:4px;cursor:pointer;user-select:none">
-          <span id="year-toggle-${year}" style="font-size:10px;color:var(--muted);flex-shrink:0">${isCollapsed ? '▶' : '▼'}</span>
-          ${year}년
-        </span>
-        <span style="text-align:right">${formatMil(lastPrincipal)}${annualPrincipalDiffStr}</span>
-        <span style="text-align:right;color:#1e40af">${formatMil(lastTotal)}</span>
-        <span style="text-align:right;color:${annualProfitColor}">${annualProfitStr}</span>
-        <span style="text-align:right;color:${annualProfitColor}">${annualRateStr}</span>
-        ${yearAccCells}
-        <span></span>
-      </div>
-    `;
-
-    const monthRows = recs.map(rec => makeMonthRow(rec, sorted.indexOf(rec))).join('');
-    return yearSummaryRow + `<div id="year-rows-${year}" style="${isCollapsed ? 'display:none' : ''}">${monthRows}</div>`;
+  // 전체: 연간 요약 줄 + 그 해 기록 전부 (직전 기록 대비)
+  const all = withProfit(asc);
+  list.innerHTML = years.slice().reverse().map(yx => {
+    const y = yx.rec.year;
+    const recs = all.filter(x => x.rec.year === y).reverse();
+    return yearRow(yx, true) +
+      `<div id="year-rows-${y}" style="${_collapsedYears.has(y) ? 'display:none' : ''}">${recs.map(recRow).join('')}</div>`;
   }).join('');
 }
 
@@ -8043,7 +8050,7 @@ function renderAccountDetailChart(accId) {
   emptyEl.style.display = 'none';
 
   if (_accountDetailChart) { _accountDetailChart.destroy(); _accountDetailChart = null; }
-  _accountDetailChart = createLineChart(canvas.getContext('2d'), series, xAxisOpts);
+  _accountDetailChart = createLineChart(canvas.getContext('2d'), series, xAxisOpts, { beginAtZero: true });  // y축 0부터
 }
 
 // ===== 렌더링 =====
