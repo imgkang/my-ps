@@ -332,6 +332,7 @@
     <button class="btn btn-refresh" onclick="loadStatus()" style="margin-bottom:8px">새로고침</button>
     <button class="btn btn-tunnel" onclick="restartTask('MyPMTunnel')" style="margin-bottom:8px">MyPMTunnel 재시작 (cloudflared)</button>
     <button class="btn btn-restart" onclick="confirmRestart()">MyPMBackend 재시작 (Node.js)</button>
+    <button class="btn btn-refresh" onclick="snapshotNow()" style="margin-top:8px">📸 지금 계좌기록 찍기 (자동기록)</button>
     <div style="font-size:.75rem;color:var(--muted);margin-top:8px;text-align:center">재시작 후 약 10초 뒤 자동 복구됩니다</div>
   </div>
 
@@ -853,6 +854,19 @@ async function confirmRestart() {
   } catch {
     showToast('재시작 요청 전송 완료 (서버 응답 없음은 정상)', 4000);
     setTimeout(loadStatus, 20000);
+  }
+}
+
+// 자동 계좌기록(주간 스냅샷)을 지금 시세로 즉시 기록 — 오늘 날짜, 같은 날이면 갱신
+async function snapshotNow() {
+  if (!confirm('지금 시세로 계좌기록을 찍습니다 (오늘 날짜, 같은 날 기록은 갱신). 계속할까요?')) return;
+  try {
+    const res = await fetch(`${getBase()}/api/admin/snapshot-now?token=${encodeURIComponent(token)}`, { method: 'POST' });
+    const d = await res.json();
+    if (!res.ok || !d.ok) throw new Error(d.error || res.status);
+    showToast(`📸 ${d.day} 계좌기록 ${d.recorded}건 저장`, 4000);
+  } catch (e) {
+    showToast('계좌기록 실패 — 서버 로그를 확인하세요 (' + e.message + ')', 5000);
   }
 }
 

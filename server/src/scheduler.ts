@@ -7,7 +7,8 @@ import cron from 'node-cron';
 import { db } from './db.js';
 import { env } from './env.js';
 import { gitPullAndPurge } from './routes/webhook.js';
-import { recomputeWithLivePrices, recordWeeklySnapshot } from './derived-store.js';
+import { recomputeWithLivePrices } from './derived-store.js';
+import { recordWeeklyAll, ensureWeeklySnapshots } from './weekly-snapshots.js';
 
 const execAsync = promisify(exec);
 const repoRoot = resolve(process.cwd(), '..');
@@ -134,24 +135,15 @@ export function startScheduler() {
     () => recordWeeklyAll(['us'], ['nk']).catch((e) => console.error('[weekly snapshot US]', e)),
     { timezone: 'Asia/Seoul' }
   );
-}
 
-// KST 기준 오늘 날짜 'YYYY-MM-DD'.
-function kstDay(): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date());
-}
-
-// 번들이 있는 모든 사용자에 대해 주간 스냅샷 1건씩 기록.
-async function recordWeeklyAll(
-  markets: Array<'kr' | 'us'>,
-  apps: Array<'mypm' | 'kd' | 'nk'>,
-): Promise<void> {
-  const day = kstDay();
-  const users = db.prepare('SELECT user_id FROM data_bundle').all() as { user_id: number }[];
-  for (const u of users) {
-    try { await recordWeeklySnapshot(u.user_id, day, { markets, apps }); }
-    catch (e: any) { console.error('[weekly snapshot] user', u.user_id, e?.message); }
-  }
+  // 놓친 주간 기록 보충 — PC 절전·재시작 등으로 위 정규 시각을 놓쳤으면 지금 시세로 기록.
+  // 서버 시작 90초 후 1회 + 매시 7분. 이번 주 기록이 이미 있으면 아무것도 하지 않음(DB 조회만).
+  setTimeout(() => { ensureWeeklySnapshots().catch(() => {}); }, 90_000);
+  cron.schedule(
+    '7 * * * *',
+    () => ensureWeeklySnapshots().catch((e) => console.error('[weekly snapshot catch-up]', e)),
+    { timezone: 'Asia/Seoul' }
+  );
 }
 
 // 번들이 있는 모든 사용자의 파생상태를 라이브 시세로 재계산·저장.
