@@ -3,7 +3,7 @@
 `https://mypm.growpension.com/trip/` 에서 서비스. 서버 코드는 `server/src/trip.ts`.
 
 ## 버전
-MyPM 과 별도로 관리한다. 기준값: `server/src/trip.ts` 의 `TRIP_VERSION` (현재 `v0.021`).
+MyPM 과 별도로 관리한다. 기준값: `server/src/trip.ts` 의 `TRIP_VERSION` (현재 `v0.022`).
 확인 방법: 로그인 화면 하단 표기, `GET /trip/api/me` 의 `version`, 모든 `/trip` 응답의 `X-Trip-Version` 헤더.
 여행앱만 바뀐 배포에서는 MyPM 버전(sw.js `CACHE_NAME` 등)을 올리지 않는다.
 
@@ -127,6 +127,13 @@ server/private/trip/
 - 주의: 지도 크기가 0(다른 탭)일 때 맞추면 마커가 지도 밖에 그려짐 → 보일 때(ResizeObserver) 맞춤. Leaflet 은 한 번만 불러옴.
 - 주의(v0.019): OpenStreetMap 타일 서버는 **Referer 없는 요청을 「Access blocked」(403)** 로 막는다. 앱 응답은 `Referrer-Policy: same-origin` 이라
   외부에 주소를 안 보내므로, 타일 레이어에만 `referrerPolicy: 'strict-origin'`(사이트 주소만, 경로 없음)을 준다. 구글지도 미리보기 iframe 도 같은 값.
+- **v0.022 — 마지막에 켠 기기만 유지 + 앱을 떠나면 멈춤**
+  - 기기마다 임의 ID(`localStorage syd27-dev`)를 붙여 보낸다(`dev`). 한 사람당 위치 1건이므로 **다른 기기에서 켜면(takeover) 그 기기로 넘어가고**,
+    이전 기기의 전송은 `409 other-device` → 그 기기는 스스로 끄고 「다른 기기에서 내 위치 알리기를 켜서 이 기기는 꺼졌어요」 안내.
+    (조회 시 `myDev` 가 내 기기와 다르면 같은 처리)
+  - 다른 앱으로 가거나 화면을 끄면(`visibilitychange hidden`/`pagehide`) `POST /live/pause` → 가족 지도에서 바로 사라짐. 돌아오면 즉시 재전송·재표시.
+  - 보이는 동안 30초마다 마지막 위치를 다시 보냄(심장박동). 90초 넘게 갱신이 없으면(앱이 강제로 멈춘 경우) 가족 지도에서 숨김.
+  - 끄기(`DELETE /live?dev=`)는 그 기기의 위치일 때만 삭제.
 
 ## 채팅 이름 기본값 (v0.020~)
 「채팅에서 쓸 이름」 창의 가족 호칭 버튼(아빠·엄마…)은 숨기고(addons.js CSS `#nick-chips`), 입력칸 기본값을
