@@ -4178,7 +4178,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.712';
+const APP_VERSION = 'MyGP v0.713';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -6133,6 +6133,7 @@ function exportToFile() {
       trades: tradeRecords,          // 거래내역 — 파일 백업에도 포함 (buildDriveBundle 과 일치)
       cashAdjRecords: cashAdjRecords,
       holdingsHist: holdingsHist,     // 보유수량 이력 — 배당 as-of 계산용
+      autoSnapDismissed: [..._loadAutoSnapDismissed()],  // 삭제한 자동기록 날짜 (재유입 방지, 기기 간 공유)
     },
     nonk: {
       holdings:  tryParse('nonk_holdings_v1')  || [],
@@ -6340,6 +6341,7 @@ function importFromFile(event) {
       if (newWdScenarios) localStorage.setItem(WD_SCENARIO_KEY, JSON.stringify(newWdScenarios));
       if (Array.isArray(src.setupScenarios)) localStorage.setItem(SETUP_SCENARIO_KEY, JSON.stringify(src.setupScenarios));
       if (Array.isArray(src.cashAdjRecords)) { cashAdjRecords = src.cashAdjRecords; saveCashAdjRecords(); }
+      _mergeAutoSnapDismissed(src.autoSnapDismissed);
       if (src.holdingsHist && typeof src.holdingsHist === 'object' && !Array.isArray(src.holdingsHist)) { holdingsHist = src.holdingsHist; saveHoldingsHist(); }
       if (Array.isArray(data.colOrder)) localStorage.setItem('mypm_col_order_v1', JSON.stringify(data.colOrder));
       render();
@@ -7013,6 +7015,13 @@ function _dismissAutoSnapDay(rec) {
   if (!rec || !rec.auto || !rec.day) return;
   const day = `${rec.year}-${String(rec.month).padStart(2,'0')}-${String(rec.day).padStart(2,'0')}`;
   const set = _loadAutoSnapDismissed(); set.add(day);
+  try { localStorage.setItem(AUTO_SNAP_DISMISSED_KEY, JSON.stringify([...set])); } catch (_) {}
+}
+// 서버/파일에서 받은 삭제 목록을 로컬과 합집합으로 병합 (한 기기에서 지운 건 어디서도 다시 안 들어옴)
+function _mergeAutoSnapDismissed(arr) {
+  if (!Array.isArray(arr) || !arr.length) return;
+  const set = _loadAutoSnapDismissed();
+  arr.forEach(d => { if (typeof d === 'string') set.add(d); });
   try { localStorage.setItem(AUTO_SNAP_DISMISSED_KEY, JSON.stringify([...set])); } catch (_) {}
 }
 function mergeAutoSnapshotsIntoRecords() {
@@ -19637,6 +19646,7 @@ function buildDriveBundle() {
       trades: tradeRecords,
       cashAdjRecords: cashAdjRecords,
       holdingsHist: holdingsHist,
+      autoSnapDismissed: [..._loadAutoSnapDismissed()],
     },
     nonk: {
       holdings:  tryParse('nonk_holdings_v1')  || [],
@@ -19772,6 +19782,7 @@ function _applyImportData(data) {
                           localStorage.setItem(TRADES_KEY,         JSON.stringify(src.trades));
   if (src.cashAdjRecords && Array.isArray(src.cashAdjRecords))
                           localStorage.setItem(CASH_ADJ_KEY,       JSON.stringify(src.cashAdjRecords));
+  _mergeAutoSnapDismissed(src.autoSnapDismissed);
   if (src.holdingsHist && typeof src.holdingsHist === 'object' && !Array.isArray(src.holdingsHist))
                           localStorage.setItem(HOLDINGS_HIST_KEY,  JSON.stringify(src.holdingsHist));
   if (data.nonk && data.version !== 9) {
