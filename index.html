@@ -4164,7 +4164,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.705';
+const APP_VERSION = 'MyGP v0.706';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -4747,7 +4747,7 @@ function isIsaAccount(accId) {
   if (DC_ACC_IDS.has(accId) || ACCOUNTS.some(a => a.id === accId)) return false;
   return /ISA/i.test(getAccName(accId) || '');
 }
-function getAccFundSources(accId, endDate) {
+function getAccFundSources(accId, endDate, includeIsa) {
   const txns = depositData.transactions.filter(t => t.accId === accId && (!endDate || (t.date || '') <= endDate));
   const net = txns.reduce((s, t) => s + (Number(t.amount) || 0), 0);
   if (DC_ACC_IDS.has(accId)) {
@@ -4758,7 +4758,7 @@ function getAccFundSources(accId, endDate) {
       .forEach(t => { retire = Math.max(0, retire + (Number(t.amount) || 0)); });
     return { segong: 0, retire, anse: 0 };
   }
-  if (isIsaAccount(accId))   return { segong: 0, retire: 0, anse: 0 };
+  if (!includeIsa && isIsaAccount(accId)) return { segong: 0, retire: 0, anse: 0 };
   // 날짜순으로 재생. 일반 출금은 안세공 → 세공 → 운용수익 순으로 차감 (운용수익분은 원금 출처에 영향 없음).
   // 계좌이전(from/to)은 기록된 안세공 증감을 그대로 쓰고, 나머지 금액을 세공으로 본다.
   const sorted = txns.slice().sort((x, y) =>
@@ -16147,20 +16147,14 @@ async function computeWithdrawalSim() {
       } else if (initYr > currentYear) {
         anse = Math.min(getCellAnseManwon(accId, initYr) * 1_000_000, total);
       } else {
-        anse = Math.min(
-          Math.max(0, depositData.transactions.filter(t => t.accId === accId && t.date <= initEnd)
-            .reduce((s, t) => s + (Number(t.anse) || 0), 0)),
-          total);
+        anse = Math.min(getAccFundSources(accId, initEnd, true).anse, total);
       }
       let dcPrincipal = 0;
       if (DC_ACC_IDS.has(accId)) {
         if (initYr > currentYear) {
           dcPrincipal = Math.min(getCellManwon(accId, initYr) * 1_000_000, total);
         } else {
-          dcPrincipal = Math.min(
-            depositData.transactions.filter(t => t.accId === accId && t.date <= initEnd && Number(t.amount) > 0)
-              .reduce((s, t) => s + Number(t.amount), 0),
-            total);
+          dcPrincipal = Math.min(getAccFundSources(accId, initEnd, true).retire, total);
         }
       }
       state[accId] = { anse, dcPrincipal, regular: Math.max(0, total - anse - dcPrincipal), total };
@@ -17791,19 +17785,15 @@ function computeAccComponents(accId, year) {
   const total = computeAccStartBal(accId, year);
   const endDate = `${year}-12-31`;
   const currentYear = new Date().getFullYear();
-  const anse = DC_ACC_IDS.has(accId) ? 0 : Math.min(
-    Math.max(0, depositData.transactions.filter(t => t.accId === accId && t.date <= endDate)
-      .reduce((s, t) => s + (Number(t.anse) || 0), 0)),
-    total);
+  // 출금 순서: 연금계좌 안세공 → 세공 → 운용수익, DC 퇴직금 → 운용수익 (getAccFundSources)
+  const src = getAccFundSources(accId, endDate, true);
+  const anse = DC_ACC_IDS.has(accId) ? 0 : Math.min(src.anse, total);
   let dcPrincipal = 0;
   if (DC_ACC_IDS.has(accId)) {
     if (year > currentYear) {
       dcPrincipal = Math.min(getCellManwon(accId, year) * 1_000_000, Math.max(0, total - anse));
     } else {
-      dcPrincipal = Math.min(
-          depositData.transactions.filter(t => t.accId === accId && t.date <= endDate && Number(t.amount) > 0)
-            .reduce((s, t) => s + Number(t.amount), 0),
-          Math.max(0, total - anse));
+      dcPrincipal = Math.min(src.retire, Math.max(0, total - anse));
     }
   }
   return { anse, dcPrincipal, regular: Math.max(0, total - anse - dcPrincipal), total };
@@ -17904,12 +17894,7 @@ function wdPrepStep1Html() {
       // 세공액 = 입금원금 - 안세공 (세액공제 받은 납입액)
       let seGong = 0;
       if (!isDC) {
-        const txns = depositData.transactions.filter(t => t.accId === a.id && t.date <= endDate);
-        const depositPrin = txns
-            .filter(t => Number(t.amount) > 0 || t.transfer?.role === 'from')
-            .reduce((s, t) => s + Number(t.amount), 0);
-        const anseSum = Math.max(0, txns.reduce((s, t) => s + (Number(t.anse) || 0), 0));
-        seGong = Math.max(0, depositPrin - anseSum);
+        seGong = getAccFundSources(a.id, endDate, true).segong;
       }
       return {
         name:    getAccName(a.id),
@@ -18036,11 +18021,7 @@ function wdPrepTab1Html() {
         if (_accMeta?.origSeGong != null) {
           seGong = _accMeta.origSeGong;
         } else {
-          const txns = depositData.transactions.filter(t => t.accId === a.id && t.date <= endDate);
-          const depositPrin = txns.filter(t => Number(t.amount) > 0 || t.transfer?.role === 'from')
-            .reduce((s, t) => s + Number(t.amount), 0);
-          const anseSum = Math.max(0, txns.reduce((s, t) => s + (Number(t.anse) || 0), 0));
-          seGong = Math.max(0, depositPrin - anseSum);
+          seGong = getAccFundSources(a.id, endDate, true).segong;
         }
       }
       const isOn = started.includes(a.id);
@@ -18773,11 +18754,7 @@ function wdPrepExecuteConsolidate() {
   const _endDate  = (_startYr - 1) + '-12-31';
   const _accSeGongW = id => {
     if (DC_ACC_IDS.has(id)) return 0;
-    const txns = depositData.transactions.filter(t => t.accId === id && t.date <= _endDate);
-    const dep  = txns.filter(t => Number(t.amount) > 0 || t.transfer?.role === 'from')
-                      .reduce((s, t) => s + Number(t.amount), 0);
-    const ans  = Math.max(0, txns.reduce((s, t) => s + (Number(t.anse) || 0), 0));
-    return Math.max(0, dep - ans);
+    return getAccFundSources(id, _endDate, true).segong;
   };
   const myTotalSeGongW   = [...(ctx.myPP1Ids||[]),   ...(ctx.myPP2Ids||[])  ].reduce((s, id) => s + _accSeGongW(id), 0);
   const wifeTotalSeGongW = [...(ctx.wifePP1Ids||[]), ...(ctx.wifePP2Ids||[])].reduce((s, id) => s + _accSeGongW(id), 0);
