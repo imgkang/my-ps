@@ -1148,6 +1148,10 @@ registerMobileTooltipDismiss();
   .apt tr:last-child td { border-bottom: none; }
   .apt .r-sub td { background: #f0fdf4; font-weight: 700; }
   .mplan-cut-note { font-size: 11px; color: #b45309; margin-top: 2px; }
+  .mplan-cut-note.cont { color: #15803d; }
+  .mplan-form-cont { display: flex; align-items: flex-start; gap: 8px; margin-top: 12px; font-size: 13px; font-weight: 600; cursor: pointer; }
+  .mplan-form-cont input { margin-top: 3px; }
+  .mplan-form-cont small { display: block; font-size: 11px; font-weight: 400; color: var(--muted); margin-top: 2px; line-height: 1.4; }
   .apt-help-btn {
     margin-left: 4px; width: 16px; height: 16px; padding: 0; border-radius: 50%;
     border: 1px solid #93c5fd; background: #eff6ff; color: #1d4ed8;
@@ -4240,7 +4244,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.737';
+const APP_VERSION = 'MyGP v0.738';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -5207,7 +5211,7 @@ function applyAutoDeposits() {
     const startT = new Date(startY, startM-1, startD).getTime();
     const endT   = new Date(endY,   endM-1,   endD).getTime();
     // 입금은 매월 1일 (사용자 결정). 각 (y, m, 1) 이 [startDate, endDate] 안에 있고 오늘까지인지 체크.
-    const lastY = Math.min(endY, curY, planDepositCutoffYear() - 1); // 오늘 이후·인출 시작 이후는 생성 안 함
+    const lastY = Math.min(endY, curY, planCutoffFor(plan) - 1); // 오늘 이후·인출 시작 이후(계획별 옵션)는 생성 안 함
     outer: for (let y = startY; y <= lastY; y++) {
       const monthRange = plan.frequency === 'annual' ? [startM] : [1,2,3,4,5,6,7,8,9,10,11,12];
       for (const m of monthRange) {
@@ -9337,6 +9341,10 @@ function getActualAnseManwon(accIds, year) {
 // 월간 입금은 매월 1일에 발생한다는 모델. (year, M, 1) 이 [startDate, endDate] 범위에 있는 월의 개수.
 // 적립계획 입금 반영 마감: 인출계획 시작 연도가 정해지면 그 전년도 말까지만 입금을 계산에 넣는다.
 // 저장된 적립계획은 그대로 두고 계산할 때만 잘라내므로, 인출 시작 연도를 바꾸면 자동으로 다시 반영됨.
+// 계획별 마감: '인출 시작 이후에도 입금 계속'(continueAfterWd) 이 켜진 계획은 마감 없음
+function planCutoffFor(p) {
+  return p && p.continueAfterWd ? Infinity : planDepositCutoffYear();
+}
 function planDepositCutoffYear() {
   let y = 0;
   try { y = Number(wdPlan?.periods?.[0]?.startYear) || 0; } catch (_) { /* wdPlan 선언 전(초기화 중) */ }
@@ -9347,7 +9355,7 @@ function _planPeriodsInYear(p, year) {
   const sy = p.startYear, sm = p.startMonth || 1, sd = p.startDay || 1;
   const ey = p.endYear,   em = p.endMonth   || 12, ed = p.endDay  || 1;
   if (year < sy || year > ey) return 0;
-  if (year >= planDepositCutoffYear()) return 0;  // 인출 시작 이후 입금 미반영
+  if (year >= planCutoffFor(p)) return 0;  // 인출 시작 이후 입금 미반영 (계획별 옵션)
   const startT = new Date(sy, sm - 1, sd).getTime();
   const endT   = new Date(ey, em - 1, ed).getTime();
   if (p.frequency === 'annual') {
@@ -9369,7 +9377,7 @@ function _planPeriodsAfter(p, year, today) {
   const sy = p.startYear, sm = p.startMonth || 1, sd = p.startDay || 1;
   const ey = p.endYear,   em = p.endMonth   || 12, ed = p.endDay  || 1;
   if (year < sy || year > ey) return 0;
-  if (year >= planDepositCutoffYear()) return 0;  // 인출 시작 이후 입금 미반영
+  if (year >= planCutoffFor(p)) return 0;  // 인출 시작 이후 입금 미반영 (계획별 옵션)
   const startT = new Date(sy, sm - 1, sd).getTime();
   const endT   = new Date(ey, em - 1, ed).getTime();
   const minT   = Math.max(startT, today.getTime());
@@ -9390,12 +9398,12 @@ function _planPeriodsAfter(p, year, today) {
 // 모델: 매월 1일에 입금된 금액이 그 해 12월 31일까지 (1+r)^((13-M)/12) 배 성장.
 // 1월 입금 → (1+r), 12월 입금 → (1+r)^(1/12). projRate=0 이면 단순 합산.
 function getMonthlyPlanYearEndValueWon(accId, year, projRate, sinceT = -Infinity) {
-  if (year >= planDepositCutoffYear()) return 0;  // 인출 시작 이후 입금 미반영
   const r = projRate;
   let total = 0;
   const yrEndT = new Date(year, 11, 31).getTime();
   const yearsRemaining = depT => Math.max(0, (yrEndT - depT) / (365 * 86400000));
   for (const p of (annualPlan.monthlyPlans || []).filter(p => p.accId === accId)) {
+    if (year >= planCutoffFor(p)) continue;  // 인출 시작 이후 입금 미반영 (계획별 옵션)
     const sy = p.startYear, sm = p.startMonth || 1, sd = p.startDay || 1;
     const ey = p.endYear,   em = p.endMonth   || 12, ed = p.endDay  || 1;
     if (year < sy || year > ey) continue;
@@ -10037,8 +10045,10 @@ function renderMonthlyPlanList() {
     const badge = p._fromWizard ? '<span class="ob-plan-badge">마법사</span>' : '';
     const anseStr = (p.monthlyAnse||0) > 0 ? ` · 안세공 ${p.monthlyAnse.toLocaleString('ko-KR')}만` : '';
     const _cut = planDepositCutoffYear();
-    const cutNote = p.endYear >= _cut
-      ? `<div class="mplan-cut-note">⏸ ${p.startYear >= _cut ? '전체 기간' : `${_cut}.1~ 기간`}은 인출 시작(${_cut}년)으로 계산에서 제외</div>` : '';
+    const cutNote = p.endYear < _cut ? ''
+      : p.continueAfterWd
+        ? `<div class="mplan-cut-note cont">▶ 인출 시작(${_cut}년) 이후에도 입금 반영</div>`
+        : `<div class="mplan-cut-note">⏸ ${p.startYear >= _cut ? '전체 기간' : `${_cut}.1~ 기간`}은 인출 시작(${_cut}년)으로 계산에서 제외</div>`;
     return `<div class="ob-plan-item" style="cursor:default">
       <div class="ob-plan-info">
         <strong>${getAccName(p.accId)}</strong>${badge}<br>
@@ -10143,6 +10153,7 @@ function openMplanForm(id, source) {
     const fmtDt = (y, m, d) => `${y}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
     document.getElementById('mplanFormStart').value = fmtDt(p.startYear, p.startMonth, p.startDay||1);
     document.getElementById('mplanFormEnd').value = fmtDt(p.endYear, p.endMonth, p.endDay||1);
+    document.getElementById('mplanFormContinue').checked = !!p.continueAfterWd;
   } else {
     document.getElementById('mplanFormTitle').textContent = '적립 계획 추가';
     document.getElementById('mplanFormFreq').value = 'monthly';
@@ -10151,6 +10162,7 @@ function openMplanForm(id, source) {
     const today = _todayDateStr();
     document.getElementById('mplanFormStart').value = today;
     document.getElementById('mplanFormEnd').value = today;
+    document.getElementById('mplanFormContinue').checked = false;
   }
   modal.style.display = 'flex';
 }
@@ -10166,6 +10178,7 @@ function saveMplanForm() {
   const frequency = document.getElementById('mplanFormFreq').value || 'monthly';
   const monthlyAmt = Number(document.getElementById('mplanFormAmt').value) || 0;
   const monthlyAnse = Number(document.getElementById('mplanFormAnse').value) || 0;
+  const continueAfterWd = !!document.getElementById('mplanFormContinue')?.checked;
   const startDt = _parseDateInput(document.getElementById('mplanFormStart').value);
   const endDt = _parseDateInput(document.getElementById('mplanFormEnd').value);
   if (!accId) { alert('계좌를 선택해 주세요.'); return; }
@@ -10185,7 +10198,7 @@ function saveMplanForm() {
   };
   closeMplanForm();
   if (editId) {
-    const newPlanData = { id: editId, accId, frequency, monthlyAmt, monthlyAnse, startYear, startMonth, startDay, endYear, endMonth, endDay };
+    const newPlanData = { id: editId, accId, frequency, monthlyAmt, monthlyAnse, startYear, startMonth, startDay, endYear, endMonth, endDay, ...(continueAfterWd ? { continueAfterWd: true } : {}) };
     const hasRecords = depositData.transactions.some(t => t.autoFromPlan === editId);
     if (hasRecords) {
       _pendingEditPlanData = newPlanData;
@@ -10197,7 +10210,7 @@ function saveMplanForm() {
     applyEditPlan(newPlanData, false);
     afterRender();
   } else {
-    const newPlan = { id: String(Date.now()), accId, frequency, monthlyAmt, monthlyAnse, startYear, startMonth, startDay, endYear, endMonth, endDay };
+    const newPlan = { id: String(Date.now()), accId, frequency, monthlyAmt, monthlyAnse, startYear, startMonth, startDay, endYear, endMonth, endDay, ...(continueAfterWd ? { continueAfterWd: true } : {}) };
     annualPlan.monthlyPlans.push(newPlan);
     // 마법사에서 추가한 계획은 keepPlanIds에 자동 포함 (완료 시 보존됨)
     if (source === 'wizard') {
@@ -17983,11 +17996,11 @@ function evalShowCellInfo(event, td) {
 
 function _evalAccDeposits(accIds, yr, projRate, sinceT = -Infinity) {
   const out = [];
-  if (yr >= planDepositCutoffYear()) return out;  // 인출 시작 이후 입금 미반영
   const yrEndT = new Date(yr, 11, 31).getTime();
   const yrFrac = depT => Math.max(0, (yrEndT - depT) / (365 * 86400000));
   for (const p of (annualPlan.monthlyPlans || [])) {
     if (!accIds.includes(p.accId)) continue;
+    if (yr >= planCutoffFor(p)) continue;  // 인출 시작 이후 입금 미반영 (계획별 옵션)
     const sy = p.startYear, sm = p.startMonth || 1, sd = p.startDay || 1;
     const ey = p.endYear,   em = p.endMonth   || 12, ed = p.endDay  || 1;
     if (yr < sy || yr > ey) continue;
@@ -20779,6 +20792,10 @@ window.addEventListener('message', e => {
       <label>종료일</label>
       <input type="date" data-iux-date id="mplanFormEnd">
     </div>
+    <label class="mplan-form-cont">
+      <input type="checkbox" id="mplanFormContinue">
+      <span>인출 시작 이후에도 입금 계속<small>꺼짐: 인출계획 시작 전년도 12월까지만 계산에 반영 (예: 인출 후 새로 만든 연금계좌라면 켜기)</small></span>
+    </label>
     <div style="display:flex;gap:8px;margin-top:20px;justify-content:flex-end">
       <button class="btn-secondary" onclick="closeMplanForm()">취소</button>
       <button class="btn-primary" onclick="saveMplanForm()">저장</button>
