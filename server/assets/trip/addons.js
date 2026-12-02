@@ -286,10 +286,21 @@
 
   /* ── ④ 내 위치 알리기 ──
    * 켜면 이 기기의 위치를 서버(api/live)에 보내고, 켠 가족 모두를 한 지도(Leaflet + OpenStreetMap)에 표시.
-   * 웹앱은 화면이 켜져 앱이 앞에 있을 때만 위치를 보낼 수 있음 → 사람마다 「N분 전」 표시, 2시간 갱신 없으면 서버가 감춤.
+   * 웹앱은 앱이 화면 앞에 있을 때만 위치를 보낼 수 있음(v0.022):
+   *  - 다른 앱으로 가면 서버에 「멈춤」(가족 지도에서 바로 사라짐), 돌아오면 바로 다시 알림
+   *  - 화면에 있는 동안 30초마다 「아직 여기 있어요」(멈춤을 못 보내고 꺼져도 서버가 90초 뒤 감춤)
+   *  - 같은 계정은 마지막에 스위치를 켠 기기 하나만: 다른 기기가 켜면 이 기기는 스스로 꺼지고 안내
    * 켬/끔 상태는 이 기기에 기억(다시 열면 이어서 알림). 끄면 서버에서 내 위치를 바로 지움. */
-  var LIVE_KEY = 'syd27-live-on';
-  var LV = { on: false, watch: null, last: null, lastSent: 0, people: [], rally: null, map: null, layer: null, fitted: false, box: null, timer: null };
+  var LIVE_KEY = 'syd27-live-on', DEV_KEY = 'syd27-dev';
+  var DEV = (function () {
+    var d = ''; try { d = localStorage.getItem(DEV_KEY) || ''; } catch (_) {}
+    if (!/^[A-Za-z0-9_-]{8,40}$/.test(d)) {
+      d = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+      try { localStorage.setItem(DEV_KEY, d); } catch (_) {}
+    }
+    return d;
+  })();
+  var LV = { on: false, watch: null, last: null, lastSent: 0, people: [], rally: null, map: null, layer: null, fitted: false, box: null, timer: null, takeover: false, replaced: false };
   var COLORS = ['#0f6b4f', '#2563eb', '#c2410c', '#7c3aed', '#be123c', '#0e7490', '#4d7c0f', '#a16207'];
   function colorOf(uid) { var h = 0; String(uid).split('').forEach(function (c) { h = (h * 31 + c.charCodeAt(0)) >>> 0; }); return COLORS[h % COLORS.length]; }
   function lsOn() { try { return localStorage.getItem(LIVE_KEY) === '1'; } catch (_) { return false; } }
@@ -312,13 +323,33 @@
     LV.last = pos;
     if (!force && now - LV.lastSent < 15000) return;   /* 15초에 한 번 */
     LV.lastSent = now;
-    req('/live', { method: 'POST', body: { lat: pos.lat, lng: pos.lng, acc: pos.acc, nick: nickOrId() } }).then(lvLoad).catch(function (e) {
-      if (e.status === 401) lvStop(true);
+    var take = LV.takeover;
+    req('/live', { method: 'POST', body: { lat: pos.lat, lng: pos.lng, acc: pos.acc, nick: nickOrId(), dev: DEV, takeover: take } }).then(function () {
+      if (take) LV.takeover = false;   /* 넘겨받기 완료 — 이후엔 이 기기가 알리는 기기 */
+      lvLoad();
+    }).catch(function (e) {
+      if (e.status === 409) lvReplaced();
+      else if (e.status === 401) lvStop(true);
     });
+  }
+  // 같은 계정의 다른 기기가 스위치를 켜서 넘겨받음 → 이 기기는 끄고 안내(서버 위치는 새 기기 것이므로 지우지 않음)
+  function lvReplaced() {
+    if (!LV.on) return;
+    lsSet(false); lvStop(false); LV.replaced = true;
+    lvRenderHead('꺼짐 · 다른 기기에서 내 위치 알리기를 켜서 이 기기는 꺼졌어요');
+    toast('다른 기기에서 내 위치 알리기를 켜서 이 기기는 꺼졌어요', 4500);
+  }
+  // 앱이 화면 뒤로 감 → 가족 지도에서 바로 감춤(알리는 기기는 그대로라 돌아오면 바로 재개)
+  function lvPause() {
+    if (!LV.on) return;
+    try {
+      fetch(API + '/live/pause', { method: 'POST', credentials: 'same-origin', keepalive: true,
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }, body: JSON.stringify({ dev: DEV }) }).catch(function () {});
+    } catch (_) {}
   }
   function lvStart(fromToggle) {
     if (!navigator.geolocation) { toast('이 기기에서는 위치를 쓸 수 없어요'); return; }
-    LV.on = true; lsSet(true); lvRenderHead('위치를 찾는 중…');
+    LV.on = true; LV.replaced = false; LV.takeover = !!fromToggle; lsSet(true); lvRenderHead('위치를 찾는 중…');
     if (LV.watch != null) navigator.geolocation.clearWatch(LV.watch);
     LV.watch = navigator.geolocation.watchPosition(function (p) {
       var first = !LV.last;
@@ -328,13 +359,13 @@
       if (err && err.code === 1) { lvStop(false); lsSet(false); toast('위치 권한이 꺼져 있어요. 휴대폰 설정에서 이 앱(브라우저)의 위치 권한을 허용해 주세요.', 4500); }
       else lvRenderHead('위치를 아직 못 찾았어요 — 하늘이 보이는 곳에서 잠시 기다려 주세요');
     }, { enableHighAccuracy: true, maximumAge: 10000, timeout: 30000 });
-    if (fromToggle) toast('내 위치 알리기를 켰어요 · 앱이 열려 있는 동안 가족에게 보여요', 3500);
+    if (fromToggle) toast('내 위치 알리기를 켰어요 · 이 앱을 화면에 띄워 둔 동안 가족에게 보여요', 3500);
   }
   function lvStop(remove) {
     LV.on = false; LV.last = null; LV.lastSent = 0;
     if (LV.watch != null && navigator.geolocation) navigator.geolocation.clearWatch(LV.watch);
     LV.watch = null;
-    if (remove) req('/live', { method: 'DELETE' }).then(lvLoad).catch(function () {});
+    if (remove) req('/live?dev=' + encodeURIComponent(DEV), { method: 'DELETE' }).then(lvLoad).catch(function () {});
     lvRenderHead();
   }
   function lvToggle() {
@@ -345,10 +376,14 @@
     if (!LV.box) return;
     var sw = LV.box.querySelector('.lv-sw'), st = LV.box.querySelector('.lv-st');
     sw.setAttribute('aria-checked', String(LV.on));
-    st.textContent = msg || (LV.on ? (LV.last ? '켜짐 · 앱이 열려 있는 동안 가족에게 내 위치가 보여요' : '켜짐 · 위치를 찾는 중…') : '꺼짐 · 켜면 가족에게 내 위치가 보여요');
+    st.textContent = msg || (LV.on ? (LV.last ? '켜짐 · 이 앱을 화면에 띄워 둔 동안만 보여요(다른 앱으로 가면 잠시 꺼지고, 돌아오면 다시 켜져요)' : '켜짐 · 위치를 찾는 중…') : (LV.replaced ? '꺼짐 · 다른 기기에서 내 위치 알리기를 켜서 이 기기는 꺼졌어요' : '꺼짐 · 켜면 가족에게 내 위치가 보여요'));
   }
   function lvLoad() {
-    return req('/live').then(function (j) { LV.people = j.people || []; lvDraw(); }).catch(function () {});
+    return req('/live').then(function (j) {
+      LV.people = j.people || []; lvDraw();
+      /* 이 기기가 알리던 중인데 서버의 알리는 기기가 바뀌었으면(다른 기기가 넘겨받음) 끔 */
+      if (LV.on && !LV.takeover && LV.lastSent && j.myDev && j.myDev !== DEV) lvReplaced();
+    }).catch(function () {});
   }
   function lvDraw() {
     if (!LV.box) return;
@@ -428,10 +463,13 @@
   };
   function lvLoop() { clearTimeout(LV.timer); LV.timer = setTimeout(function () { (document.hidden ? Promise.resolve() : lvLoad()).then(lvLoop, lvLoop); }, 12000); }
   document.addEventListener('visibilitychange', function () {
-    if (document.hidden) return;
+    if (document.hidden) { lvPause(); return; }   /* 다른 앱으로 감 → 가족 지도에서 감춤 */
     lvLoad();
-    if (LV.on && LV.last) lvSend(LV.last, true);   /* 앱으로 돌아오면 바로 갱신 */
+    if (LV.on && LV.last) lvSend(LV.last, true);   /* 앱으로 돌아오면 바로 다시 알림 */
   });
+  window.addEventListener('pagehide', lvPause);
+  /* 화면에 있는 동안 30초마다 「아직 여기 있어요」(가만히 있어도 사라지지 않게, 서버는 90초 소식 없으면 감춤) */
+  setInterval(function () { if (LV.on && LV.last && !document.hidden) lvSend(LV.last, true); }, 30000);
 
   /* ── ③ 영수증 뷰어 ──
    * 홈 화면 앱(특히 아이폰)에서 영수증 링크를 그대로 열면 앱 창이 파일로 바뀌고 뒤로가기도 없어 돌아올 수 없었음.
