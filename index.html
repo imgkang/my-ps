@@ -4174,7 +4174,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.710';
+const APP_VERSION = 'MyGP v0.711';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -4949,13 +4949,12 @@ function closeDepositModal() {
 }
 
 // 출처 표시 줄. unit 'won' → 원 단위, 'mil' → 백만 단위(formatMil). profit 이 null 이면 운용수익 생략.
-function fundSrcHtml(src, profit, unit) {
+function fundSrcHtml(src, profit, unit, hideZero) {
   const f = v => unit === 'mil' ? formatMil(v) : v.toLocaleString('ko-KR') + ' 원';
   const parts = [
-    `<span class="src-segong">세공 ${f(src.segong)}</span>`,
-    `<span class="src-retire">퇴직금 ${f(src.retire)}</span>`,
-    `<span class="src-anse">안세공 ${f(src.anse)}</span>`,
-  ];
+    ['src-segong', '세공', src.segong], ['src-retire', '퇴직금', src.retire], ['src-anse', '안세공', src.anse],
+  ].filter(([, , v]) => !hideZero || v)
+   .map(([cls, lbl, v]) => `<span class="${cls}">${lbl} ${f(v)}</span>`);
   if (profit !== null && profit !== undefined)
     parts.push(`<span class="src-profit${profit < 0 ? ' neg' : ''}">운용수익 ${profit >= 0 ? '' : '−'}${f(Math.abs(profit))}</span>`);
   return `<div class="fund-src">${parts.join('')}</div>`;
@@ -7035,6 +7034,7 @@ function setRecAccFilter(accId) {
   _recAccFilter = (accId && _recAccFilter !== accId) ? accId : null;
   renderRecAccBtns();
   renderRecChart();
+  renderRecFundSources();
 }
 
 function setRecChartPeriod(period) {
@@ -7263,12 +7263,27 @@ function renderRecFundSources() {
     (b.year - a.year) || (b.month - a.month) || ((b.day || 0) - (a.day || 0)))[0];
   const d = rec.day || new Date(rec.year, rec.month, 0).getDate();
   const endStr = `${rec.year}-${String(rec.month).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+  const dateStr = `${rec.year}.${String(rec.month).padStart(2,'0')}${rec.day ? '.' + String(rec.day).padStart(2,'0') : ''}`;
+  const accId = (typeof _recAccFilter !== 'undefined' && _recAccFilter) || null;
+  if (accId) {
+    // 선택한 계좌만
+    const total = Number(rec.accounts[accId]) || 0;
+    const name = getAccName(accId);
+    if (isIsaAccount(accId)) {
+      el.innerHTML = `<span class="rfs-label">${name} 평가액 ${formatMil(total)}<small>(${dateStr} 기준 · 백만원)</small></span><div class="fund-src"><span style="color:var(--muted);font-weight:500">ISA는 연금계좌가 아니라 출처 구분 대상이 아닙니다</span></div>`;
+    } else {
+      const src = getAccFundSources(accId, endStr);
+      const profit = total - src.segong - src.retire - src.anse;
+      el.innerHTML = `<span class="rfs-label">${name} 평가액 ${formatMil(total)}<small>(${dateStr} 기준 · 백만원)</small></span>${fundSrcHtml(src, profit, 'mil', true)}`;
+    }
+    el.style.display = '';
+    return;
+  }
   // ISA 는 출처(세공/퇴직금/안세공) 대상이 아니므로 평가액에서도 제외 (운용수익 왜곡 방지)
   const pensionAccs = getActiveAccounts().filter(a => !isIsaAccount(a.id));
   const total = pensionAccs.reduce((s, a) => s + (Number(rec.accounts[a.id]) || 0), 0);
   const src = getTotalFundSources(endStr);
   const profit = total - src.segong - src.retire - src.anse;
-  const dateStr = `${rec.year}.${String(rec.month).padStart(2,'0')}${rec.day ? '.' + String(rec.day).padStart(2,'0') : ''}`;
   el.innerHTML = `<span class="rfs-label">연금계좌 평가액 ${formatMil(total)}<small>(${dateStr} 기준 · ISA 제외 · 백만원)</small></span>${fundSrcHtml(src, profit, 'mil')}`;
   el.style.display = '';
 }
