@@ -4164,7 +4164,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.706';
+const APP_VERSION = 'MyGP v0.707';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -4822,6 +4822,8 @@ function renderDepositChart() {
   canvas.style.display = '';
   if (empty) empty.style.display = 'none';
 
+  if (_depositAccFilter) { renderDepositAccChart(canvas, empty, _depositAccFilter); return; }
+
   const years = [...new Set(txns.map(t => t.date.slice(0, 4)))].sort();
   const activeAccs = getActiveAccounts();
 
@@ -4862,6 +4864,57 @@ function renderDepositChart() {
       scales: {
         x: { stacked: true, ticks: { font: { size: 11 } } },
         y: { stacked: true, title: { display: true, text: '순입금 (만원)' },
+          ticks: { callback: v => v.toLocaleString('ko-KR') } }
+      }
+    }
+  });
+}
+
+// 계좌 카드 선택 시: 그 계좌의 연도별 순입금(막대) + 누적 총액(선)
+function renderDepositAccChart(canvas, empty, accId) {
+  const txns = depositData.transactions.filter(t => t.date && t.accId === accId);
+  if (_depositChart) { _depositChart.destroy(); _depositChart = null; }
+  if (!txns.length) {
+    canvas.style.display = 'none';
+    if (empty) empty.style.display = 'block';
+    return;
+  }
+  const ys = txns.map(t => Number(t.date.slice(0, 4)));
+  const y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const years = [];
+  for (let y = y0; y <= y1; y++) years.push(String(y));
+  const yearly = Object.fromEntries(years.map(y => [y, 0]));
+  for (const t of txns) yearly[t.date.slice(0, 4)] += Number(t.amount) || 0;
+  let run = 0;
+  const toMan = v => Math.round(v / 10000);
+  const barData = years.map(y => toMan(yearly[y]));
+  const cumData = years.map(y => toMan(run += yearly[y]));
+  const name = getAccName(accId);
+
+  _depositChart = new Chart(canvas.getContext('2d'), {
+    data: {
+      labels: years,
+      datasets: [
+        { type: 'line', label: '누적 총액', data: cumData, order: 0,
+          borderColor: '#0f766e', backgroundColor: '#0f766e', borderWidth: 2,
+          pointRadius: 3, tension: 0 },
+        { type: 'bar', label: '연간 순입금', data: barData, order: 1,
+          backgroundColor: barData.map(v => v >= 0 ? '#60a5fa' : '#f87171'), borderWidth: 0 },
+      ]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        title: { display: true, text: name, font: { size: 12, weight: '600' }, padding: { bottom: 4 } },
+        legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } },
+        tooltip: { callbacks: {
+          label: c => `${c.dataset.label}: ${c.parsed.y.toLocaleString('ko-KR')} 만원`
+        }}
+      },
+      scales: {
+        x: { ticks: { font: { size: 11 } } },
+        y: { title: { display: true, text: '만원' },
           ticks: { callback: v => v.toLocaleString('ko-KR') } }
       }
     }
