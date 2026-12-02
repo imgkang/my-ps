@@ -4239,7 +4239,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.730';
+const APP_VERSION = 'MyGP v0.731';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -9699,10 +9699,38 @@ function renderEvalTable() {
     if (kind === 'dc') return [ev, src.retire, yearly, cum];
     return [ev, prin, src.anse, src.segong, yearly, cum];
   };
-  const _ev6Cell = (id, yr, vals) => {
-    const nums = _ev6Nums(id, yr, vals);
-    // 올해 이후 예상 칸: 전년도와 표시 숫자(반올림)가 같으면 회색
-    const prevNums = yr > currentYear && years.includes(yr - 1) ? _ev6Nums(id, yr - 1, vals) : null;
+  // 연금총합(나/배우자) 칸 숫자 — [평가액, 원금, 안세공, 세공, 당해수익, 누적수익] (그 사람 계좌 합)
+  const _grpNums = (ids, yr, gvals) => {
+    const v = gvals[yr];
+    const ev = v ? v / 1e6 : null;
+    const sumPrin = y => ids.reduce((s, id) => s + _prinFlowMil(id, y), 0);
+    const prin = sumPrin(yr);
+    let yearly = null;
+    if (ev != null) {
+      const pv = (yr - 1) in gvals ? gvals[yr - 1] : getGroupYearEndWon(ids, yr - 1);
+      const pp = sumPrin(yr - 1);
+      if (pv || Math.abs(pp) < 0.5) yearly = (ev - (pv || 0) / 1e6) - (prin - pp);
+    }
+    let anse = 0, segong = 0;
+    for (const id of ids) {
+      if (isIsaAccount(id)) continue;
+      const src = _srcMil(id, yr);
+      anse += src.anse; segong += src.segong;
+    }
+    return [ev, prin, anse, segong, yearly, ev == null ? null : ev - prin];
+  };
+  const _GRP_LABELS = ['원금', '안세공', '세공', '당해수익', '누적수익'];
+  const _grpName = title =>
+    `<td><div class="ev6-name"><div class="m">${title}</div>${_GRP_LABELS.map(l => `<div class="s">${l}</div>`).join('')}</div></td>`;
+  const _grpCell = (ids, yr, gvals) => _ev6Render(
+    _grpNums(ids, yr, gvals),
+    yr > currentYear && years.includes(yr - 1) ? _grpNums(ids, yr - 1, gvals) : null, ids, yr);
+  const _ev6Cell = (id, yr, vals) => _ev6Render(
+    _ev6Nums(id, yr, vals),
+    yr > currentYear && years.includes(yr - 1) ? _ev6Nums(id, yr - 1, vals) : null, [id], yr);
+  // 칸 렌더: 첫 줄(평가액) 크게, 나머지 작게. 올해 이후 예상 칸은 전년과 같은 숫자를 회색으로
+  const _ev6Render = (nums, prevNums, ids, yr) => {
+    const id = ids;  // fmtCellWithPlanRem 용 계좌 목록
     const same = k => prevNums && nums[k] != null && prevNums[k] != null && Math.round(nums[k]) === Math.round(prevNums[k]);
     const dash = '-';
     const isProfit = k => k >= nums.length - 2;  // 당해수익·누적수익
@@ -9711,8 +9739,8 @@ function renderEvalTable() {
       const x = nums[k];
       if (x == null) return dash;
       if (isProfit(k)) return fmtDiff(x);
-      if (k === 0) return Math.round(x) ? fmtCellWithPlanRem(Math.round(x), [id], yr) : dash;
-      if (isPrin(k)) return Math.round(x) ? fmtCellWithPlanRem(x, [id], yr) : dash;
+      if (k === 0) return Math.round(x) ? fmtCellWithPlanRem(Math.round(x), id, yr) : dash;
+      if (isPrin(k)) return Math.round(x) ? fmtCellWithPlanRem(x, id, yr) : dash;
       return Math.round(x) ? fmt(x) : dash;
     };
     return `<div class="ev6">${nums.map((_, k) =>
@@ -9749,14 +9777,12 @@ function renderEvalTable() {
   }
 
   // 나-연금총합
-  body += '<tr class="r-sub"><td>나-연금총합</td>';
+  body += `<tr class="r-sub">${_grpName('나-연금총합')}`;
   for (const yr of years) {
-    const v = myVals[yr];
-    const mw = v != null ? Math.round(v / 1000000) : null;
     const base = yr === currentYear ? 'background:#d1fae5' : '';
     let st = retireCellStyle(yr, _eMyRetireYr, base);
     st = _withCursor(st, 'eval-sub-my', yr);
-    body += `<td${st ? ` style="${st}"` : ''}${_projAttrs('eval-sub-my', yr)}>${mw ? fmtCellWithPlanRem(mw, _evalMyIds, yr) : '-'}</td>`;
+    body += `<td${st ? ` style="${st}"` : ''}${_projAttrs('eval-sub-my', yr)}>${_grpCell(_evalMyIds, yr, myVals)}</td>`;
   }
   body += '</tr>';
 
@@ -9778,14 +9804,12 @@ function renderEvalTable() {
     }
 
     // 배우자-연금총합
-    body += `<tr class="r-sub"><td>${getWifeTitle()}-연금총합</td>`;
+    body += `<tr class="r-sub">${_grpName(`${getWifeTitle()}-연금총합`)}`;
     for (const yr of years) {
-      const v = wifeVals[yr];
-      const mw = v != null ? Math.round(v / 1000000) : null;
       const base = yr === currentYear ? 'background:#d1fae5' : '';
       let st = retireCellStyle(yr, _eWifeRetireYr, base);
       st = _withCursor(st, 'eval-sub-wife', yr);
-      body += `<td${st ? ` style="${st}"` : ''}${_projAttrs('eval-sub-wife', yr)}>${mw ? fmtCellWithPlanRem(mw, _evalWifeIds, yr) : '-'}</td>`;
+      body += `<td${st ? ` style="${st}"` : ''}${_projAttrs('eval-sub-wife', yr)}>${_grpCell(_evalWifeIds, yr, wifeVals)}</td>`;
     }
     body += '</tr>';
   }
