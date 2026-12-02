@@ -4164,7 +4164,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.704';
+const APP_VERSION = 'MyGP v0.705';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -4768,8 +4768,16 @@ function getAccFundSources(accId, endDate) {
     const amt = Number(t.amount) || 0;
     const tAnse = Number(t.anse) || 0;
     if (t.transfer || amt >= 0) {
+      // ISA→연금 이전: 기록된 amount 는 ISA 원금뿐이라 실제 이전 총액(원금+ISA 수익)은
+      // 짝이 되는 ISA 출금(from) 기록의 안세공 감소분으로 알 수 있다. 세공 = 이전 총액 − 안세공.
+      let inflow = amt;
+      if (t.transfer?.role === 'to' && isIsaAccount(t.transfer.fromAccId)) {
+        const pair = depositData.transactions.find(x => x.transfer?.role === 'from'
+          && x.accId === t.transfer.fromAccId && x.date === t.date && x.transfer.toAccId === t.accId);
+        inflow = Math.max(amt, -(Number(pair?.anse) || 0));
+      }
       anse += tAnse;
-      segong += amt - tAnse;
+      segong += inflow - tAnse;
       if (anse < 0) { segong += anse; anse = 0; }
       if (segong < 0) segong = 0;
     } else {
