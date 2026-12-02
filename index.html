@@ -1147,6 +1147,7 @@ registerMobileTooltipDismiss();
   .apt td:first-child { background: #fff; font-weight: 600; font-size: 11px; }
   .apt tr:last-child td { border-bottom: none; }
   .apt .r-sub td { background: #f0fdf4; font-weight: 700; }
+  .mplan-cut-note { font-size: 11px; color: #b45309; margin-top: 2px; }
   .apt-help-btn {
     margin-left: 4px; width: 16px; height: 16px; padding: 0; border-radius: 50%;
     border: 1px solid #93c5fd; background: #eff6ff; color: #1d4ed8;
@@ -4239,7 +4240,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.736';
+const APP_VERSION = 'MyGP v0.737';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -5206,7 +5207,7 @@ function applyAutoDeposits() {
     const startT = new Date(startY, startM-1, startD).getTime();
     const endT   = new Date(endY,   endM-1,   endD).getTime();
     // 입금은 매월 1일 (사용자 결정). 각 (y, m, 1) 이 [startDate, endDate] 안에 있고 오늘까지인지 체크.
-    const lastY = Math.min(endY, curY); // 오늘 이후는 생성 안 함
+    const lastY = Math.min(endY, curY, planDepositCutoffYear() - 1); // 오늘 이후·인출 시작 이후는 생성 안 함
     outer: for (let y = startY; y <= lastY; y++) {
       const monthRange = plan.frequency === 'annual' ? [startM] : [1,2,3,4,5,6,7,8,9,10,11,12];
       for (const m of monthRange) {
@@ -9334,10 +9335,19 @@ function getActualAnseManwon(accIds, year) {
 
 // Count contribution periods for a plan in a given year.
 // 월간 입금은 매월 1일에 발생한다는 모델. (year, M, 1) 이 [startDate, endDate] 범위에 있는 월의 개수.
+// 적립계획 입금 반영 마감: 인출계획 시작 연도가 정해지면 그 전년도 말까지만 입금을 계산에 넣는다.
+// 저장된 적립계획은 그대로 두고 계산할 때만 잘라내므로, 인출 시작 연도를 바꾸면 자동으로 다시 반영됨.
+function planDepositCutoffYear() {
+  let y = 0;
+  try { y = Number(wdPlan?.periods?.[0]?.startYear) || 0; } catch (_) { /* wdPlan 선언 전(초기화 중) */ }
+  return y > 0 ? y : Infinity;
+}
+
 function _planPeriodsInYear(p, year) {
   const sy = p.startYear, sm = p.startMonth || 1, sd = p.startDay || 1;
   const ey = p.endYear,   em = p.endMonth   || 12, ed = p.endDay  || 1;
   if (year < sy || year > ey) return 0;
+  if (year >= planDepositCutoffYear()) return 0;  // 인출 시작 이후 입금 미반영
   const startT = new Date(sy, sm - 1, sd).getTime();
   const endT   = new Date(ey, em - 1, ed).getTime();
   if (p.frequency === 'annual') {
@@ -9359,6 +9369,7 @@ function _planPeriodsAfter(p, year, today) {
   const sy = p.startYear, sm = p.startMonth || 1, sd = p.startDay || 1;
   const ey = p.endYear,   em = p.endMonth   || 12, ed = p.endDay  || 1;
   if (year < sy || year > ey) return 0;
+  if (year >= planDepositCutoffYear()) return 0;  // 인출 시작 이후 입금 미반영
   const startT = new Date(sy, sm - 1, sd).getTime();
   const endT   = new Date(ey, em - 1, ed).getTime();
   const minT   = Math.max(startT, today.getTime());
@@ -9379,6 +9390,7 @@ function _planPeriodsAfter(p, year, today) {
 // 모델: 매월 1일에 입금된 금액이 그 해 12월 31일까지 (1+r)^((13-M)/12) 배 성장.
 // 1월 입금 → (1+r), 12월 입금 → (1+r)^(1/12). projRate=0 이면 단순 합산.
 function getMonthlyPlanYearEndValueWon(accId, year, projRate, sinceT = -Infinity) {
+  if (year >= planDepositCutoffYear()) return 0;  // 인출 시작 이후 입금 미반영
   const r = projRate;
   let total = 0;
   const yrEndT = new Date(year, 11, 31).getTime();
@@ -10024,10 +10036,14 @@ function renderMonthlyPlanList() {
     sumRemaining += totals.remaining;
     const badge = p._fromWizard ? '<span class="ob-plan-badge">마법사</span>' : '';
     const anseStr = (p.monthlyAnse||0) > 0 ? ` · 안세공 ${p.monthlyAnse.toLocaleString('ko-KR')}만` : '';
+    const _cut = planDepositCutoffYear();
+    const cutNote = p.endYear >= _cut
+      ? `<div class="mplan-cut-note">⏸ ${p.startYear >= _cut ? '전체 기간' : `${_cut}.1~ 기간`}은 인출 시작(${_cut}년)으로 계산에서 제외</div>` : '';
     return `<div class="ob-plan-item" style="cursor:default">
       <div class="ob-plan-info">
         <strong>${getAccName(p.accId)}</strong>${badge}<br>
         <small>${(p.monthlyAmt||0).toLocaleString('ko-KR')}만원/${freq}${anseStr} · ${p.startYear}.${p.startMonth}~${p.endYear}.${p.endMonth} · 총 ${totals.total.toLocaleString('ko-KR')}만원 · 잔여 <span style="color:${totals.remaining>0?'var(--accent,#1976d2)':'var(--muted)'}">${totals.remaining.toLocaleString('ko-KR')}만원</span></small>
+        ${cutNote}
       </div>
       <div style="display:flex;gap:4px;flex-shrink:0;align-items:center">
         <button class="tbl-icon-btn" onclick="openMplanForm('${p.id}','annual')" title="편집">✏️</button>
@@ -17967,6 +17983,7 @@ function evalShowCellInfo(event, td) {
 
 function _evalAccDeposits(accIds, yr, projRate, sinceT = -Infinity) {
   const out = [];
+  if (yr >= planDepositCutoffYear()) return out;  // 인출 시작 이후 입금 미반영
   const yrEndT = new Date(yr, 11, 31).getTime();
   const yrFrac = depT => Math.max(0, (yrEndT - depT) / (365 * 86400000));
   for (const p of (annualPlan.monthlyPlans || [])) {
