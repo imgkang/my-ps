@@ -333,6 +333,11 @@
     <button class="btn btn-tunnel" onclick="restartTask('MyPMTunnel')" style="margin-bottom:8px">MyPMTunnel 재시작 (cloudflared)</button>
     <button class="btn btn-restart" onclick="confirmRestart()">MyPMBackend 재시작 (Node.js)</button>
     <button class="btn btn-refresh" onclick="snapshotNow()" style="margin-top:8px">📸 지금 계좌기록 찍기 (자동기록)</button>
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px">
+      <span style="font-size:.8rem;color:var(--muted)">최근 자동기록 (서버 DB)</span>
+      <button onclick="loadSnapshots()" style="background:none;border:1px solid var(--muted);color:var(--muted);border-radius:6px;font-size:.75rem;padding:2px 8px;cursor:pointer">새로고침</button>
+    </div>
+    <div id="snapList" style="font-size:.78rem;margin-top:6px;font-variant-numeric:tabular-nums">-</div>
     <div style="font-size:.75rem;color:var(--muted);margin-top:8px;text-align:center">재시작 후 약 10초 뒤 자동 복구됩니다</div>
   </div>
 
@@ -427,6 +432,7 @@ function showToast(msg, duration = 2500) {
 }
 
 async function loadStatus() {
+  loadSnapshots();  // 자동기록 현황도 함께 갱신
   countdown = 30;
   progressStart(6, '서버 상태 확인 중...');
   try {
@@ -865,8 +871,31 @@ async function snapshotNow() {
     const d = await res.json();
     if (!res.ok || !d.ok) throw new Error(d.error || res.status);
     showToast(`📸 ${d.day} 계좌기록 ${d.recorded}건 저장`, 4000);
+    loadSnapshots();
   } catch (e) {
     showToast('계좌기록 실패 — 서버 로그를 확인하세요 (' + e.message + ')', 5000);
+  }
+}
+
+// 최근 자동기록 목록 (일자·앱·합계·기록 시각)
+async function loadSnapshots() {
+  const el = document.getElementById('snapList');
+  if (!el) return;
+  try {
+    const res = await fetch(`${getBase()}/api/admin/snapshots?token=${encodeURIComponent(token)}&n=12`);
+    const d = await res.json();
+    if (!res.ok || !d.ok) throw new Error(d.error || res.status);
+    if (!d.rows.length) { el.textContent = '자동기록이 없습니다'; return; }
+    const appName = { mypm: 'MyPM', kd: 'KDeal', nk: 'NonK' };
+    const fmtT = s => { try { return new Date(s).toLocaleString('ko-KR', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }); } catch { return s; } };
+    el.innerHTML = '<table style="width:100%;border-collapse:collapse">' +
+      '<tr style="color:var(--muted)"><td>일자</td><td>앱</td><td style="text-align:right">합계(백만)</td><td style="text-align:right">기록 시각</td></tr>' +
+      d.rows.map(r => `<tr><td>${r.day}</td><td>${appName[r.app] || r.app}</td>` +
+        `<td style="text-align:right">${(Number(r.total) / 1e6).toFixed(1)}</td>` +
+        `<td style="text-align:right;color:var(--muted)">${fmtT(r.updatedAt)}</td></tr>`).join('') +
+      '</table>';
+  } catch (e) {
+    el.textContent = '불러오기 실패 (' + e.message + ') — 서버가 최신 버전인지 확인하세요';
   }
 }
 
