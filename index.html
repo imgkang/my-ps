@@ -4239,7 +4239,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.731';
+const APP_VERSION = 'MyGP v0.732';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -9848,7 +9848,7 @@ function renderEvalTable() {
   };
 
   // 연금총합 (평가)
-  body += '<tr class="r-total"><td>연금총합</td>';
+  body += '<tr class="r-total"><td>연금총합<button type="button" class="apt-help-btn" onclick="evalShowRateHelp(event, \'total\')" title="계산 방식">?</button></td>';
   for (const yr of years) {
     const tw = totalWon[yr];
     if (tw == null) { body += _eTd(yr, '-'); continue; }
@@ -17820,7 +17820,19 @@ function evalShowRateHelp(event, kind) {
   if (!panel) return;
   clearTimeout(_wdDismissTimer);
   document.querySelectorAll('.wd-cell-selected').forEach(el => el.classList.remove('wd-cell-selected'));
-  panel.innerHTML = kind === 'cum'
+  const _projPct = Number((document.getElementById('projRate') || {}).value) || annualPlan.projRate || 7;
+  panel.innerHTML = kind === 'total'
+    ? `<div class="wci-title">연금총합 계산 방식 <span style="color:#94a3b8;font-size:10px">평가금</span></div>`
+    + `<div class="wci-formula">`
+    + `<div><b>연금총합</b> = 나-연금총합${appSettings.hasWife ? ` + ${getWifeTitle()}-연금총합` : ''} (활성 계좌 평가금 합)</div>`
+    + `<div style="margin-top:4px">· <b>지난 해</b>: 그해 마지막 계좌기록의 평가금</div>`
+    + `<div>· <b>올해</b>: 가장 최근 계좌기록의 평가금 (예측 아님)</div>`
+    + `<div>· <b>예상 연도</b>: 전년 평가금 × (1 + 예상수익률 ${_projPct}%) + 그해 계획 입금</div>`
+    + `<div style="padding-left:8px;color:#94a3b8">· 계획 입금은 입금일부터 연말까지만 수익률을 적용</div>`
+    + `<div style="padding-left:8px;color:#94a3b8">· 올해 남은 계획 입금은 내년 예상의 시작값에 포함</div>`
+    + `<div style="margin-top:4px;border-top:1px dashed #475569;padding-top:4px">예상 연도 칸을 누르면 그해 계산 내역을 볼 수 있습니다</div>`
+    + `</div>`
+    : kind === 'cum'
     ? `<div class="wci-title">누적이익률 계산 방식 <span style="color:#94a3b8;font-size:10px">단순 수익률</span></div>`
     + `<div class="wci-formula">`
     + `<div><b>누적이익률</b> = (평가금 − 원금) ÷ 원금 × 100</div>`
