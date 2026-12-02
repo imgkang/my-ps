@@ -720,6 +720,28 @@ registerMobileTooltipDismiss();
     font-size: 10px; color: #92400e; font-weight: 500;
     text-align: right; font-variant-numeric: tabular-nums;
   }
+  .deposit-total-card .acc-src {
+    font-size: 10px; font-weight: 500;
+    text-align: right; font-variant-numeric: tabular-nums;
+  }
+  .acc-src.src-segong, .fund-src .src-segong { color: #1d4ed8; }
+  .acc-src.src-retire, .fund-src .src-retire { color: #7c3aed; }
+  .fund-src .src-anse { color: #92400e; }
+  .fund-src .src-profit { color: #15803d; }
+  .fund-src .src-profit.neg { color: var(--minus); }
+  .fund-src {
+    display: flex; flex-wrap: wrap; gap: 4px 12px; justify-content: flex-end;
+    font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums;
+  }
+  .deposit-grand { flex-wrap: wrap; row-gap: 4px; }
+  .deposit-grand .fund-src { flex-basis: 100%; }
+  .rec-fund-src {
+    background: #f8fafc; border: 1px solid var(--border); border-radius: 8px;
+    padding: 8px 12px; margin-bottom: 10px;
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px;
+  }
+  .rec-fund-src .rfs-label { font-size: 12px; font-weight: 700; color: var(--text); }
+  .rec-fund-src .rfs-label small { font-weight: 500; color: var(--muted); margin-left: 4px; }
   .txn-anse-badge {
     font-size: 10px; color: #92400e; font-weight: 500; margin-left: 4px;
   }
@@ -3107,6 +3129,7 @@ registerMobileTooltipDismiss();
       </div>
     </div>
 
+    <div class="rec-fund-src" id="recFundSrc" style="display:none"></div>
     <div class="records-list-wrap">
       <div class="records-inner">
         <div class="records-table-header" id="recordsTableHeader"></div>
@@ -4141,7 +4164,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.701';
+const APP_VERSION = 'MyGP v0.702';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -4714,6 +4737,33 @@ function getAccountNetTotal(accId) {
     .reduce((s, t) => s + (Number(t.amount) || 0), 0);
 }
 
+// ===== 돈의 출처 (세공 / 퇴직금 / 안세공) =====
+// - DC 계좌: 입금 원금 전부 = 퇴직금
+// - ISA: 연금계좌가 아니므로 출처 집계 대상 아님 (ISA→연금 이전분은 받는 연금계좌에서 집계)
+// - 개인연금·IRP(추가계좌 포함): 세공 = 순입금(계좌이전 포함) − 안세공, 안세공 = anse 합
+// 입금 원금 총합과 (세공+퇴직금+안세공)은 일치하지 않을 수 있음 (ISA 수익이 붙어 이전된 경우 등).
+function isIsaAccount(accId) {
+  if (accId === 'isa' || accId === 'wife_isa') return true;
+  if (DC_ACC_IDS.has(accId) || ACCOUNTS.some(a => a.id === accId)) return false;
+  return /ISA/i.test(getAccName(accId) || '');
+}
+function getAccFundSources(accId, endDate) {
+  const txns = depositData.transactions.filter(t => t.accId === accId && (!endDate || (t.date || '') <= endDate));
+  const net = txns.reduce((s, t) => s + (Number(t.amount) || 0), 0);
+  if (DC_ACC_IDS.has(accId)) return { segong: 0, retire: Math.max(0, net), anse: 0 };
+  if (isIsaAccount(accId))   return { segong: 0, retire: 0, anse: 0 };
+  const anse = Math.max(0, txns.reduce((s, t) => s + (Number(t.anse) || 0), 0));
+  return { segong: Math.max(0, net - anse), retire: 0, anse };
+}
+function getTotalFundSources(endDate) {
+  const r = { segong: 0, retire: 0, anse: 0 };
+  for (const acc of getActiveAccounts()) {
+    const f = getAccFundSources(acc.id, endDate);
+    r.segong += f.segong; r.retire += f.retire; r.anse += f.anse;
+  }
+  return r;
+}
+
 function getGrandTotalPrincipal() {
   const totPrincipal = getActiveAccounts().reduce((sum, acc) => {
       return sum + getAccountNetTotal(acc.id);
@@ -4795,6 +4845,19 @@ function closeDepositModal() {
   switchTab('portfolio');
 }
 
+// 출처 표시 줄. unit 'won' → 원 단위, 'mil' → 백만 단위(formatMil). profit 이 null 이면 운용수익 생략.
+function fundSrcHtml(src, profit, unit) {
+  const f = v => unit === 'mil' ? formatMil(v) : v.toLocaleString('ko-KR') + ' 원';
+  const parts = [
+    `<span class="src-segong">세공 ${f(src.segong)}</span>`,
+    `<span class="src-retire">퇴직금 ${f(src.retire)}</span>`,
+    `<span class="src-anse">안세공 ${f(src.anse)}</span>`,
+  ];
+  if (profit !== null && profit !== undefined)
+    parts.push(`<span class="src-profit${profit < 0 ? ' neg' : ''}">운용수익 ${profit >= 0 ? '' : '−'}${f(Math.abs(profit))}</span>`);
+  return `<div class="fund-src">${parts.join('')}</div>`;
+}
+
 function renderDepositTotals() {
   const el = document.getElementById('depositTotals');
   let grand = 0;
@@ -4802,14 +4865,15 @@ function renderDepositTotals() {
   for (const acc of getActiveAccounts()) {
     const total = getAccountNetTotal(acc.id);
     grand += total;
-    const anseTotal = Math.max(0, depositData.transactions
-      .filter(t => t.accId === acc.id)
-      .reduce((s, t) => s + (Number(t.anse) || 0), 0));
+    const src = getAccFundSources(acc.id);
+    const anseTotal = src.anse;
     const cls = total === 0 ? 'is-zero' : (total < 0 ? 'is-negative' : '');
     const activeCls = _depositAccFilter === acc.id ? ' active' : '';
     const display = total === 0 ? '-' : total.toLocaleString('ko-KR') + ' 원';
-    const anseHtml = anseTotal > 0
-      ? `<span class="acc-anse">안세공 ${anseTotal.toLocaleString('ko-KR')} 원</span>` : '';
+    const anseHtml =
+      (src.retire > 0 ? `<span class="acc-src src-retire">퇴직금 ${src.retire.toLocaleString('ko-KR')} 원</span>` : '') +
+      (src.segong > 0 ? `<span class="acc-src src-segong">세공 ${src.segong.toLocaleString('ko-KR')} 원</span>` : '') +
+      (anseTotal > 0 ? `<span class="acc-anse">안세공 ${anseTotal.toLocaleString('ko-KR')} 원</span>` : '');
     html += `
       <div class="deposit-total-card ${cls}${activeCls}" onclick="filterDepositByAcc('${acc.id}')">
         <span class="acc-name">${getAccName(acc.id)}</span>
@@ -4823,7 +4887,8 @@ function renderDepositTotals() {
   const grandEl = document.getElementById('depositGrand');
   grandEl.innerHTML = `
     <span class="grand-label">전체 순입금 합계</span>
-    <span class="grand-amount">${grand === 0 ? '-' : grand.toLocaleString('ko-KR') + ' 원'}</span>`;
+    <span class="grand-amount">${grand === 0 ? '-' : grand.toLocaleString('ko-KR') + ' 원'}</span>
+    ${fundSrcHtml(getTotalFundSources(), null, 'won')}`;
   renderDepositChart();
 }
 
@@ -7066,6 +7131,25 @@ function getTotalPrincipalAtRec(rec) {
     .reduce((s, t) => s + (Number(t.amount) || 0), 0);
 }
 
+// 계좌기록: 최신 기록의 평가총액 = 세공 + 퇴직금 + 안세공 + 운용수익
+function renderRecFundSources() {
+  const el = document.getElementById('recFundSrc');
+  if (!el) return;
+  if (!monthlyRecords.length) { el.style.display = 'none'; return; }
+  const rec = [...monthlyRecords].sort((a, b) =>
+    (b.year - a.year) || (b.month - a.month) || ((b.day || 0) - (a.day || 0)))[0];
+  const d = rec.day || new Date(rec.year, rec.month, 0).getDate();
+  const endStr = `${rec.year}-${String(rec.month).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+  // ISA 는 출처(세공/퇴직금/안세공) 대상이 아니므로 평가액에서도 제외 (운용수익 왜곡 방지)
+  const pensionAccs = getActiveAccounts().filter(a => !isIsaAccount(a.id));
+  const total = pensionAccs.reduce((s, a) => s + (Number(rec.accounts[a.id]) || 0), 0);
+  const src = getTotalFundSources(endStr);
+  const profit = total - src.segong - src.retire - src.anse;
+  const dateStr = `${rec.year}.${String(rec.month).padStart(2,'0')}${rec.day ? '.' + String(rec.day).padStart(2,'0') : ''}`;
+  el.innerHTML = `<span class="rfs-label">연금계좌 평가액 ${formatMil(total)}<small>(${dateStr} 기준 · ISA 제외 · 백만원)</small></span>${fundSrcHtml(src, profit, 'mil')}`;
+  el.style.display = '';
+}
+
 function renderRecordsTableHeader() {
   const header = document.getElementById('recordsTableHeader');
   if (!header) return;
@@ -7086,6 +7170,7 @@ function renderRecordsTableHeader() {
 function renderRecordsList() {
   const list = document.getElementById('recordsList');
   if (!list) return;
+  renderRecFundSources();
 
   if (!monthlyRecords.length) {
     list.innerHTML = '<div class="records-empty">아직 저장된 기록이 없습니다. 위에서 추가해 주세요.</div>';
