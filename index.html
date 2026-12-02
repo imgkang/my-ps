@@ -4251,7 +4251,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.740';
+const APP_VERSION = 'MyGP v0.741';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -5220,7 +5220,7 @@ function applyAutoDeposits() {
     // 입금은 매월 1일 (사용자 결정). 각 (y, m, 1) 이 [startDate, endDate] 안에 있고 오늘까지인지 체크.
     const lastY = Math.min(endY, curY, planCutoffFor(plan) - 1); // 오늘 이후·인출 시작 이후(계획별 옵션)는 생성 안 함
     outer: for (let y = startY; y <= lastY; y++) {
-      const monthRange = plan.frequency === 'annual' ? [startM] : [1,2,3,4,5,6,7,8,9,10,11,12];
+      const monthRange = plan.frequency === 'annual' ? [(plan.annualJan1 && y > startY) ? 1 : startM] : [1,2,3,4,5,6,7,8,9,10,11,12];
       for (const m of monthRange) {
         const t = new Date(y, m-1, 1).getTime();
         if (t < startT) continue;
@@ -9348,6 +9348,12 @@ function getActualAnseManwon(accIds, year) {
 // 월간 입금은 매월 1일에 발생한다는 모델. (year, M, 1) 이 [startDate, endDate] 범위에 있는 월의 개수.
 // 적립계획 입금 반영 마감: 인출계획 시작 연도가 정해지면 그 전년도 말까지만 입금을 계산에 넣는다.
 // 저장된 적립계획은 그대로 두고 계산할 때만 잘라내므로, 인출 시작 연도를 바꾸면 자동으로 다시 반영됨.
+// 연 적립 입금일: 기본은 매년 시작월·일. annualJan1(ISA 방식) 이면 첫 해는 시작일, 다음 해부터 1월 1일
+function _annualDepDate(p, year) {
+  if (p.annualJan1 && year > p.startYear) return new Date(year, 0, 1);
+  return new Date(year, (p.startMonth || 1) - 1, p.startDay || 1);
+}
+
 // 계획별 마감: '인출 시작 이후에도 입금 계속'(continueAfterWd) 이 켜진 계획은 마감 없음
 function planCutoffFor(p) {
   return p && p.continueAfterWd ? Infinity : planDepositCutoffYear();
@@ -9366,7 +9372,7 @@ function _planPeriodsInYear(p, year) {
   const startT = new Date(sy, sm - 1, sd).getTime();
   const endT   = new Date(ey, em - 1, ed).getTime();
   if (p.frequency === 'annual') {
-    const t = new Date(year, sm - 1, sd).getTime();
+    const t = _annualDepDate(p, year).getTime();
     return (t >= startT && t <= endT && !_isaTrAfterMaturity(p.accId, t)) ? 1 : 0;
   }
   let cnt = 0;
@@ -9389,7 +9395,7 @@ function _planPeriodsAfter(p, year, today) {
   const endT   = new Date(ey, em - 1, ed).getTime();
   const minT   = Math.max(startT, today.getTime());
   if (p.frequency === 'annual') {
-    const t = new Date(year, sm - 1, sd).getTime();
+    const t = _annualDepDate(p, year).getTime();
     return (t >= minT && t <= endT) ? 1 : 0;
   }
   let cnt = 0;
@@ -9512,7 +9518,7 @@ function getMonthlyPlanYearEndValueWon(accId, year, projRate, sinceT = -Infinity
     const startT = new Date(sy, sm - 1, sd).getTime();
     const endT   = new Date(ey, em - 1, ed).getTime();
     if (p.frequency === 'annual') {
-      const tDeposit = new Date(year, sm - 1, sd).getTime();
+      const tDeposit = _annualDepDate(p, year).getTime();
       if (tDeposit >= startT && tDeposit <= endT && tDeposit > sinceT && !_isaTrAfterMaturity(accId, tDeposit)) {
         total += amt * Math.pow(1 + r, yearsRemaining(tDeposit));
       }
@@ -10139,7 +10145,7 @@ function _calcMplanTotals(p) {
   const amt = (p.monthlyAmt || 0);
   if (p.frequency === 'annual') {
     const totalP = Math.max(0, p.endYear - p.startYear + 1);
-    const depositThisYear = new Date(today.getFullYear(), (p.startMonth || 1) - 1, 1).getTime();
+    const depositThisYear = _annualDepDate({ ...p, startDay: 1 }, today.getFullYear()).getTime();
     const firstRemainYear = depositThisYear <= todayT ? today.getFullYear() + 1 : today.getFullYear();
     const remainingP = Math.max(0, p.endYear - Math.max(p.startYear, firstRemainYear) + 1);
     return { total: totalP * amt, remaining: remainingP * amt };
@@ -10160,7 +10166,7 @@ function renderMonthlyPlanList() {
   if (!plans.length) { wrap.innerHTML = ''; return; }
   let sumAmt = 0, sumTotal = 0, sumRemaining = 0;
   const cards = plans.map(p => {
-    const freq = p.frequency === 'annual' ? '연' : '월';
+    const freq = p.frequency === 'annual' ? (p.annualJan1 ? '연(이후 1/1)' : '연') : '월';
     const totals = _calcMplanTotals(p);
     sumAmt += (p.monthlyAmt || 0);
     sumTotal += totals.total;
@@ -10229,7 +10235,7 @@ function _calcPlanPendingDeposits(plan) {
   const lastY  = Math.min(endY, curY);
   const result = [];
   outer: for (let y = startY; y <= lastY; y++) {
-    const monthRange = plan.frequency === 'annual' ? [startM] : [1,2,3,4,5,6,7,8,9,10,11,12];
+    const monthRange = plan.frequency === 'annual' ? [(plan.annualJan1 && y > startY) ? 1 : startM] : [1,2,3,4,5,6,7,8,9,10,11,12];
     for (const m of monthRange) {
       const t = new Date(y, m - 1, 1).getTime();
       if (t < startT) continue;
@@ -10284,6 +10290,7 @@ function openMplanForm(id, source) {
     document.getElementById('mplanFormStart').value = fmtDt(p.startYear, p.startMonth, p.startDay||1);
     document.getElementById('mplanFormEnd').value = fmtDt(p.endYear, p.endMonth, p.endDay||1);
     document.getElementById('mplanFormContinue').checked = !!p.continueAfterWd;
+    document.getElementById('mplanFormJan1').checked = !!p.annualJan1;
     const tr = p.isaTransfer || {};
     document.getElementById('mplanIsaTrOn').checked = !!tr.on;
     document.getElementById('mplanIsaTrDate').value = tr.maturity || fmtDt(p.endYear, p.endMonth, p.endDay||1);
@@ -10300,6 +10307,7 @@ function openMplanForm(id, source) {
     document.getElementById('mplanFormStart').value = today;
     document.getElementById('mplanFormEnd').value = today;
     document.getElementById('mplanFormContinue').checked = false;
+    document.getElementById('mplanFormJan1').checked = false;
     document.getElementById('mplanIsaTrOn').checked = false;
     document.getElementById('mplanIsaTrDate').value = '';
     document.getElementById('mplanIsaTrTo').dataset.want = '';
@@ -10307,6 +10315,8 @@ function openMplanForm(id, source) {
     document.getElementById('mplanIsaTrAmt').value = '';
   }
   accSel.onchange = updateMplanIsaTr;
+  document.getElementById('mplanFormFreq').onchange = updateMplanIsaTr;
+  ['mplanFormAmt', 'mplanFormStart', 'mplanFormEnd'].forEach(id => { const el = document.getElementById(id); if (el) el.oninput = updateMplanIsaTr; });
   updateMplanIsaTr();
   modal.style.display = 'flex';
 }
@@ -10333,11 +10343,10 @@ function _planDepositCountUntil(p, T) {
   const cut = planCutoffFor(p);
   let cnt = 0;
   for (let y = p.startYear; y <= p.endYear && y < cut; y++) {
-    const months = p.frequency === 'annual' ? [p.startMonth || 1] : [1,2,3,4,5,6,7,8,9,10,11,12];
+    const months = p.frequency === 'annual' ? [0] : [1,2,3,4,5,6,7,8,9,10,11,12];
     for (const m of months) {
-      const d = p.frequency === 'annual' ? (p.startDay || 1)
-              : (m === p.startMonth && y === p.startYear) ? (p.startDay || 1) : 1;
-      const t = new Date(y, m - 1, d).getTime();
+      const t = p.frequency === 'annual' ? _annualDepDate(p, y).getTime()
+              : new Date(y, m - 1, (m === p.startMonth && y === p.startYear) ? (p.startDay || 1) : 1).getTime();
       if (t >= st && t <= en && t <= T) cnt++;
     }
   }
@@ -10355,10 +10364,16 @@ function _mplanFormDraft() {
     monthlyAnse: Number(document.getElementById('mplanFormAnse').value) || 0,
     startYear: sd.y, startMonth: sd.m, startDay: sd.d, endYear: ed.y, endMonth: ed.m, endDay: ed.d,
     ...(document.getElementById('mplanFormContinue')?.checked ? { continueAfterWd: true } : {}),
+    ...(_mplanJan1On() ? { annualJan1: true } : {}),
     isaTransfer: { ..._mplanIsaTrRead(), on: false },  // 미리보기 계산 시 자기 이전은 제외
   };
 }
+function _mplanJan1On() {
+  return document.getElementById('mplanFormFreq')?.value === 'annual' && !!document.getElementById('mplanFormJan1')?.checked;
+}
 function updateMplanIsaTr() {
+  const jRow = document.getElementById('mplanFormJan1Row');
+  if (jRow) jRow.style.display = document.getElementById('mplanFormFreq')?.value === 'annual' ? '' : 'none';
   const wrap = document.getElementById('mplanIsaTr');
   if (!wrap) return;
   const accId = document.getElementById('mplanFormAcc').value;
@@ -10447,7 +10462,7 @@ function saveMplanForm() {
     }
     isaTransfer = { on: true, toAccId: tr.toAccId, maturity: tr.maturity, mode: tr.mode, amt: tr.mode === 'all' ? 0 : tr.amt };
   }
-  const _extra = { ...(continueAfterWd ? { continueAfterWd: true } : {}), ...(isaTransfer ? { isaTransfer } : {}) };
+  const _extra = { ...(continueAfterWd ? { continueAfterWd: true } : {}), ...(_mplanJan1On() ? { annualJan1: true } : {}), ...(isaTransfer ? { isaTransfer } : {}) };
   if (!annualPlan.monthlyPlans) annualPlan.monthlyPlans = [];
   const editId = _mplanFormEditId;
   const source = _mplanFormSource;
@@ -18267,12 +18282,13 @@ function _evalAccDeposits(accIds, yr, projRate, sinceT = -Infinity) {
     const startT = new Date(sy, sm - 1, sd).getTime();
     const endT   = new Date(ey, em - 1, ed).getTime();
     if (p.frequency === 'annual') {
-      const tDeposit = new Date(yr, sm - 1, sd).getTime();
+      const _dd = _annualDepDate(p, yr);
+      const tDeposit = _dd.getTime();
       if (tDeposit >= startT && tDeposit <= endT && tDeposit > sinceT) {
         const yf = yrFrac(tDeposit);
         out.push({
           accId: p.accId, freq: 'annual', monthlyAmtWon: amt,
-          dateLabel: `${sm}월 ${sd}일`,
+          dateLabel: `${_dd.getMonth() + 1}월 ${_dd.getDate()}일`,
           factorRange: `(1+${(projRate*100).toFixed(2)}%)^${yf.toFixed(3)}`,
           sumWon: amt * Math.pow(1 + projRate, yf),
           count: 1
@@ -21050,6 +21066,10 @@ window.addEventListener('message', e => {
       <label>종료일</label>
       <input type="date" data-iux-date id="mplanFormEnd">
     </div>
+    <label class="mplan-form-cont" id="mplanFormJan1Row" style="display:none">
+      <input type="checkbox" id="mplanFormJan1" onchange="updateMplanIsaTr()">
+      <span>다음 해부터 1월 1일 입금<small>첫 해는 시작일에, 이후는 매년 1월 1일에 입금 (ISA 처럼 매년 1월 1일 납입한도가 생기는 경우)</small></span>
+    </label>
     <label class="mplan-form-cont">
       <input type="checkbox" id="mplanFormContinue">
       <span>인출 시작 이후에도 입금 계속<small>꺼짐: 인출계획 시작 전년도 12월까지만 계산에 반영 (예: 인출 후 새로 만든 연금계좌라면 켜기)</small></span>
