@@ -4239,7 +4239,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.735';
+const APP_VERSION = 'MyGP v0.736';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -16558,9 +16558,7 @@ async function computeWithdrawalSim() {
       const overrideAnse = (ids) => {
         for (const id of ids) {
           if (!comps[id]) continue;
-          const anseMv = getCellAnseManwon(id, refYear);
-          if (!anseMv) continue;
-          const newAnse = Math.min(anseMv * 1_000_000, comps[id].total);
+          const newAnse = Math.min(getAccAnseWonAt(id, refYear), comps[id].total);
           comps[id] = { ...comps[id], anse: newAnse, regular: Math.max(0, comps[id].total - newAnse) };
         }
       };
@@ -16649,7 +16647,7 @@ async function computeWithdrawalSim() {
       if (DC_ACC_IDS.has(accId)) {
         anse = 0;
       } else if (initYr > currentYear) {
-        anse = Math.min(getCellAnseManwon(accId, initYr) * 1_000_000, total);
+        anse = Math.min(getAccAnseWonAt(accId, initYr), total);
       } else {
         anse = Math.min(getAccFundSources(accId, initEnd, true).anse, total);
       }
@@ -18389,13 +18387,23 @@ function buildCellInfoLines(type, yr, accId) {
 }
 
 // ===== 📊 계좌 통합 및 정리 =====
+// 연말 안세공(원): 올해까지는 실제 기록(출금 순서·입금기록 계승 반영, getAccFundSources),
+// 미래 연도는 올해 값 + 그해까지의 적립계획 안세공 증가분. 연간계획 표·계좌 통합·인출계획 공용.
+function getAccAnseWonAt(accId, year) {
+  const cy = new Date().getFullYear();
+  if (year <= cy) return getAccFundSources(accId, `${year}-12-31`, true).anse;
+  const cur = getAccFundSources(accId, `${cy}-12-31`, true).anse;
+  return Math.max(0, cur + (getCellAnseManwon(accId, year) - getCellAnseManwon(accId, cy)) * 1_000_000);
+}
+
 function computeAccComponents(accId, year) {
   const total = computeAccStartBal(accId, year);
   const endDate = `${year}-12-31`;
   const currentYear = new Date().getFullYear();
   // 출금 순서: 연금계좌 안세공 → 세공 → 운용수익, DC 퇴직금 → 운용수익 (getAccFundSources)
   const src = getAccFundSources(accId, endDate, true);
-  const anse = DC_ACC_IDS.has(accId) ? 0 : Math.min(src.anse, total);
+  // 안세공: 미래 연도는 적립계획 안세공까지 반영 (연간계획 표와 동일)
+  const anse = DC_ACC_IDS.has(accId) ? 0 : Math.min(getAccAnseWonAt(accId, year), total);
   let dcPrincipal = 0;
   if (DC_ACC_IDS.has(accId)) {
     if (year > currentYear) {
