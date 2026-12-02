@@ -1147,6 +1147,11 @@ registerMobileTooltipDismiss();
   .apt td:first-child { background: #fff; font-weight: 600; font-size: 11px; }
   .apt tr:last-child td { border-bottom: none; }
   .apt .r-sub td { background: #f0fdf4; font-weight: 700; }
+  .apt-help-btn {
+    margin-left: 4px; width: 16px; height: 16px; padding: 0; border-radius: 50%;
+    border: 1px solid #93c5fd; background: #eff6ff; color: #1d4ed8;
+    font-size: 10px; font-weight: 700; line-height: 14px; cursor: pointer; vertical-align: middle; font-style: normal;
+  }
   /* 연간 기록 및 계획: 계좌별 6줄 (평가액 크게 + 원금·안세공·퇴직금·세공·운용수익 작게) */
   .apt .ev6 { text-align: inherit; }
   .apt .ev6 .m { font-size: 13px; font-weight: 700; line-height: 18px; }
@@ -4234,7 +4239,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.728';
+const APP_VERSION = 'MyGP v0.729';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -9867,7 +9872,7 @@ function renderEvalTable() {
   body += '</tr>';
 
   // 당해년도이익률
-  body += '<tr class="r-profit-rate"><td style="padding-left:18px;font-weight:400">당해년도이익률</td>';
+  body += '<tr class="r-profit-rate"><td style="padding-left:18px;font-weight:400">당해년도이익률<button type="button" class="apt-help-btn" onclick="evalShowRateHelp(event)" title="계산 방식">?</button></td>';
   for (let i = 0; i < years.length; i++) {
     const yr = years[i];
     const tw = totalWon[yr];
@@ -17782,6 +17787,30 @@ function wdStartDismiss() {
 function wdDismissPanel() {
   document.getElementById('wd-cell-info')?.classList.remove('visible');
   document.querySelectorAll('.wd-cell-selected').forEach(el => el.classList.remove('wd-cell-selected'));
+}
+
+// 당해년도이익률 계산 방식 설명 (셀 설명 패널 재사용)
+function evalShowRateHelp(event) {
+  event.stopPropagation();
+  const panel = document.getElementById('wd-cell-info');
+  if (!panel) return;
+  clearTimeout(_wdDismissTimer);
+  document.querySelectorAll('.wd-cell-selected').forEach(el => el.classList.remove('wd-cell-selected'));
+  panel.innerHTML =
+    `<div class="wci-title">당해년도이익률 계산 방식 <span style="color:#94a3b8;font-size:10px">Modified Dietz</span></div>`
+    + `<div class="wci-formula">`
+    + `<div><b>분자</b> = 올해 평가금 − 전년 평가금 − 원금증가액</div>`
+    + `<div><b>분모</b> = 전년 평가금 + Σ(올해 입출금 × 남은 기간 비율)</div>`
+    + `<div style="padding-left:8px;color:#94a3b8">· 남은 기간 비율 = (기간 끝 − 입금일) ÷ (기간 끝 − 전년 말)</div>`
+    + `<div style="padding-left:8px;color:#94a3b8">· 예) 7월 1일 입금 → 약 ½만 분모에 반영</div>`
+    + `<div style="margin-top:4px">· 지난 해·올해: 실제 입출금 날짜 사용 (올해 기간 끝 = 올해 마지막 기록일)</div>`
+    + `<div>· 예상 연도: 계획 입금이 연중 고르게 들어온다고 보고 원금증가액 × ½</div>`
+    + `<div style="margin-top:4px;border-top:1px dashed #475569;padding-top:4px">계좌기록의 기간손익률과 같은 방식입니다</div>`
+    + `</div>`;
+  const navH = document.querySelector('.tab-nav')?.offsetHeight || 80;
+  panel.style.bottom = navH + 'px';
+  panel.classList.add('visible');
+  wdStartDismiss();
 }
 
 function evalShowCellInfo(event, td) {
