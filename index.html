@@ -4234,7 +4234,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.725';
+const APP_VERSION = 'MyGP v0.726';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -9626,27 +9626,48 @@ function renderEvalTable() {
   };
   // 계좌 유형별 표시 줄: DC=퇴직금·운용수익 / ISA=원금·운용수익 / 그 외(개인연금·IRP)=원금·안세공·세공·운용수익
   const _ev6Kind = id => DC_ACC_IDS.has(id) ? 'dc' : (isIsaAccount(id) ? 'isa' : 'pen');
-  const _EV6_LABELS = { dc: ['퇴직금', '운용수익'], isa: ['원금', '운용수익'], pen: ['원금', '안세공', '세공', '운용수익'] };
+  const _EV6_LABELS = { dc: ['퇴직금', '당해수익', '누적수익'], isa: ['원금', '당해수익', '누적수익'], pen: ['원금', '안세공', '세공', '당해수익', '누적수익'] };
+  // 당해수익용 원금(백만원): 올해까지는 입금기록 계승을 반영한 흐름(getAccountFlows), 이후는 계획 증가분 가산
+  const _prinFlowMil = (id, yr) => {
+    if (yr <= currentYear) {
+      const end = `${yr}-12-31`;
+      return getAccountFlows(id).filter(f => f.date <= end).reduce((s, f) => s + f.amount, 0) / 1e6;
+    }
+    return _prinFlowMil(id, currentYear) + (getCellManwon(id, yr) - getCellManwon(id, currentYear));
+  };
+  // 연말 평가액(원): 표 범위 안이면 계산값, 범위 밖 직전 해면 기록에서
+  const _evWon = (id, vals, yr) => (yr in vals) ? vals[yr] : getGroupYearEndWon([id], yr);
   const _ev6Name = (id, indent) =>
     `<td${indent ? ' style="padding-left:14px;color:var(--muted)"' : ''}><div class="ev6-name"><div class="m">${getAccName(id)}</div>${_EV6_LABELS[_ev6Kind(id)].map(l => `<div class="s">${l}</div>`).join('')}</div></td>`;
   // 한 칸의 숫자들 (백만원, 반올림 전) — [평가액, ...유형별 줄]
-  const _ev6Nums = (id, yr, v) => {
+  const _ev6Nums = (id, yr, vals) => {
     const kind = _ev6Kind(id);
-    const ev = v ? v / 1e6 : null;  // 평가 기록이 없거나 0 이면 평가액·운용수익 '-'
-    const prin = getCellManwon(id, yr);
-    if (kind === 'isa') return [ev, prin, ev == null ? null : ev - prin];
+    const v = vals[yr];
+    const ev = v ? v / 1e6 : null;  // 평가 기록이 없거나 0 이면 평가액·수익 '-'
+    // 원금: 입금기록 계승 반영(그래프 원금선과 동일). 이전받기 전 해에도 계승한 원금이 보임
+    const prin = _prinFlowMil(id, yr);
+    // 당해수익 = (평가액 증가) − (원금 증가). 전년 평가가 없고 원금만 있으면 '-'
+    let yearly = null;
+    if (ev != null) {
+      const pv = _evWon(id, vals, yr - 1);
+      const pp = _prinFlowMil(id, yr - 1), cp = _prinFlowMil(id, yr);
+      if (pv || Math.abs(pp) < 0.5) yearly = (ev - (pv || 0) / 1e6) - (cp - pp);
+    }
+    if (kind === 'isa') return [ev, prin, yearly, ev == null ? null : ev - prin];
     const src = _srcMil(id, yr);
-    const profit = ev == null ? null : ev - src.anse - src.retire - src.segong;
-    if (kind === 'dc') return [ev, src.retire, profit];
-    return [ev, prin, src.anse, src.segong, profit];
+    const srcSum = src.anse + src.retire + src.segong;
+    // 누적수익 = 평가액 − 출처합. 출처가 아직 없는 해(이전받기 전 계승 기간 등)는 평가액 − 원금
+    const cum = ev == null ? null : ev - (srcSum > 0.5 ? srcSum : prin);
+    if (kind === 'dc') return [ev, src.retire, yearly, cum];
+    return [ev, prin, src.anse, src.segong, yearly, cum];
   };
-  const _ev6Cell = (id, yr, v, prevV) => {
-    const nums = _ev6Nums(id, yr, v);
+  const _ev6Cell = (id, yr, vals) => {
+    const nums = _ev6Nums(id, yr, vals);
     // 올해 이후 예상 칸: 전년도와 표시 숫자(반올림)가 같으면 회색
-    const prevNums = yr > currentYear && years.includes(yr - 1) ? _ev6Nums(id, yr - 1, prevV) : null;
+    const prevNums = yr > currentYear && years.includes(yr - 1) ? _ev6Nums(id, yr - 1, vals) : null;
     const same = k => prevNums && nums[k] != null && prevNums[k] != null && Math.round(nums[k]) === Math.round(prevNums[k]);
     const dash = '-';
-    const isProfit = k => k === nums.length - 1;
+    const isProfit = k => k >= nums.length - 2;  // 당해수익·누적수익
     const isPrin = k => k === 1;  // DC 퇴직금·ISA/연금 원금 — 올해 칸에 남은 계획 병기
     const text = k => {
       const x = nums[k];
@@ -9684,7 +9705,7 @@ function renderEvalTable() {
                  : 'background:#f0fdf4;color:#6d28d9';
       let st = retireCellStyle(yr, _eMyRetireYr, base);
       st = _withCursor(st, 'eval-acc', yr);
-      body += `<td${st ? ` style="${st}"` : ''}${_projAttrs('eval-acc', yr, id)}>${_ev6Cell(id, yr, v, vals[yr - 1])}</td>`;
+      body += `<td${st ? ` style="${st}"` : ''}${_projAttrs('eval-acc', yr, id)}>${_ev6Cell(id, yr, vals)}</td>`;
     }
     body += '</tr>';
   }
@@ -9713,7 +9734,7 @@ function renderEvalTable() {
                    : 'background:#f0fdf4;color:#6d28d9';
         let st = retireCellStyle(yr, _eWifeRetireYr, base);
         st = _withCursor(st, 'eval-acc', yr);
-        body += `<td${st ? ` style="${st}"` : ''}${_projAttrs('eval-acc', yr, id)}>${_ev6Cell(id, yr, v, vals[yr - 1])}</td>`;
+        body += `<td${st ? ` style="${st}"` : ''}${_projAttrs('eval-acc', yr, id)}>${_ev6Cell(id, yr, vals)}</td>`;
       }
       body += '</tr>';
     }
