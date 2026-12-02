@@ -475,6 +475,15 @@ registerMobileTooltipDismiss();
     border-radius: 8px; transition: all 0.15s; text-align: center;
   }
   .rec-period-btn.active { background: #f3f4f6; color: var(--text); }
+  .rec-acc-btns {
+    display: flex; flex-wrap: wrap; justify-content: center; gap: 6px;
+    margin-top: 8px; padding: 8px 4px 0; border-top: 1px solid var(--border);
+  }
+  .rec-acc-btn {
+    background: #fff; border: 1px solid var(--border); border-radius: 999px;
+    padding: 4px 10px; font-size: 12px; font-weight: 500; color: var(--muted); cursor: pointer;
+  }
+  .rec-acc-btn.active { border-color: var(--primary); background: #f0fdf4; color: #166534; font-weight: 700; }
   .rec-form-toggle {
     display: flex; align-items: center; gap: 8px; width: 100%;
     background: #f0fdf4; border: 1px solid #86efac; border-radius: 8px;
@@ -3103,6 +3112,7 @@ registerMobileTooltipDismiss();
         <button class="rec-period-btn" data-period="1y" onclick="setRecChartPeriod('1y')">1Y</button>
         <button class="rec-period-btn" data-period="ytd" onclick="setRecChartPeriod('ytd')">올해</button>
       </div>
+      <div class="rec-acc-btns" id="recAccBtns"></div>
     </div>
 
     <!-- 접히는 입력 폼 -->
@@ -4164,7 +4174,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.709';
+const APP_VERSION = 'MyGP v0.710';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -6997,8 +7007,8 @@ async function refreshAutoSnapshots() {
   } catch (_) { /* 자동기록 없음/오프라인 — 무시 */ }
 }
 // 자동 스냅샷을 차트 점({x,y})으로 변환. x = year*12+month + (day-1)/월일수 → 월 눈금 사이 배치.
-function _autoSnapshotPoints(cutoffX) {
-  const activeAccs = getActiveAccounts();
+function _autoSnapshotPoints(cutoffX, accId) {
+  const activeAccs = accId ? [{ id: accId }] : getActiveAccounts();
   return (_autoSnapshots || []).map(s => {
     const [y, m, d] = String(s.day).split('-').map(Number);
     if (!y || !m) return null;
@@ -7008,6 +7018,23 @@ function _autoSnapshotPoints(cutoffX) {
     const total = activeAccs.reduce((sum, a) => sum + (Number(s.accounts[a.id]) || 0), 0);
     return { x, y: Math.round(total / 100000) / 10 };
   }).filter(Boolean);
+}
+
+// 계좌기록 그래프 계좌 필터 (null = 전체)
+let _recAccFilter = null;
+function renderRecAccBtns() {
+  const el = document.getElementById('recAccBtns');
+  if (!el) return;
+  const accs = getActiveAccounts();
+  if (_recAccFilter && !accs.some(a => a.id === _recAccFilter)) _recAccFilter = null;
+  el.innerHTML = [`<button class="rec-acc-btn${_recAccFilter ? '' : ' active'}" onclick="setRecAccFilter(null)">전체</button>`]
+    .concat(accs.map(a => `<button class="rec-acc-btn${_recAccFilter === a.id ? ' active' : ''}" onclick="setRecAccFilter('${a.id}')">${getAccName(a.id)}</button>`))
+    .join('');
+}
+function setRecAccFilter(accId) {
+  _recAccFilter = (accId && _recAccFilter !== accId) ? accId : null;
+  renderRecAccBtns();
+  renderRecChart();
 }
 
 function setRecChartPeriod(period) {
@@ -7029,8 +7056,9 @@ function renderRecChart() {
 
   // 포트폴리오 차트와 동일한 공용 헬퍼 사용 (이전엔 데이터·그라디언트·Chart 설정을 복붙했음).
   const { cutoffX, xAxisOpts } = _calcPeriodOpts(_recChartPeriod);
-  const series = buildChartSeries(null, cutoffX);
-  series.autoData = _autoSnapshotPoints(cutoffX);
+  const accId = _recAccFilter || null;
+  const series = buildChartSeries(accId, cutoffX);
+  series.autoData = _autoSnapshotPoints(cutoffX, accId);
 
   if (!series.evalData.length && !series.autoData.length) {
     if (_recChart) { _recChart.destroy(); _recChart = null; }
@@ -7041,7 +7069,7 @@ function renderRecChart() {
   canvas.style.display = '';
   if (empty) empty.style.display = 'none';
 
-  series.expectedData = expectedSeriesMonthly(null, series.evalData, getExpectedRate());
+  series.expectedData = expectedSeriesMonthly(accId, series.evalData, getExpectedRate());
 
   if (_recChart) { _recChart.destroy(); _recChart = null; }
   _recChart = createLineChart(canvas.getContext('2d'), series, xAxisOpts);
@@ -7079,6 +7107,8 @@ function openRecordsModal() {
   document.querySelectorAll('.rec-period-btn').forEach(btn => {
     btn.classList.toggle('active', btn.dataset.period === 'all');
   });
+  _recAccFilter = null;
+  renderRecAccBtns();
   renderRecordsTableHeader();
   renderRecordsList();
   renderRecChart();
