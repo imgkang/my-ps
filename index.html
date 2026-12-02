@@ -4222,7 +4222,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.720';
+const APP_VERSION = 'MyGP v0.721';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -7719,14 +7719,32 @@ function renderRecordsList() {
 // ===== 월별 원금·평가금액 추이 차트 =====
 
 // 특정 연/월 말일까지의 계좌별 누적 순입금(=원금)
+// 계좌의 원금 흐름 [{date, amount}] — 입금기록을 계승한 계좌이전은 원래 입금일로 펼친다.
+//   받는 쪽(to): 이전일 입금 대신 계승한 입금일들에 입금
+//   보내는 쪽(from): 이전일 출금 대신 같은 입금일들의 입금을 상쇄
+// (서버 XIRR 과 같은 규칙. to/from 대칭이라 전체 합계는 변하지 않음)
+function getAccountFlows(accId) {
+  if (!depositData || !Array.isArray(depositData.transactions)) return [];
+  const out = [];
+  for (const t of depositData.transactions) {
+    if (t.accId !== accId || typeof t.date !== 'string') continue;
+    const inh = t.transfer?.inherit;
+    if (Array.isArray(inh) && inh.length && (t.transfer.role === 'to' || t.transfer.role === 'from')) {
+      const sign = t.transfer.role === 'to' ? 1 : -1;
+      inh.forEach(i => out.push({ date: String(i.date), amount: sign * (Number(i.amount) || 0) }));
+    } else {
+      out.push({ date: t.date, amount: Number(t.amount) || 0 });
+    }
+  }
+  return out;
+}
 function getAccountPrincipalAt(accId, year, month) {
   // 해당 월 말일 YYYY-MM-DD 문자열
   const lastDay = new Date(year, month, 0).getDate();
   const endStr = `${year}-${String(month).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
-  if (!depositData || !Array.isArray(depositData.transactions)) return 0;
-  return depositData.transactions
-    .filter(t => t.accId === accId && typeof t.date === 'string' && t.date <= endStr)
-    .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
+  return getAccountFlows(accId)
+    .filter(f => f.date <= endStr)
+    .reduce((sum, f) => sum + f.amount, 0);
 }
 
 // 차트에 사용할 데이터 빌드: accId = null이면 전체 계좌 합산
@@ -7794,8 +7812,9 @@ function buildExpectedSeries(increments, points, rate) {
 function expectedSeriesMonthly(accId, evalData, rate) {
   if (!evalData || !evalData.length) return [];
   const txns = (depositData && Array.isArray(depositData.transactions)) ? depositData.transactions : [];
-  const increments = txns
-    .filter(t => (!accId || t.accId === accId) && typeof t.date === 'string')
+  // 특정 계좌면 계승 입금일을 반영한 흐름 사용 (원금선과 일치)
+  const src = accId ? getAccountFlows(accId) : txns.filter(t => typeof t.date === 'string');
+  const increments = src
     .map(t => ({ t: new Date(t.date + 'T00:00:00').getTime(), amount: Number(t.amount) || 0 }))
     .filter(i => isFinite(i.t));
   const points = evalData.map(d => {
