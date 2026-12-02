@@ -475,6 +475,10 @@ registerMobileTooltipDismiss();
     border-radius: 8px; transition: all 0.15s; text-align: center;
   }
   .rec-period-btn.active { background: #f3f4f6; color: var(--text); }
+  .rec-auto-badge {
+    display: inline-block; font-size: 10px; font-weight: 600; color: #065f46;
+    background: #ecfdf5; border-radius: 4px; padding: 0 4px; vertical-align: middle;
+  }
   .rec-acc-btns {
     display: flex; flex-wrap: wrap; justify-content: center; gap: 6px;
     margin-top: 8px; padding: 8px 4px 0; border-top: 1px solid var(--border);
@@ -4174,7 +4178,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.710';
+const APP_VERSION = 'MyGP v0.713';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -4949,13 +4953,12 @@ function closeDepositModal() {
 }
 
 // 출처 표시 줄. unit 'won' → 원 단위, 'mil' → 백만 단위(formatMil). profit 이 null 이면 운용수익 생략.
-function fundSrcHtml(src, profit, unit) {
+function fundSrcHtml(src, profit, unit, hideZero) {
   const f = v => unit === 'mil' ? formatMil(v) : v.toLocaleString('ko-KR') + ' 원';
   const parts = [
-    `<span class="src-segong">세공 ${f(src.segong)}</span>`,
-    `<span class="src-retire">퇴직금 ${f(src.retire)}</span>`,
-    `<span class="src-anse">안세공 ${f(src.anse)}</span>`,
-  ];
+    ['src-segong', '세공', src.segong], ['src-retire', '퇴직금', src.retire], ['src-anse', '안세공', src.anse],
+  ].filter(([, , v]) => !hideZero || v)
+   .map(([cls, lbl, v]) => `<span class="${cls}">${lbl} ${f(v)}</span>`);
   if (profit !== null && profit !== undefined)
     parts.push(`<span class="src-profit${profit < 0 ? ' neg' : ''}">운용수익 ${profit >= 0 ? '' : '−'}${f(Math.abs(profit))}</span>`);
   return `<div class="fund-src">${parts.join('')}</div>`;
@@ -6130,6 +6133,7 @@ function exportToFile() {
       trades: tradeRecords,          // 거래내역 — 파일 백업에도 포함 (buildDriveBundle 과 일치)
       cashAdjRecords: cashAdjRecords,
       holdingsHist: holdingsHist,     // 보유수량 이력 — 배당 as-of 계산용
+      autoSnapDismissed: [..._loadAutoSnapDismissed()],  // 삭제한 자동기록 날짜 (재유입 방지, 기기 간 공유)
     },
     nonk: {
       holdings:  tryParse('nonk_holdings_v1')  || [],
@@ -6249,7 +6253,8 @@ function importFromFile(event) {
               year: year || 0,
               month: month || 0,
               day: parseInt(r.day, 10) || null,
-              accounts: cleanAccounts
+              accounts: cleanAccounts,
+              ...(r.auto ? { auto: true } : {})
             };
           })
           .filter(r => r.year > 0 && r.month >= 1 && r.month <= 12);
@@ -6336,6 +6341,7 @@ function importFromFile(event) {
       if (newWdScenarios) localStorage.setItem(WD_SCENARIO_KEY, JSON.stringify(newWdScenarios));
       if (Array.isArray(src.setupScenarios)) localStorage.setItem(SETUP_SCENARIO_KEY, JSON.stringify(src.setupScenarios));
       if (Array.isArray(src.cashAdjRecords)) { cashAdjRecords = src.cashAdjRecords; saveCashAdjRecords(); }
+      _mergeAutoSnapDismissed(src.autoSnapDismissed);
       if (src.holdingsHist && typeof src.holdingsHist === 'object' && !Array.isArray(src.holdingsHist)) { holdingsHist = src.holdingsHist; saveHoldingsHist(); }
       if (Array.isArray(data.colOrder)) localStorage.setItem('mypm_col_order_v1', JSON.stringify(data.colOrder));
       render();
@@ -6982,7 +6988,8 @@ function loadMonthlyRecords() {
       year: parseInt(r.year, 10) || 0,
       month: parseInt(r.month, 10) || 0,
       day: parseInt(r.day, 10) || null,
-      accounts: (r.accounts && typeof r.accounts === 'object') ? r.accounts : {}
+      accounts: (r.accounts && typeof r.accounts === 'object') ? r.accounts : {},
+      ...(r.auto ? { auto: true } : {})
     }));
   } catch (_) { return []; }
 }
@@ -6994,16 +7001,58 @@ function saveMonthlyRecords() {
 let _recChart = null;
 let _recChartPeriod = 'all';
 
-// 서버가 주1회 마감 후 적재한 자동 계좌기록 스냅샷 (별도 점선 시리즈로 표시).
+// 서버가 주1회 마감 후 적재한 자동 계좌기록 스냅샷.
+// 받아오면 같은 날짜의 기록이 없는 것만 monthlyRecords 에 일반 기록(auto:true)으로 합친다.
+// 사용자가 삭제/날짜변경한 자동기록 날짜는 다시 들어오지 않도록 기억한다.
 let _autoSnapshots = [];
 let _autoSnapFetched = false;
+const AUTO_SNAP_DISMISSED_KEY = 'pension_auto_snap_dismissed_v1';
+function _loadAutoSnapDismissed() {
+  try { const a = JSON.parse(localStorage.getItem(AUTO_SNAP_DISMISSED_KEY) || '[]'); return new Set(Array.isArray(a) ? a : []); }
+  catch (_) { return new Set(); }
+}
+function _dismissAutoSnapDay(rec) {
+  if (!rec || !rec.auto || !rec.day) return;
+  const day = `${rec.year}-${String(rec.month).padStart(2,'0')}-${String(rec.day).padStart(2,'0')}`;
+  const set = _loadAutoSnapDismissed(); set.add(day);
+  try { localStorage.setItem(AUTO_SNAP_DISMISSED_KEY, JSON.stringify([...set])); } catch (_) {}
+}
+// 서버/파일에서 받은 삭제 목록을 로컬과 합집합으로 병합 (한 기기에서 지운 건 어디서도 다시 안 들어옴)
+function _mergeAutoSnapDismissed(arr) {
+  if (!Array.isArray(arr) || !arr.length) return;
+  const set = _loadAutoSnapDismissed();
+  arr.forEach(d => { if (typeof d === 'string') set.add(d); });
+  try { localStorage.setItem(AUTO_SNAP_DISMISSED_KEY, JSON.stringify([...set])); } catch (_) {}
+}
+function mergeAutoSnapshotsIntoRecords() {
+  if (!_autoSnapshots || !_autoSnapshots.length) return 0;
+  const dismissed = _loadAutoSnapDismissed();
+  const have = new Set(monthlyRecords.filter(r => r.day).map(r =>
+    `${r.year}-${String(r.month).padStart(2,'0')}-${String(r.day).padStart(2,'0')}`));
+  let added = 0;
+  for (const sn of _autoSnapshots) {
+    const day = String(sn.day || '');
+    const [y, m, d] = day.split('-').map(Number);
+    if (!y || !m || !d || have.has(day) || dismissed.has(day)) continue;
+    const accounts = {};
+    for (const [k, v] of Object.entries(sn.accounts || {})) accounts[k] = Math.round(Number(v) || 0);
+    monthlyRecords.push({ id: 'auto_' + day, year: y, month: m, day: d, accounts, auto: true });
+    have.add(day); added++;
+  }
+  if (added) saveMonthlyRecords();
+  return added;
+}
 async function refreshAutoSnapshots() {
   if (!(window.MyPMApi && MyPMApi.isAuthenticated && MyPMApi.isAuthenticated()
         && typeof MyPMApi.getAccountSnapshots === 'function')) return;
   try {
     const r = await MyPMApi.getAccountSnapshots('mypm');
     _autoSnapshots = (r && r.snapshots) || [];
-    renderRecChart();
+    if (mergeAutoSnapshotsIntoRecords()) {
+      renderRecordsList();
+      renderRecChart();
+      try { renderPortfolioChart(); renderEvalTable(); } catch (_) {}
+    }
   } catch (_) { /* 자동기록 없음/오프라인 — 무시 */ }
 }
 // 자동 스냅샷을 차트 점({x,y})으로 변환. x = year*12+month + (day-1)/월일수 → 월 눈금 사이 배치.
@@ -7035,6 +7084,7 @@ function setRecAccFilter(accId) {
   _recAccFilter = (accId && _recAccFilter !== accId) ? accId : null;
   renderRecAccBtns();
   renderRecChart();
+  renderRecFundSources();
 }
 
 function setRecChartPeriod(period) {
@@ -7058,9 +7108,8 @@ function renderRecChart() {
   const { cutoffX, xAxisOpts } = _calcPeriodOpts(_recChartPeriod);
   const accId = _recAccFilter || null;
   const series = buildChartSeries(accId, cutoffX);
-  series.autoData = _autoSnapshotPoints(cutoffX, accId);
 
-  if (!series.evalData.length && !series.autoData.length) {
+  if (!series.evalData.length) {
     if (_recChart) { _recChart.destroy(); _recChart = null; }
     canvas.style.display = 'none';
     if (empty) empty.style.display = 'block';
@@ -7176,7 +7225,11 @@ function addMonthlyRecord() {
   const accounts = getRecordInputAmounts();
   if (editingRecordId) {
     const rec = monthlyRecords.find(r => r.id === editingRecordId);
-    if (rec) { rec.year = year; rec.month = month; rec.day = day; rec.accounts = accounts; }
+    if (rec) {
+      // 자동기록을 수정하면 수동 기록으로 전환 (원래 날짜 스냅샷은 다시 들어오지 않게)
+      if (rec.auto) { _dismissAutoSnapDay(rec); delete rec.auto; }
+      rec.year = year; rec.month = month; rec.day = day; rec.accounts = accounts;
+    }
     cancelRecordEdit();
   } else {
     const hasAny = Object.values(accounts).some(v => (Number(v) || 0) > 0);
@@ -7224,6 +7277,7 @@ function deleteMonthlyRecord(id) {
   if (!rec) return;
   const dayStr = rec.day ? ` ${rec.day}일` : '';
   if (!confirm(`${rec.year}년 ${rec.month}월${dayStr} 기록을 삭제하시겠습니까?`)) return;
+  _dismissAutoSnapDay(rec);
   monthlyRecords = monthlyRecords.filter(r => r.id !== id);
   saveMonthlyRecords();
   renderRecordsList();
@@ -7263,12 +7317,27 @@ function renderRecFundSources() {
     (b.year - a.year) || (b.month - a.month) || ((b.day || 0) - (a.day || 0)))[0];
   const d = rec.day || new Date(rec.year, rec.month, 0).getDate();
   const endStr = `${rec.year}-${String(rec.month).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+  const dateStr = `${rec.year}.${String(rec.month).padStart(2,'0')}${rec.day ? '.' + String(rec.day).padStart(2,'0') : ''}`;
+  const accId = (typeof _recAccFilter !== 'undefined' && _recAccFilter) || null;
+  if (accId) {
+    // 선택한 계좌만
+    const total = Number(rec.accounts[accId]) || 0;
+    const name = getAccName(accId);
+    if (isIsaAccount(accId)) {
+      el.innerHTML = `<span class="rfs-label">${name} 평가액 ${formatMil(total)}<small>(${dateStr} 기준 · 백만원)</small></span><div class="fund-src"><span style="color:var(--muted);font-weight:500">ISA는 연금계좌가 아니라 출처 구분 대상이 아닙니다</span></div>`;
+    } else {
+      const src = getAccFundSources(accId, endStr);
+      const profit = total - src.segong - src.retire - src.anse;
+      el.innerHTML = `<span class="rfs-label">${name} 평가액 ${formatMil(total)}<small>(${dateStr} 기준 · 백만원)</small></span>${fundSrcHtml(src, profit, 'mil', true)}`;
+    }
+    el.style.display = '';
+    return;
+  }
   // ISA 는 출처(세공/퇴직금/안세공) 대상이 아니므로 평가액에서도 제외 (운용수익 왜곡 방지)
   const pensionAccs = getActiveAccounts().filter(a => !isIsaAccount(a.id));
   const total = pensionAccs.reduce((s, a) => s + (Number(rec.accounts[a.id]) || 0), 0);
   const src = getTotalFundSources(endStr);
   const profit = total - src.segong - src.retire - src.anse;
-  const dateStr = `${rec.year}.${String(rec.month).padStart(2,'0')}${rec.day ? '.' + String(rec.day).padStart(2,'0') : ''}`;
   el.innerHTML = `<span class="rfs-label">연금계좌 평가액 ${formatMil(total)}<small>(${dateStr} 기준 · ISA 제외 · 백만원)</small></span>${fundSrcHtml(src, profit, 'mil')}`;
   el.style.display = '';
 }
@@ -7343,7 +7412,7 @@ function renderRecordsList() {
       : `${rec.year}.${String(rec.month).padStart(2,'0')}`;
     return `
       <div class="records-row" style="grid-template-columns:${cols}">
-        <span>${dateStr}</span>
+        <span>${dateStr}${rec.auto ? ' <span class="rec-auto-badge" title="서버 자동기록">자동</span>' : ''}</span>
         <span style="text-align:right;color:var(--muted)">${formatMil(principal)}${principalDiffStr}</span>
         <span class="total">${formatMil(total)}</span>
         <span style="text-align:right;font-weight:600;color:${profitColor}">${profitStr}</span>
@@ -7418,9 +7487,16 @@ function getAccountPrincipalAt(accId, year, month) {
 
 // 차트에 사용할 데이터 빌드: accId = null이면 전체 계좌 합산
 // x 값 = year*12+month (선형 시간 비례 축용)
+// 기록 → 차트 x. 월 눈금 x=year*12+month 은 그 달 말일. 일자가 있으면 그 달 안에서 비례 배치
+// (같은 달 여러 기록 — 주간 자동기록 등 — 이 한 점에 겹치지 않도록).
+function _recX(r) {
+  if (!r.day) return r.year * 12 + r.month;
+  const dim = new Date(r.year, r.month, 0).getDate();
+  return r.year * 12 + r.month - 1 + Math.min(r.day, dim) / dim;
+}
 function buildChartSeries(accId, cutoffX = 0) {
   const sorted = [...monthlyRecords]
-    .sort((a, b) => a.year !== b.year ? a.year - b.year : a.month - b.month)
+    .sort((a, b) => _recX(a) - _recX(b))
     .filter(r => !cutoffX || r.year * 12 + r.month >= cutoffX);
 
   const activeAccs = getActiveAccounts();
@@ -7428,14 +7504,14 @@ function buildChartSeries(accId, cutoffX = 0) {
     const total = accId
       ? getAccountPrincipalAt(accId, r.year, r.month)
       : activeAccs.reduce((s, a) => s + getAccountPrincipalAt(a.id, r.year, r.month), 0);
-    return { x: r.year * 12 + r.month, y: Math.round(total / 100000) / 10 };
+    return { x: _recX(r), y: Math.round(total / 100000) / 10 };
   });
 
   const evalData = sorted.map(r => {
     const total = accId
       ? (Number(r.accounts[accId]) || 0)
       : activeAccs.reduce((s, a) => s + (Number(r.accounts[a.id]) || 0), 0);
-    return { x: r.year * 12 + r.month, y: Math.round(total / 100000) / 10 };
+    return { x: _recX(r), y: Math.round(total / 100000) / 10 };
   });
 
   return { principalData, evalData };
@@ -7443,7 +7519,7 @@ function buildChartSeries(accId, cutoffX = 0) {
 
 // x 값(year*12+month) → "YYYY.MM" 문자열 변환
 function xToYM(x) {
-  const xi = Math.round(x);
+  const xi = Math.ceil(x - 1e-6);  // 월 중간 기록(x = 월-1 + 일/월일수)도 그 달로
   const m = ((xi - 1) % 12) + 1;
   const y = Math.floor((xi - 1) / 12);
   return `${y}.${String(m).padStart(2, '0')}`;
@@ -7479,9 +7555,11 @@ function expectedSeriesMonthly(accId, evalData, rate) {
     .map(t => ({ t: new Date(t.date + 'T00:00:00').getTime(), amount: Number(t.amount) || 0 }))
     .filter(i => isFinite(i.t));
   const points = evalData.map(d => {
-    const xi = Math.round(d.x);
+    const xi = Math.ceil(d.x - 1e-6);
     const m = ((xi - 1) % 12) + 1, y = Math.floor((xi - 1) / 12);
-    return { x: d.x, t: new Date(y, m, 0, 23, 59, 59).getTime() }; // 그 달 말일
+    const dim = new Date(y, m, 0).getDate();
+    const day = Math.max(1, Math.min(dim, Math.round((d.x - (xi - 1)) * dim)));  // 정수 x → 말일
+    return { x: d.x, t: new Date(y, m - 1, day, 23, 59, 59).getTime() };
   });
   return buildExpectedSeries(increments, points, rate);
 }
@@ -8729,7 +8807,11 @@ init();  //render();
 
 // 시작 시 백엔드에서 최신본 자동 불러오기 (Phase 3 ②) — 미인증/오프라인이면 조용히 skip
 // 초기 pull이 끝난(또는 skip된) 뒤에야 자동저장 허용 → 시작 직후 빈/오래된 데이터 업로드 방지.
-syncPullOnStartup().finally(() => { window._appReady = true; });
+syncPullOnStartup().finally(() => {
+  window._appReady = true;
+  // 백엔드 최신본을 받은 뒤 자동 계좌기록을 일반 기록으로 합침
+  if (!_autoSnapFetched) { _autoSnapFetched = true; refreshAutoSnapshots(); }
+});
 
 // 페이지 로드(F5) 시 init()에서 이미 refreshAll()이 호출되므로 별도 처리 불필요
 
@@ -19564,6 +19646,7 @@ function buildDriveBundle() {
       trades: tradeRecords,
       cashAdjRecords: cashAdjRecords,
       holdingsHist: holdingsHist,
+      autoSnapDismissed: [..._loadAutoSnapDismissed()],
     },
     nonk: {
       holdings:  tryParse('nonk_holdings_v1')  || [],
@@ -19699,6 +19782,7 @@ function _applyImportData(data) {
                           localStorage.setItem(TRADES_KEY,         JSON.stringify(src.trades));
   if (src.cashAdjRecords && Array.isArray(src.cashAdjRecords))
                           localStorage.setItem(CASH_ADJ_KEY,       JSON.stringify(src.cashAdjRecords));
+  _mergeAutoSnapDismissed(src.autoSnapDismissed);
   if (src.holdingsHist && typeof src.holdingsHist === 'object' && !Array.isArray(src.holdingsHist))
                           localStorage.setItem(HOLDINGS_HIST_KEY,  JSON.stringify(src.holdingsHist));
   if (data.nonk && data.version !== 9) {
