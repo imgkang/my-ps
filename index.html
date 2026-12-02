@@ -1147,6 +1147,12 @@ registerMobileTooltipDismiss();
   .apt td:first-child { background: #fff; font-weight: 600; font-size: 11px; }
   .apt tr:last-child td { border-bottom: none; }
   .apt .r-sub td { background: #f0fdf4; font-weight: 700; }
+  /* 연간 기록 및 계획: 계좌별 6줄 (평가액 크게 + 원금·안세공·퇴직금·세공·운용수익 작게) */
+  .apt .ev6 { text-align: inherit; }
+  .apt .ev6 .m { font-size: 13px; font-weight: 700; line-height: 18px; }
+  .apt .ev6 .s { font-size: 10.5px; font-weight: 500; line-height: 15px; opacity: .78; white-space: nowrap; }
+  .apt .ev6-name .m { font-size: 12px; font-weight: 700; line-height: 18px; }
+  .apt .ev6-name .s { font-size: 10.5px; font-weight: 500; line-height: 15px; color: var(--muted); }
   .apt .r-sub td:first-child { background: #f0fdf4; }
   .apt .r-total td { background: #dcfce7; font-weight: 700; color: #15803d; }
   .apt .r-total td:first-child { background: #dcfce7; }
@@ -3249,18 +3255,10 @@ registerMobileTooltipDismiss();
       <div style="position:relative;height:160px;margin-bottom:8px"><canvas id="annualRateChart"></canvas></div>
 
       <div class="annual-tables-scroll">
-        <!-- 원금 표 (접기/펼치기) -->
-        <div class="plan-unit-note" style="margin-bottom:4px;margin-top:2px">* 회색 = 실적, 초록 = 계획</div>
-        <div class="apt-section-hdr apt-collapsible open" id="principalHdr" onclick="toggleAptSection('principalBody', this)">
-          <i class="apt-chevron" style="transform:rotate(90deg)">▶</i> 📋 원금 기록 및 계획 <span style="font-size:11px;font-weight:400;color:var(--muted)">(단위: 백만원)</span>
-        </div>
-        <div id="principalBody">
-          <div class="annual-plan-wrap" id="principalTableWrap"></div>
-        </div>
-
-        <!-- 평가 표 (접기/펼치기) -->
+        <!-- 연간 기록 및 계획 표 (접기/펼치기) — 계좌별 평가액·원금·안세공·퇴직금·세공·운용수익 -->
+        <div class="plan-unit-note" style="margin-bottom:4px;margin-top:2px">* 회색 = 실적, 보라 = 예상 · 계좌별로 평가액(크게) 아래 원금·안세공·퇴직금·세공·운용수익</div>
         <div class="apt-section-hdr apt-collapsible open" id="evalHdr" onclick="toggleAptSection('evalBody', this)">
-          <i class="apt-chevron" style="transform:rotate(90deg)">▶</i> 📈 평가 기록 및 예상 <span style="font-size:11px;font-weight:400;color:var(--muted)">(단위: 백만원)</span>
+          <i class="apt-chevron" style="transform:rotate(90deg)">▶</i> 📋 연간 기록 및 계획 <span style="font-size:11px;font-weight:400;color:var(--muted)">(단위: 백만원)</span>
         </div>
         <div id="evalBody">
           <div class="annual-plan-wrap" id="evalTableWrap"></div>
@@ -4235,7 +4233,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.723';
+const APP_VERSION = 'MyGP v0.724';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -9486,127 +9484,10 @@ function buildColgroup(years) {
   return s + '</colgroup>';
 }
 
+// '원금 기록 및 계획' 표는 '연간 기록 및 계획'(renderEvalTable)으로 통합됨.
+// 기존 호출부(입금·계획 변경 시)가 그대로 표를 갱신하도록 위임.
 function renderPrincipalTable() {
-  const wrap = document.getElementById('principalTableWrap');
-  if (!wrap) return;
-  const allYears = getPlanYearRange();
-  const currentYear = new Date().getFullYear();
-
-  const _allAccs = getActiveAccounts();
-  const _myExtraSet   = new Set((appSettings.my?.extraAccounts   || []).map(e => e.id));
-  const _wifeExtraSet = new Set((appSettings.wife?.extraAccounts || []).map(e => e.id));
-  const _activeMyIds   = _allAccs.map(a => a.id).filter(id => MY_ACC_IDS.includes(id)   || _myExtraSet.has(id));
-  const _activeWifeIds = _allAccs.map(a => a.id).filter(id => WIFE_ACC_IDS.includes(id) || _wifeExtraSet.has(id));
-
-  const myRetireYr   = wdPlan?.periods?.[0]?.startYear || 9999;
-  const wifeRetireYr = myRetireYr;
-  const bothRetireYr = myRetireYr;
-  const years = allYears;
-
-  // header — retire flag 표시
-  const retireFlags = (yr) => {
-    let f = '';
-    if (yr === currentYear)    f += '<span class="retire-flag">📅</span>';
-    if (yr === myRetireYr) f += '<span class="retire-flag">🏁</span>';
-    return f;
-  };
-  let h = '<thead><tr><th>계좌</th>';
-  for (const yr of years) {
-    const cls = yr > currentYear ? 'yr-future' : yr === currentYear ? 'yr-current' : '';
-    h += `<th class="${cls}">${yr}${retireFlags(yr)}</th>`;
-  }
-  h += '</tr></thead>';
-
-  // 셀 생성: 은퇴연도 기준 스타일 적용
-  const mkCell = (id, yr, showAnse, retireYr = 9999) => {
-    const base = yr < currentYear  ? 'background:#f3f4f6;color:#6b7280'
-               : yr === currentYear ? 'background:#d1fae5'
-               : 'background:#f0fdf4;color:#166534';
-    const st = retireCellStyle(yr, retireYr, base);
-    const cum = getCellManwon(id, yr);
-    const anse = showAnse ? getCellAnseManwon(id, yr) : null;
-    const ansePart = anse != null ? `<div class="anse-sub"><span class="anse-val">${fmtAnseCellWithPlanRem(anse, [id], yr)}</span></div>` : '';
-    return `<td${st ? ` style="${st}"` : ''}>${fmtCellWithPlanRem(cum, [id], yr)}${ansePart}</td>`;
-  };
-  const mkTd = (yr, retireYr, content) => {
-    const base = yr === currentYear ? 'background:#d1fae5' : '';
-    const st = retireCellStyle(yr, retireYr, base);
-    return `<td${st ? ` style="${st}"` : ''}>${content}</td>`;
-  };
-
-  let body = '<tbody>';
-
-  // MY accounts
-  for (const id of _activeMyIds) {
-    const showAnse = !DC_ACC_IDS.has(id);
-    const nameCell = showAnse
-      ? `<div class="acc-name">${getAccName(id)}</div><div class="acc-meta">안세공</div>`
-      : `<div class="acc-name">${getAccName(id)}</div>`;
-    body += `<tr><td>${nameCell}</td>`;
-    for (const yr of years) body += mkCell(id, yr, showAnse, myRetireYr);
-    body += '</tr>';
-  }
-
-  // 나-연금총합
-  body += '<tr class="r-sub"><td>나-연금총합</td>';
-  for (const yr of years) {
-    const total = _activeMyIds.reduce((s, id) => s + getCellManwon(id, yr), 0);
-    body += mkTd(yr, myRetireYr, fmtCellWithPlanRem(total, _activeMyIds, yr));
-  }
-  body += '</tr>';
-
-  // WIFE accounts
-  if (_activeWifeIds.length) {
-    for (const id of _activeWifeIds) {
-      const showAnse = !DC_ACC_IDS.has(id);
-      const nameCell = showAnse
-        ? `<div class="acc-name">${getAccName(id)}</div><div class="acc-meta">안세공</div>`
-        : `<div class="acc-name">${getAccName(id)}</div>`;
-      body += `<tr><td style="padding-left:14px;color:var(--muted)">${nameCell}</td>`;
-      for (const yr of years) body += mkCell(id, yr, showAnse, wifeRetireYr);
-      body += '</tr>';
-    }
-
-    // 배우자-연금총합
-    body += `<tr class="r-sub"><td>${getWifeTitle()}-연금총합</td>`;
-    for (const yr of years) {
-      const total = _activeWifeIds.reduce((s, id) => s + getCellManwon(id, yr), 0);
-      body += mkTd(yr, wifeRetireYr, fmtCellWithPlanRem(total, _activeWifeIds, yr));
-    }
-    body += '</tr>';
-  }
-
-  // 연금총합
-  const _allActiveIds = [..._activeMyIds, ..._activeWifeIds];
-  const grandTotals = {};
-  body += '<tr class="r-total"><td>연금총합</td>';
-  for (const yr of years) {
-    const total = _allActiveIds.reduce((s, id) => s + getCellManwon(id, yr), 0);
-    grandTotals[yr] = total;
-    body += mkTd(yr, bothRetireYr, fmtCellWithPlanRem(total, _allActiveIds, yr));
-  }
-  body += '</tr>';
-
-  // 증가액
-  body += '<tr class="r-inc"><td>증가액</td>';
-  for (let i = 0; i < years.length; i++) {
-    const yr = years[i];
-    if (i === 0) { body += mkTd(yr, bothRetireYr, '-'); continue; }
-    const prevYr = years[i - 1];
-    let prevTotal = grandTotals[prevYr] || 0;
-    if (prevYr === currentYear) {
-      for (const id of _allActiveIds) {
-        prevTotal += getRemainingPlanIncrManwon(id, prevYr) / 100;
-      }
-    }
-    const diff = (grandTotals[yr] || 0) - prevTotal;
-    body += mkTd(yr, bothRetireYr, diff ? fmtCellWithPlanRem(diff, _allActiveIds, yr) : '-');
-  }
-  body += '</tr>';
-
-  body += '</tbody>';
-  const cg = buildColgroup(years);
-  wrap.innerHTML = `<table class="apt" style="width:${108 + years.length * 88}px">${cg}${h}${body}</table>`;
+  renderEvalTable();
 }
 
 // Year-end evaluation (원) for an account group from monthlyRecords
@@ -9721,6 +9602,49 @@ function renderEvalTable() {
     return (st ? st + ';' : '') + 'cursor:pointer';
   };
 
+  // 계좌별 출처 (백만원): 올해까지 = 원금기록과 같은 계산(출금 순서·입금기록 계승 반영),
+  // 이후 연도 = 올해 값 + 계획된 원금·안세공 증가분 (DC 는 원금 증가 = 퇴직금, 그 외는 원금−안세공 증가 = 세공)
+  const _srcCache = {};
+  const _srcMil = (id, yr) => {
+    const k = id + ':' + yr;
+    if (_srcCache[k]) return _srcCache[k];
+    let r;
+    if (yr <= currentYear) {
+      const f = getAccFundSources(id, `${yr}-12-31`);
+      r = { anse: f.anse / 1e6, retire: f.retire / 1e6, segong: f.segong / 1e6 };
+    } else {
+      const c = _srcMil(id, currentYear);
+      const dPrin = getCellManwon(id, yr) - getCellManwon(id, currentYear);
+      if (DC_ACC_IDS.has(id)) r = { anse: 0, retire: Math.max(0, c.retire + dPrin), segong: 0 };
+      else {
+        const dAnse = getCellAnseManwon(id, yr) - getCellAnseManwon(id, currentYear);
+        r = { anse: Math.max(0, c.anse + dAnse), retire: 0, segong: Math.max(0, c.segong + dPrin - dAnse) };
+      }
+    }
+    return (_srcCache[k] = r);
+  };
+  const _EV6_LABELS = ['원금', '안세공', '퇴직금', '세공', '운용수익'];
+  const _ev6Name = (id, indent) =>
+    `<td${indent ? ' style="padding-left:14px;color:var(--muted)"' : ''}><div class="ev6-name"><div class="m">${getAccName(id)}</div>${_EV6_LABELS.map(l => `<div class="s">${l}</div>`).join('')}</div></td>`;
+  const _ev6Cell = (id, yr, v) => {
+    const mw = v != null ? Math.round(v / 1000000) : null;
+    const prin = getCellManwon(id, yr);
+    const isa = isIsaAccount(id);
+    const src = isa ? null : _srcMil(id, yr);
+    const dash = '-';
+    const f1 = x => (x == null || Math.round(x) === 0) ? dash : fmt(x);
+    const profit = mw == null ? null : (isa ? (v / 1e6 - prin) : (v / 1e6 - src.anse - src.retire - src.segong));
+    const lines = [
+      `<div class="m">${mw ? fmtCellWithPlanRem(mw, [id], yr) : dash}</div>`,
+      `<div class="s">${prin ? fmtCellWithPlanRem(prin, [id], yr) : dash}</div>`,
+      `<div class="s">${isa ? dash : f1(src.anse)}</div>`,
+      `<div class="s">${isa ? dash : f1(src.retire)}</div>`,
+      `<div class="s">${isa ? dash : f1(src.segong)}</div>`,
+      `<div class="s">${profit == null ? dash : fmtDiff(profit)}</div>`,
+    ];
+    return `<div class="ev6">${lines.join('')}</div>`;
+  };
+
   // header
   let h = '<thead><tr><th>계좌</th>';
   for (const yr of years) {
@@ -9737,16 +9661,15 @@ function renderEvalTable() {
   // Individual MY accounts
   for (const id of _evalMyIds) {
     const vals = computeGroupVals([id]);
-    body += `<tr><td>${getAccName(id)}</td>`;
+    body += `<tr>${_ev6Name(id, false)}`;
     for (const yr of years) {
       const v = vals[yr];
-      const mw = v != null ? Math.round(v / 1000000) : null;
       const base = yr < currentYear  ? 'background:#f3f4f6;color:#6b7280'
                  : yr === currentYear ? 'background:#d1fae5'
                  : 'background:#f0fdf4;color:#6d28d9';
       let st = retireCellStyle(yr, _eMyRetireYr, base);
       st = _withCursor(st, 'eval-acc', yr);
-      body += `<td${st ? ` style="${st}"` : ''}${_projAttrs('eval-acc', yr, id)}>${mw ? fmtCellWithPlanRem(mw, [id], yr) : '-'}</td>`;
+      body += `<td${st ? ` style="${st}"` : ''}${_projAttrs('eval-acc', yr, id)}>${_ev6Cell(id, yr, v)}</td>`;
     }
     body += '</tr>';
   }
@@ -9767,16 +9690,15 @@ function renderEvalTable() {
   if (_evalWifeIds.length) {
     for (const id of _evalWifeIds) {
       const vals = computeGroupVals([id]);
-      body += `<tr><td style="padding-left:14px;color:var(--muted)">${getAccName(id)}</td>`;
+      body += `<tr>${_ev6Name(id, true)}`;
       for (const yr of years) {
         const v = vals[yr];
-        const mw = v != null ? Math.round(v / 1000000) : null;
         const base = yr < currentYear  ? 'background:#f3f4f6;color:#6b7280'
                    : yr === currentYear ? 'background:#d1fae5'
                    : 'background:#f0fdf4;color:#6d28d9';
         let st = retireCellStyle(yr, _eWifeRetireYr, base);
         st = _withCursor(st, 'eval-acc', yr);
-        body += `<td${st ? ` style="${st}"` : ''}${_projAttrs('eval-acc', yr, id)}>${mw ? fmtCellWithPlanRem(mw, [id], yr) : '-'}</td>`;
+        body += `<td${st ? ` style="${st}"` : ''}${_projAttrs('eval-acc', yr, id)}>${_ev6Cell(id, yr, v)}</td>`;
       }
       body += '</tr>';
     }
