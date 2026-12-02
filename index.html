@@ -4251,7 +4251,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.741';
+const APP_VERSION = 'MyGP v0.742';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -9500,6 +9500,20 @@ function getIsaTransferInMil(accId, upToYear) {
   return o;
 }
 
+// 당해수익 보정 (원): 원금 변화 대신 실제로 오간 이전 금액을 흐름으로 보도록.
+//   보내는 ISA: 원금은 isaPrin 만 빠지지만 실제로는 만기 잔고 B 전체가 나감 → +(B − isaPrin)
+//   받는 계좌: 원금은 prinMoved 만 늘지만 실제로는 이전액 X 가 들어옴 → −(X − prinMoved)
+//   (같은 사람 합계에서는 상쇄. 이전 안 한 잔액(B−X)은 다른 곳 사용 = 출금으로 처리)
+function getIsaTransferYearAdjWon(accIds, year) {
+  let a = 0;
+  for (const t of getIsaTransfers()) {
+    if (t.year !== year) continue;
+    if (accIds.includes(t.from)) a += t.B - t.isaPrin;
+    if (accIds.includes(t.to))   a -= t.X - t.prinMoved;
+  }
+  return a;
+}
+
 // 해당 연도에 입금된 모든 금액이 연말까지 성장한 후의 총합 (원).
 // 모델: 매월 1일에 입금된 금액이 그 해 12월 31일까지 (1+r)^((13-M)/12) 배 성장.
 // 1월 입금 → (1+r), 12월 입금 → (1+r)^(1/12). projRate=0 이면 단순 합산.
@@ -9848,7 +9862,7 @@ function renderEvalTable() {
     if (ev != null) {
       const pv = _evWon(id, vals, yr - 1);
       const pp = _prinFlowMil(id, yr - 1), cp = _prinFlowMil(id, yr);
-      if (pv || Math.abs(pp) < 0.5) yearly = (ev - (pv || 0) / 1e6) - (cp - pp);
+      if (pv || Math.abs(pp) < 0.5) yearly = (ev - (pv || 0) / 1e6) - (cp - pp) + getIsaTransferYearAdjWon([id], yr) / 1e6;
     }
     if (kind === 'isa') return [ev, prin, yearly, ev == null ? null : ev - prin];
     const src = _srcMil(id, yr);
@@ -9867,7 +9881,7 @@ function renderEvalTable() {
     if (ev != null) {
       const pv = (yr - 1) in gvals ? gvals[yr - 1] : getGroupYearEndWon(ids, yr - 1);
       const pp = sumPrin(yr - 1);
-      if (pv || Math.abs(pp) < 0.5) yearly = (ev - (pv || 0) / 1e6) - (prin - pp);
+      if (pv || Math.abs(pp) < 0.5) yearly = (ev - (pv || 0) / 1e6) - (prin - pp) + getIsaTransferYearAdjWon(ids, yr) / 1e6;
     }
     let anse = 0, segong = 0;
     for (const id of ids) {
@@ -10060,7 +10074,7 @@ function renderEvalTable() {
     if (prevWon == null) { body += _eTd(yr, '-'); continue; }
     if (yr === currentYear && yr > lastRecYear) { body += _eTd(yr, '-'); continue; }
     const princIncWon = (princMil[yr] - getPrincMilPrev(i)) * 1_000_000;
-    const profit = Math.round((tw - prevWon - princIncWon) / 1_000_000);
+    const profit = Math.round((tw - prevWon - princIncWon + getIsaTransferYearAdjWon(_evalAllIds, yr)) / 1_000_000);
     body += _eTd(yr, fmtDiff(profit));
   }
   body += '</tr>';
@@ -10075,7 +10089,7 @@ function renderEvalTable() {
     if (prevWon == null) { body += _eTd(yr, '-'); continue; }
     const princIncWon = (princMil[yr] - getPrincMilPrev(i)) * 1_000_000;
     const base = annualDietzBase(_evalAllIds, yr, prevWon, princIncWon);
-    const profit = tw - prevWon - princIncWon;
+    const profit = tw - prevWon - princIncWon + getIsaTransferYearAdjWon(_evalAllIds, yr);
     const rate = base > 0 ? profit / base * 100 : 0;
     body += _eTd(yr, fmtRate(rate));
   }
@@ -10666,7 +10680,7 @@ function renderAnnualCharts() {
     const princInc = ((prinAll[i] || 0) - (prinAll[i - 1] || 0)) * 1_000_000; // 백만원 → 원
     const base = annualDietzBase(allIds, yr, prev, princInc);  // Modified Dietz (표·계좌기록과 동일)
     if (base <= 0) return null;
-    return Math.round((curr - prev - princInc) / base * 1000) / 10;
+    return Math.round((curr - prev - princInc + getIsaTransferYearAdjWon(allIds, yr)) / base * 1000) / 10;
   });
 
   // 실적/예상 분기점 index
@@ -18453,11 +18467,13 @@ function buildEvalCellInfoLines(type, yr, accId) {
       const tw   = totalWon[yr];
       const prev = getTwPrev();
       const princInc = ((princMil[yr] || 0) - getPrincPrev()) * 1_000_000;
-      const profit = tw - prev - princInc;
+      const isaAdj = getIsaTransferYearAdjWon(_evalAllIds, yr);
+      const profit = tw - prev - princInc + isaAdj;
       return row('당해년도이익',
         `<div>${yr}년 평가금: ${mw(Math.round(tw / 1_000_000))} 백만원</div>`
         + `<div>− 전년 평가금: ${mw(Math.round(prev / 1_000_000))} 백만원</div>`
         + `<div>− 원금증가액: ${mw(Math.round(princInc / 1_000_000))} 백만원</div>`
+        + (Math.abs(isaAdj) >= 500_000 ? `<div>+ ISA 만기 미이전 잔액(출금 처리): ${mw(Math.round(isaAdj / 1_000_000))} 백만원</div>` : '')
         + `<div style="margin-top:4px;border-top:1px dashed #475569;padding-top:4px">= <b>${mw(Math.round(profit / 1_000_000))} 백만원</b></div>`);
     }
     case 'eval-profit-rate': {
