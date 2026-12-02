@@ -4239,7 +4239,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.729';
+const APP_VERSION = 'MyGP v0.730';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -9898,7 +9898,7 @@ function renderEvalTable() {
   body += '</tr>';
 
   // 누적이익률
-  body += '<tr class="r-cum-rate"><td style="padding-left:18px;font-weight:400">누적이익률</td>';
+  body += '<tr class="r-cum-rate"><td style="padding-left:18px;font-weight:400">누적이익률<button type="button" class="apt-help-btn" onclick="evalShowRateHelp(event, \'cum\')" title="계산 방식">?</button></td>';
   for (const yr of years) {
     const tw = totalWon[yr];
     if (tw == null) { body += _eTd(yr, '-'); continue; }
@@ -17789,14 +17789,24 @@ function wdDismissPanel() {
   document.querySelectorAll('.wd-cell-selected').forEach(el => el.classList.remove('wd-cell-selected'));
 }
 
-// 당해년도이익률 계산 방식 설명 (셀 설명 패널 재사용)
-function evalShowRateHelp(event) {
+// 이익률 계산 방식 설명 (셀 설명 패널 재사용). kind: 'year'(당해년도이익률, 기본) | 'cum'(누적이익률)
+function evalShowRateHelp(event, kind) {
   event.stopPropagation();
   const panel = document.getElementById('wd-cell-info');
   if (!panel) return;
   clearTimeout(_wdDismissTimer);
   document.querySelectorAll('.wd-cell-selected').forEach(el => el.classList.remove('wd-cell-selected'));
-  panel.innerHTML =
+  panel.innerHTML = kind === 'cum'
+    ? `<div class="wci-title">누적이익률 계산 방식 <span style="color:#94a3b8;font-size:10px">단순 수익률</span></div>`
+    + `<div class="wci-formula">`
+    + `<div><b>누적이익률</b> = (평가금 − 원금) ÷ 원금 × 100</div>`
+    + `<div style="padding-left:8px;color:#94a3b8">· 누적이익 = 평가금 − 원금 (지금까지 쌓인 전체 수익)</div>`
+    + `<div style="padding-left:8px;color:#94a3b8">· 원금 = 그해 말까지의 순입금 누계 (예상 연도는 적립계획 포함)</div>`
+    + `<div style="margin-top:4px">· 입금 시기를 따지지 않는 단순 비율이라, 최근에 크게 입금했으면 낮게 보일 수 있음</div>`
+    + `<div>· 기간·입금 시기를 반영한 연환산 수익률은 계좌기록의 XIRR 참고</div>`
+    + `<div style="margin-top:4px;border-top:1px dashed #475569;padding-top:4px">계좌기록 「계좌별 현황」의 누적손익률과 같은 방식입니다</div>`
+    + `</div>`
+    :
     `<div class="wci-title">당해년도이익률 계산 방식 <span style="color:#94a3b8;font-size:10px">Modified Dietz</span></div>`
     + `<div class="wci-formula">`
     + `<div><b>분자</b> = 올해 평가금 − 전년 평가금 − 원금증가액</div>`
