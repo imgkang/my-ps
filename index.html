@@ -3262,7 +3262,7 @@ registerMobileTooltipDismiss();
 
       <div class="annual-tables-scroll">
         <!-- 연간 기록 및 계획 표 (접기/펼치기) — 계좌별 평가액·원금·안세공·퇴직금·세공·운용수익 -->
-        <div class="plan-unit-note" style="margin-bottom:4px;margin-top:2px">* 회색 = 실적, 보라 = 예상 · 계좌별로 평가액(크게) 아래 원금·안세공·퇴직금·세공·운용수익</div>
+        <div class="plan-unit-note" style="margin-bottom:4px;margin-top:2px">* 회색 = 실적, 보라 = 예상, 예상 칸의 연회색 = 전년과 같은 값</div>
         <div class="apt-section-hdr apt-collapsible open" id="evalHdr" onclick="toggleAptSection('evalBody', this)">
           <i class="apt-chevron" style="transform:rotate(90deg)">▶</i> 📋 연간 기록 및 계획 <span style="font-size:11px;font-weight:400;color:var(--muted)">(단위: 백만원)</span>
         </div>
@@ -4239,7 +4239,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.733';
+const APP_VERSION = 'MyGP v0.734';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -7927,6 +7927,7 @@ function renderTrendChart(target, cfg) {
       responsive: true,
       maintainAspectRatio: false,
       ...(cfg.interactionIndex ? { interaction: { mode: 'index', intersect: false } } : {}),
+      ...(cfg.onClick ? { onClick: cfg.onClick } : {}),
       plugins: {
         legend: { position: cfg.legend || 'top', align: cfg.legend === 'bottom' ? 'center' : 'end', labels: { boxWidth: 12, font: { size: 11 }, padding: 10 } },
         tooltip: cfg.tooltip === 'mil'
@@ -10416,8 +10417,13 @@ function renderAnnualCharts() {
     yAxisID: 'yAmt',
     y: { title: '백만원', beginAtZero: true },
     legend: 'bottom',
-    tooltip: 'mil',
+    tooltip: false,   // 인출계획처럼 떠다니는 툴팁 대신 누르면 하단 패널
     interactionIndex: true,
+    onClick: (evt, els, chart) => {
+      if (!els.length) return;
+      const yr = years[els[0].index];
+      showChartYearPanel(chart, els[0].index, { unit: '백만원', titleSuffix: yr > lastRecYear && yr !== currentYear ? '(예상)' : '' });
+    },
     chartPlugins: [vertLinePlugin],
     lines: [
       { label: '평가금액', data: evalAll, colorBorder: '#60a5fa', fillFlat: 'rgba(147,197,253,0.45)', tension: 0.25, pointRadius: 2, width: 2, order: 2, segmentDash: _projDash },
@@ -10454,13 +10460,15 @@ function renderAnnualCharts() {
     options: {
       responsive: true, maintainAspectRatio: false,
       interaction: { mode: 'index', intersect: false },
+      onClick: (evt, els, chart) => {
+        if (!els.length) return;
+        const yr = years[els[0].index];
+        showChartYearPanel(chart, els[0].index, { unit: '%', fmt: v => (v >= 0 ? '+' : '') + v.toFixed(1) + '%',
+          titleSuffix: yr > lastRecYear && yr !== currentYear ? '(예상)' : '' });
+      },
       plugins: {
         legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } },
-        tooltip: {
-          callbacks: {
-            label: c => `${c.dataset.label}: ${c.parsed.y != null ? c.parsed.y.toFixed(1)+'%' : '-'}`
-          }
-        }
+        tooltip: { enabled: false }
       },
       scales: {
         x: { ticks: { font: { size: 10 }, maxRotation: 45 } },
@@ -17255,6 +17263,33 @@ function _wdGetOrCreateTooltip() {
   }
   return el;
 }
+// 그래프를 누르면 하단 정보 패널에 그 연도의 계열별 값 표시 (인출계획 그래프와 같은 방식)
+//   opts.unit: 단위 표시, opts.fmt: 값 포맷 함수, opts.titleSuffix: 연도 옆 표시(예: '(예상)')
+function showChartYearPanel(chart, dataIndex, opts = {}) {
+  const yr = chart.data.labels[dataIndex];
+  const fmtV = opts.fmt || (v => Math.round(v).toLocaleString('ko-KR'));
+  const rows = chart.data.datasets.map(ds => {
+    const raw = ds.data[dataIndex];
+    const val = raw && typeof raw === 'object' ? raw.y : raw;
+    const v = val == null || isNaN(val) ? '-' : fmtV(val);
+    const bg = Array.isArray(ds.backgroundColor) ? ds.backgroundColor[dataIndex] : ds.backgroundColor;
+    const bc = Array.isArray(ds.borderColor) ? ds.borderColor[dataIndex] : ds.borderColor;
+    const color = typeof bg === 'string' && !bg.includes('transparent') && !/,\s*0\)$/.test(bg) && bg !== 'undefined' ? bg : (bc || '#888');
+    return `<div style="display:flex;justify-content:flex-end;gap:6px;align-items:center;margin:2px 0">
+      <span style="display:flex;align-items:center;gap:4px;min-width:0;overflow:hidden"><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${color};flex-shrink:0"></span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${ds.label||''}</span></span>
+      <b style="flex-shrink:0">${v}</b></div>`;
+  }).join('');
+  const panel = document.getElementById('wd-cell-info');
+  if (!panel) return;
+  document.querySelectorAll('.wd-cell-selected').forEach(el => el.classList.remove('wd-cell-selected'));
+  panel.innerHTML = `<div class="wci-title">${yr}년${opts.titleSuffix ? ' ' + opts.titleSuffix : ''} 차트 <span style="color:#94a3b8;font-size:10px">(${opts.unit || '백만원'})</span></div><div class="wci-formula">${rows}</div>`;
+  const navH = document.querySelector('.tab-nav')?.offsetHeight || 80;
+  panel.style.bottom = navH + 'px';
+  panel.classList.add('visible');
+  clearTimeout(_wdDismissTimer);
+  wdStartDismiss();
+}
+
 function _wdShowChartInfo(chart, dataIndex) {
   const chartN = parseInt((chart.canvas.id || '').replace('wdChart', '')) || 1;
   const yr = chart.data.labels[dataIndex];
