@@ -486,8 +486,11 @@ registerMobileTooltipDismiss();
   .rec-acc-tbl td { text-align: right; padding: 6px; border-top: 1px solid #f1f5f9; white-space: nowrap; }
   .rec-acc-tbl tbody tr { cursor: pointer; }
   .rec-acc-tbl tbody tr:hover { background: #f8fafc; }
-  .rec-acc-tbl tr.active { background: #f0fdf4; }
-  .rec-acc-tbl tr.active td:first-child { color: #166534; font-weight: 700; box-shadow: inset 3px 0 0 var(--primary); }
+  .rec-acc-tbl td, .rec-acc-tbl th { vertical-align: middle; }
+  .rec-acc-tbl .sub { font-size: 11px; font-weight: 500; opacity: .7; margin-top: 1px; }
+  .rec-acc-tbl th .sub { opacity: 1; }
+  .rec-acc-tbl tr.active { background: #fef2f2; }
+  .rec-acc-tbl tr.active td.nm { color: #dc2626; font-weight: 800; box-shadow: inset 3px 0 0 #dc2626; }
   .rec-acc-tbl tr.total td { font-weight: 700; }
   .rec-acc-tbl .pos { color: #16a34a; } .rec-acc-tbl .neg { color: #dc2626; }
   .rec-acc-btns {
@@ -4181,7 +4184,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.716';
+const APP_VERSION = 'MyGP v0.717';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -7095,11 +7098,9 @@ function renderRecAccBtns() {
     const x = xirr != null ? xirr * 100 : null;
     const active = (_recAccFilter || null) === id;
     return `<tr class="${extra || ''}${active ? ' active' : ''}" onclick="setRecAccFilter(${id ? `'${id}'` : 'null'})">
-      <td>${name}</td>
-      <td>${formatMil(value)}</td>
-      <td>${formatMil(principal)}</td>
-      <td class="${cls(profit)}">${formatMilSigned(profit)}</td>
-      <td class="${cls(rate)}">${pct(rate)}</td>
+      <td class="nm">${active ? '▶ ' : ''}${name}</td>
+      <td><div>${formatMil(value)}</div><div class="sub">${formatMil(principal)}</div></td>
+      <td class="${cls(profit)}"><div>${formatMilSigned(profit)}</div><div class="sub">${pct(rate)}</div></td>
       <td class="${cls(x)}">${pct(x)}</td>
     </tr>`;
   };
@@ -7110,7 +7111,7 @@ function renderRecAccBtns() {
     return row(a.id, getAccName(a.id), v, p, xirrOf(a.id));
   }).join('');
   el.innerHTML = `<table class="rec-acc-tbl">
-    <thead><tr><th>계좌 <span style="font-weight:400">(백만원)</span></th><th>평가액</th><th>원금</th><th>손익</th><th>누적</th><th>XIRR</th></tr></thead>
+    <thead><tr><th>계좌 <span style="font-weight:400">(백만원)</span></th><th>평가액<div class="sub">원금</div></th><th>누적손익<div class="sub">누적손익률</div></th><th>XIRR</th></tr></thead>
     <tbody>${row(null, '전체', tv, tp, xirrOf(null), 'total')}${body}</tbody>
   </table>`;
 }
@@ -7154,7 +7155,11 @@ function renderRecChart() {
   series.expectedData = expectedSeriesMonthly(accId, series.evalData, getExpectedRate());
 
   if (_recChart) { _recChart.destroy(); _recChart = null; }
-  _recChart = createLineChart(canvas.getContext('2d'), series, xAxisOpts, { beginAtZero: true });  // 계좌기록은 y축 0부터
+  _recChart = createLineChart(canvas.getContext('2d'), series, xAxisOpts, {
+    beginAtZero: true,  // 계좌기록은 y축 0부터
+    label: accId ? getAccName(accId) : '전체',
+    labelColor: accId ? '#dc2626' : '#334155',
+  });
 }
 
 function toggleRecForm(forceOpen) {
@@ -7653,7 +7658,21 @@ function createLineChart(ctx, series, xAxisOpts = null, opts = {}) {
     lines,
     x: xAxisOpts ? { type: 'linear', axisOpts: xAxisOpts } : { type: 'linear', stepSize },
     y: { unit: 'M', beginAtZero: !!opts.beginAtZero },
-    legend: 'top'
+    legend: 'top',
+    // opts.label: 그래프 안 왼쪽 위에 표시할 이름 (계좌기록: '전체' 또는 계좌명). opts.labelColor 로 색 지정.
+    chartPlugins: opts.label ? [{
+      id: 'chartInnerLabel',
+      afterDraw(chart) {
+        const { ctx, chartArea } = chart;
+        if (!chartArea) return;
+        ctx.save();
+        ctx.font = '700 13px system-ui, -apple-system, sans-serif';
+        ctx.fillStyle = opts.labelColor || '#334155';
+        ctx.textBaseline = 'top';
+        ctx.fillText(opts.label, chartArea.left + 8, chartArea.top + 6);
+        ctx.restore();
+      }
+    }] : []
   });
 }
 
