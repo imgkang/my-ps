@@ -4239,7 +4239,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.734';
+const APP_VERSION = 'MyGP v0.735';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -7927,6 +7927,7 @@ function renderTrendChart(target, cfg) {
       responsive: true,
       maintainAspectRatio: false,
       ...(cfg.interactionIndex ? { interaction: { mode: 'index', intersect: false } } : {}),
+      ...(cfg.interaction ? { interaction: cfg.interaction } : {}),
       ...(cfg.onClick ? { onClick: cfg.onClick } : {}),
       plugins: {
         legend: { position: cfg.legend || 'top', align: cfg.legend === 'bottom' ? 'center' : 'end', labels: { boxWidth: 12, font: { size: 11 }, padding: 10 } },
@@ -7962,6 +7963,13 @@ function createLineChart(ctx, series, xAxisOpts = null, opts = {}) {
     x: xAxisOpts ? { type: 'linear', axisOpts: xAxisOpts } : { type: 'linear', stepSize },
     y: { unit: 'M', beginAtZero: !!opts.beginAtZero },
     legend: 'top',
+    // 누르면 가장 가까운 기록 시점의 계열별 값을 하단 패널에 (인출계획·연간계획 그래프와 같은 방식)
+    interaction: { mode: 'nearest', axis: 'x', intersect: false },
+    onClick: (evt, els, chart) => {
+      if (!els.length) return;
+      const x = chart.data.datasets[els[0].datasetIndex].data[els[0].index]?.x;
+      if (x != null) showChartPointPanel(chart, x, opts.label);
+    },
     // opts.label: 그래프 안 왼쪽 위에 표시할 이름 (계좌기록: '전체' 또는 계좌명). opts.labelColor 로 색 지정.
     chartPlugins: opts.label ? [{
       id: 'chartInnerLabel',
@@ -17283,6 +17291,37 @@ function showChartYearPanel(chart, dataIndex, opts = {}) {
   if (!panel) return;
   document.querySelectorAll('.wd-cell-selected').forEach(el => el.classList.remove('wd-cell-selected'));
   panel.innerHTML = `<div class="wci-title">${yr}년${opts.titleSuffix ? ' ' + opts.titleSuffix : ''} 차트 <span style="color:#94a3b8;font-size:10px">(${opts.unit || '백만원'})</span></div><div class="wci-formula">${rows}</div>`;
+  const navH = document.querySelector('.tab-nav')?.offsetHeight || 80;
+  panel.style.bottom = navH + 'px';
+  panel.classList.add('visible');
+  clearTimeout(_wdDismissTimer);
+  wdStartDismiss();
+}
+
+// 월 단위 선형 x 차트(포트폴리오·계좌기록·계좌상세)용: x 시점에 가장 가까운 각 계열 값을 하단 패널에
+function showChartPointPanel(chart, x, label) {
+  const xi = Math.ceil(x - 1e-6);
+  const m = ((xi - 1) % 12) + 1, y = Math.floor((xi - 1) / 12);
+  const dim = new Date(y, m, 0).getDate();
+  const d = Math.max(1, Math.min(dim, Math.round((x - (xi - 1)) * dim)));
+  const dateStr = `${y}.${String(m).padStart(2, '0')}.${String(d).padStart(2, '0')}`;
+  const rows = chart.data.datasets.map(ds => {
+    let best = null;
+    for (const p of ds.data || []) {
+      if (p && p.x != null && (best == null || Math.abs(p.x - x) < Math.abs(best.x - x))) best = p;
+    }
+    const ok = best && Math.abs(best.x - x) <= 0.5 && best.y != null;
+    const v = ok ? best.y.toLocaleString('ko-KR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : '-';
+    const bc = ds.borderColor;
+    const color = typeof bc === 'string' ? bc : '#888';
+    return `<div style="display:flex;justify-content:flex-end;gap:6px;align-items:center;margin:2px 0">
+      <span style="display:flex;align-items:center;gap:4px;min-width:0;overflow:hidden"><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${color};flex-shrink:0"></span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${ds.label||''}</span></span>
+      <b style="flex-shrink:0">${v}</b></div>`;
+  }).join('');
+  const panel = document.getElementById('wd-cell-info');
+  if (!panel) return;
+  document.querySelectorAll('.wd-cell-selected').forEach(el => el.classList.remove('wd-cell-selected'));
+  panel.innerHTML = `<div class="wci-title">${label ? label + ' · ' : ''}${dateStr} <span style="color:#94a3b8;font-size:10px">(백만원)</span></div><div class="wci-formula">${rows}</div>`;
   const navH = document.querySelector('.tab-nav')?.offsetHeight || 80;
   panel.style.bottom = navH + 'px';
   panel.classList.add('visible');
