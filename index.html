@@ -4251,7 +4251,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.744';
+const APP_VERSION = 'MyGP v0.745';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -8241,9 +8241,20 @@ function render() {
   const _prevMonRec = [...monthlyRecords]
     .filter(r => r.year * 12 + r.month < _curYm)
     .sort((a, b) => (b.year * 12 + b.month) - (a.year * 12 + a.month) || (b.day || 0) - (a.day || 0))[0];
-  const _prevMonVal   = _prevMonRec ? _recSum(_prevMonRec) : 0;
-  const thisMonChange = _prevMonVal > 0 ? totalValue - _prevMonVal : null;
-  const thisMonRate   = _prevMonVal > 0 && thisMonChange != null ? (thisMonChange / _prevMonVal) * 100 : null;
+  // 이번 달 손익: 직전 기록 → 오늘 평가액, 그 뒤 순입금 제외 · 수익률은 Modified Dietz (올해 줄과 같은 기준)
+  const _activeIdsMon = getActiveAccounts().map(a => a.id);
+  const _prevMonVal   = _prevMonRec ? _activeIdsMon.reduce((s, id) => s + (Number(_prevMonRec.accounts[id]) || 0), 0) : 0;
+  let thisMonChange = null, thisMonRate = null;
+  if (_prevMonVal > 0) {
+    const _p2 = n => String(n).padStart(2, '0');
+    const _pmEnd = `${_prevMonRec.year}-${_p2(_prevMonRec.month)}-${_p2(_prevMonRec.day || new Date(_prevMonRec.year, _prevMonRec.month, 0).getDate())}`;
+    const _tdStr = `${_now.getFullYear()}-${_p2(_now.getMonth() + 1)}-${_p2(_now.getDate())}`;
+    const _moFlows = _activeIdsMon.reduce((s, id) => s + getAccountFlows(id)
+      .filter(f => f.date > _pmEnd && f.date <= _tdStr).reduce((a, f) => a + f.amount, 0), 0);
+    thisMonChange = totalValue - _prevMonVal - _moFlows;
+    const _moBase = dietzBase(_activeIdsMon, _pmEnd, _tdStr, _prevMonVal);
+    thisMonRate = _moBase > 0 ? thisMonChange / _moBase * 100 : null;
+  }
   const thisMonCls    = (thisMonChange || 0) >= 0 ? 'diff-positive' : 'diff-negative';
   const thisMonSign   = (thisMonChange || 0) >= 0 ? '+' : '';
   const thisMonLabel  = `${_now.getFullYear()}년 ${_now.getMonth() + 1}월`;
@@ -8311,7 +8322,7 @@ function render() {
         <div class="pf-hero-unit">(천원)</div>
       </div>
       <div class="pf-hero-row ${dayChangeCls}"><span>${fmtTS(totalDayChange)} ${fmtPct(totalDayRate)}</span><span class="pf-hero-label">${fmtHeroAsOf(_snapPricedAt) || '오늘'}</span></div>
-      <div class="pf-hero-row ${thisMonCls}"><span>${thisMonChange != null ? fmtTS(thisMonChange, thisMonSign) + ' ' + fmtPct(thisMonRate, thisMonSign) : '-'}</span><span class="pf-hero-label">${thisMonLabel}</span></div>
+      <div class="pf-hero-row ${thisMonCls}"><span>${thisMonChange != null ? fmtTS(thisMonChange, thisMonSign) + ' ' + fmtPct(thisMonRate, thisMonRate != null && thisMonRate >= 0 ? '+' : '') : '-'}</span><span class="pf-hero-label">${thisMonLabel}</span></div>
       <div class="pf-hero-row ${thisYrCls}"><span>${thisYrChange != null ? fmtTS(thisYrChange, thisYrSign) + ' ' + fmtPct(thisYrRate, thisYrRate != null && thisYrRate >= 0 ? '+' : '') : '-'}</span><span class="pf-hero-label">${_cy}년</span></div>
       <div class="pf-hero-row ${profitCls}"><span>${totalGrandPricipal > 0 ? fmtTS(totalProfit, profitSign) + ' ' + fmtPct(totalProfitRate, profitSign) : '-'}</span><span class="pf-hero-label">누적</span></div>
       ${sinceHtml}
