@@ -4277,7 +4277,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.754';
+const APP_VERSION = 'MyGP v0.757';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -8461,69 +8461,61 @@ function _signCls(n) {
 // 휴대폰(좁은 화면)은 같은 그룹 컬럼을 한 칸 2줄로 합친다 (적응 레벨 압축표 방식).
 const PF_COL_GROUPS = [
   { id: 'today',  label: '오늘 손익', cols: ['price', 'todayPnl'] },
-  { id: 'eval',   label: '평가',      cols: ['value', 'totalPnl', 'pnlRate'] },
-  { id: 'buy',    label: '매입 정보', cols: ['qty', 'avgPrice', 'cost'] },
-  { id: 'weight', label: '비중',      cols: ['weight', 'buyWeight', 'weightDiff'] },
+  { id: 'evalbuy', label: '평가 및 매입정보',
+    cols: ['value', 'totalPnl', 'pnlRate', 'qty', 'avgPrice', 'cost', 'weight', 'buyWeight', 'weightDiff'] },
   { id: 'edit',   label: '편집',      cols: [] },   // 거래·수정·삭제 버튼
 ];
 const PF_COL_GRP_KEY = 'mypm_pf_col_groups_v1';
-const PF_NARROW_PX = 600;
-function _pfNarrow() { return window.innerWidth <= PF_NARROW_PX; }
+// PC·휴대폰 같은 화면 구성 — 버튼 상태는 기기별로 저장 (서버 동기화 안 함)
 function getPfColGroups() {
-  const narrow = _pfNarrow();
-  const def = narrow ? { today: true, eval: true, buy: false, weight: false, edit: false }
-                     : { today: true, eval: true, buy: true, weight: true, edit: true };
+  const def = { today: true, evalbuy: true, edit: false };
   try {
     const all = JSON.parse(localStorage.getItem(PF_COL_GRP_KEY) || '{}');
-    return { ...def, ...(all[narrow ? 'narrow' : 'wide'] || {}) };
+    return { ...def, ...(all.groups || {}) };
   } catch (_) { return def; }
 }
 function togglePfColGroup(gid) {
-  const narrow = _pfNarrow();
   const cur = getPfColGroups();
   cur[gid] = !cur[gid];
-  try {
-    const all = JSON.parse(localStorage.getItem(PF_COL_GRP_KEY) || '{}');
-    all[narrow ? 'narrow' : 'wide'] = cur;
-    localStorage.setItem(PF_COL_GRP_KEY, JSON.stringify(all));
-  } catch (_) {}
+  try { localStorage.setItem(PF_COL_GRP_KEY, JSON.stringify({ groups: cur })); } catch (_) {}
   render();
 }
-let _pfLastNarrow = null;
-window.addEventListener('resize', () => {
-  const n = _pfNarrow();
-  if (_pfLastNarrow !== null && n !== _pfLastNarrow && typeof render === 'function' && getUserLevel() >= 3) render();
-  _pfLastNarrow = n;
-});
 function _pfGroupBar(g) {
   return `<div class="pf-grp-bar">${PF_COL_GROUPS.map(x =>
     `<button type="button" class="pf-grp-btn${g[x.id] ? ' on' : ''}" onclick="togglePfColGroup('${x.id}')">${x.label}</button>`).join('')}</div>`;
 }
 
-// 휴대폰 2줄 모드: 그룹마다 [위, 아래] 칸 정의
+// 2줄 그룹 표 (PC·휴대폰 공통): 그룹마다 [위, 아래] 칸 정의
 function buildHoldingsGroupedNarrow(items, colCtx, cashAccountCount, g) {
   const won = n => (n == null || isNaN(n) || !n) ? '-' : Math.round(n).toLocaleString('ko-KR');
   const sgn = n => (n > 0 ? '+' : '') ;
   const pct = n => n == null || isNaN(n) ? '-' : sgn(n) + n.toFixed(1) + '%';
   const C = [];   // { h1, h2, main(it), sub(it), cashMain, footMain, footSub }
-  if (g.today) C.push({ h1: '현재가', h2: '오늘 손익',
-    main: it => won(it.price),
-    sub: it => it._dayChangeAmount ? `<span class="${it._dCls2}">${sgn(it._dayChangeAmount)}${formatKRWShort(it._dayChangeAmount)} (${pct(it._dayRate)})</span>` : '-',
-    footSub: c => c.totalDayChange ? `<span class="${c.dayCls}">${sgn(c.totalDayChange)}${formatKRWShort(c.totalDayChange)}</span>` : '-' });
-  if (g.eval) {
-    C.push({ h1: '평가금액', h2: '',
-      main: it => formatKRWShort(it.currentValue), sub: () => '',
-      cashMain: c => formatKRWShort(c.totalCash), footMain: c => formatKRWShort(c.totalValue) });
-    C.push({ h1: '총손익', h2: '손익률',
+  // 오늘 손익: PC 화면과 같은 '현재가'(현재가 / 주당 등락(등락률)) + '오늘 손익(원)'
+  if (g.today) {
+    C.push({ h1: '현재가', h2: '',
+      main: it => won(it.price),
+      sub: it => it._dayChangePerShare ? `<span class="${it._dRateCls}">${sgn(it._dayChangePerShare)}${Math.round(it._dayChangePerShare).toLocaleString('ko-KR')}(${sgn(it._dayRate)}${it._dayRate.toFixed(2)}%)</span>` : '' });
+    C.push({ h1: '오늘 손익', h2: '(원)',
+      main: it => it._dayChangeAmount ? `<span class="${it._dCls2}">${sgn(it._dayChangeAmount)}${Math.round(it._dayChangeAmount).toLocaleString('ko-KR')}</span>` : '-',
+      sub: () => '',
+      footMain: c => c.totalDayChange ? `<span class="${c.dayCls}">${sgn(c.totalDayChange)}${Math.round(c.totalDayChange).toLocaleString('ko-KR')}</span>` : '-' });
+  }
+  // 평가: 적응 레벨과 같은 '평가손익/수익률' + '평가금액'
+  if (g.evalbuy) {
+    C.push({ h1: '평가손익', h2: '수익률',
       main: it => it.hasCost ? `<span class="${_signCls(it.profit)}">${formatKRWShort(it.profit)}</span>` : '-',
       sub: it => it.profitRate == null ? '-' : `<span class="${_signCls(it.profitRate)}">${_pctStr(it.profitRate)}</span>`,
       footMain: c => c.totalCost > 0 ? `<span class="${_signCls(c.totalProfit)}">${formatKRWShort(c.totalProfit)}</span>` : '-',
       footSub: c => c.totalProfitRate == null ? '-' : `<span class="${_signCls(c.totalProfitRate)}">${_pctStr(c.totalProfitRate)}</span>` });
+    C.push({ h1: '평가금액', h2: '',
+      main: it => formatKRWShort(it.currentValue), sub: () => '',
+      cashMain: c => formatKRWShort(c.totalCash), footMain: c => formatKRWShort(c.totalValue) });
   }
-  if (g.buy) C.push({ h1: '매입액', h2: '매입단가',
+  if (g.evalbuy) C.push({ h1: '매입액', h2: '매입단가',
     main: it => it.hasCost ? formatKRWShort(it.cost) : '-', sub: it => it.avgPrice > 0 ? won(it.avgPrice) : '-',
     footMain: c => c.totalCost > 0 ? formatKRWShort(c.totalCost) : '-' });
-  if (g.weight) C.push({ h1: '비중', h2: '비중차이',
+  if (g.evalbuy) C.push({ h1: '비중', h2: '비중차이',
     main: it => it._curWeight.toFixed(1) + '%',
     sub: it => it.hasCost ? `<span class="${_signCls(it._diff)}">${sgn(it._diff)}${it._diff.toFixed(1)}%</span>` : '-',
     cashMain: c => c.cashWeight.toFixed(1) + '%', footMain: c => c.totalValue > 0 ? '100%' : '-' });
@@ -8534,7 +8526,7 @@ function buildHoldingsGroupedNarrow(items, colCtx, cashAccountCount, g) {
       + `<div class="cd-main">${escapeHtml(it.name)}${it.hasAccounts ? `<span class="account-dot" title="${it.accountCount}개 계좌에 분산"></span>` : ''}</div>`
       + `<div class="cd-sub">${it.qty.toLocaleString('ko-KR')}주</div></td>`
       + C.map(c => cell(c.main(it), c.sub(it))).join('')
-      + (g.edit ? `<td class="cd-act"><button class="tbl-icon-btn" onclick="openAccountModal('${it.code}')" title="계좌별 수량 입력">✏️</button><button class="tbl-icon-btn" onclick="removeStock('${it.code}')" title="삭제">🗑️</button></td>` : '')
+      + (g.edit ? `<td class="cd-act"><button class="tbl-trade-btn" onclick="openTradeModal('${it.code}')" title="거래">거래</button><button class="tbl-icon-btn" onclick="openAccountModal('${it.code}')" title="계좌별 수량 입력">✏️</button><button class="tbl-icon-btn" onclick="removeStock('${it.code}')" title="삭제">🗑️</button></td>` : '')
       + `</tr>`;
   }
   rows += `<tr class="row-cash" onclick="openCashAccountModal()"><td class="cd-name"><div class="cd-main">💵 현금</div><div class="cd-sub">예수금${cashAccountCount ? ` · ${cashAccountCount}개 계좌` : ''}</div></td>`
@@ -8548,40 +8540,9 @@ function buildHoldingsGroupedNarrow(items, colCtx, cashAccountCount, g) {
     + `<div class="detail-table-wrap" style="border:none"><table class="pf-cond-table pf-grp-table"><thead>${head}</thead><tbody>${rows}</tbody><tfoot>${foot}</tfoot></table></div>`;
 }
 
-// ===== Lv3 숙련: 전체 표 (켜진 그룹의 컬럼만, 저장된 순서대로) =====
+// ===== Lv3 숙련: 그룹 버튼 + 2줄 표 (PC·휴대폰 동일) =====
 function buildHoldingsFullTable(items, colCtx, cashAccountCount) {
-  const g = getPfColGroups();
-  _pfLastNarrow = _pfNarrow();
-  if (_pfLastNarrow) return buildHoldingsGroupedNarrow(items, colCtx, cashAccountCount, g);
-  const _grpOf = id => PF_COL_GROUPS.find(x => x.cols.includes(id))?.id;
-  const cols = orderedCols(getPortfolioColOrder(), PORTFOLIO_COLS).filter(c => { const gid = _grpOf(c.id); return !gid || g[gid]; });
-  const ed = !!g.edit;
-  let html = _pfGroupBar(g) + `
-    <div class="detail-table-wrap">
-      <table class="detail-table">
-        <thead>
-          <tr><th>종목</th>${cols.map(c => `<th>${c.header}</th>`).join('')}${ed ? '<th>매수/매도</th><th></th>' : ''}</tr>
-        </thead>
-        <tbody>
-  `;
-  for (const it of items) {
-    html += `<tr>`
-      + `<td class="stock-name-cell" onclick="openTradeModal('${it.code}','buy')" title="클릭하여 매수/매도"><div class="stock-name">${escapeHtml(it.name)}${it.hasAccounts ? `<span class="account-dot" title="${it.accountCount}개 계좌에 분산"></span>` : ''}</div><div class="stock-code">${it.code}</div></td>`
-      + cols.map(c => `<td ${c.tdAttr ? c.tdAttr(it, colCtx) : ''}>${c.cell(it, colCtx)}</td>`).join('')
-      + (ed ? `<td style="white-space:nowrap"><button class="tbl-trade-btn" onclick="openTradeModal('${it.code}')" title="거래">거래</button></td>`
-      + `<td><button class="tbl-icon-btn" onclick="openAccountModal('${it.code}')" title="계좌별 수량 입력">✏️</button><button class="tbl-icon-btn" onclick="removeStock('${it.code}')" title="삭제">🗑️</button></td>` : '')
-      + `</tr>`;
-  }
-  html += `<tr class="row-cash">`
-    + `<td onclick="openCashAccountModal()" class="cash-edit-cell" title="계좌별 현금 입력 (클릭)"><div class="stock-name">💵 현금 (예수금) <span class="cash-edit-icon">✏️</span>${cashAccountCount > 0 ? `<span class="account-dot" title="${cashAccountCount}개 계좌에 분산"></span>` : ''}</div><div class="stock-code">CASH${cashAccountCount ? ` · ${cashAccountCount}개 계좌` : ''}</div></td>`
-    + cols.map(c => `<td ${c.cashAttr ? c.cashAttr(colCtx) : ''}>${c.cash ? c.cash(colCtx) : '-'}</td>`).join('')
-    + (ed ? `<td></td><td></td>` : '')
-    + `</tr>`;
-  html += `</tbody><tfoot><tr><td>합계</td>`
-    + cols.map(c => `<td ${c.footAttr ? c.footAttr(colCtx) : ''}>${c.foot ? c.foot(colCtx) : '-'}</td>`).join('')
-    + (ed ? `<td></td><td></td>` : '')
-    + `</tr></tfoot></table></div>`;
-  return html;
+  return buildHoldingsGroupedNarrow(items, colCtx, cashAccountCount, getPfColGroups());
 }
 
 // ===== Lv1 입문: 계좌별 현황 요약 + 종목 단순 리스트 (가로 스크롤 없음) =====
