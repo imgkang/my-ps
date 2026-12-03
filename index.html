@@ -4251,7 +4251,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.745';
+const APP_VERSION = 'MyGP v0.746';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -6415,7 +6415,8 @@ function exportToFile() {
       deposits:  tryParse('nonk_deposits_v1')  || { transactions: [] },
       monthly:   tryParse('nonk_monthly_v1')   || [],
       dividends: tryParse('nonk_dividends_v1') || [],
-      watchlist: tryParse('nonk_watchlist_v1') || []
+      watchlist: tryParse('nonk_watchlist_v1') || [],
+      autoSnapDismissed: tryParse('nk_auto_snap_dismissed_v1') || []
     },
     kdeal: {
       trades:    tryParse('kdeal_trades_v1')    || [],
@@ -6430,7 +6431,8 @@ function exportToFile() {
       dividends: tryParse('kd_dividends_v1') || [],
       accounts:  tryParse('kd_accounts_v1')  || [],
       trades:    tryParse('kd_trades_v1')    || [],
-      watchlist: tryParse('kd_watchlist_v1') || []
+      watchlist: tryParse('kd_watchlist_v1') || [],
+      autoSnapDismissed: tryParse('kd_auto_snap_dismissed_v1') || []
     }
   };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
@@ -6630,6 +6632,7 @@ function importFromFile(event) {
         if (nk.monthly)   localStorage.setItem('nonk_monthly_v1',   JSON.stringify(nk.monthly));
         if (nk.dividends) localStorage.setItem('nonk_dividends_v1', JSON.stringify(nk.dividends));
         if (nk.watchlist) localStorage.setItem('nonk_watchlist_v1', JSON.stringify(nk.watchlist));
+        _mergeLsDayList('nk_auto_snap_dismissed_v1', nk.autoSnapDismissed);
       }
       if (data.kdeal) {
         const kd = data.kdeal;
@@ -6647,6 +6650,7 @@ function importFromFile(event) {
         if (kd.accounts)  localStorage.setItem('kd_accounts_v1',  JSON.stringify(kd.accounts));
         if (kd.trades)    localStorage.setItem('kd_trades_v1',    JSON.stringify(kd.trades));
         if (kd.watchlist) localStorage.setItem('kd_watchlist_v1', JSON.stringify(kd.watchlist));
+        _mergeLsDayList('kd_auto_snap_dismissed_v1', kd.autoSnapDismissed);
         localStorage.setItem('kd_migration_done_v1', '1');
       }
       // 파일 불러오기 완료 즉시 서버에 강제 저장 (await → 결과 확인 후 진행)
@@ -7296,6 +7300,15 @@ function _mergeAutoSnapDismissed(arr) {
   const set = _loadAutoSnapDismissed();
   arr.forEach(d => { if (typeof d === 'string') set.add(d); });
   try { localStorage.setItem(AUTO_SNAP_DISMISSED_KEY, JSON.stringify([...set])); } catch (_) {}
+}
+// NonK·KDeal 의 삭제 자동기록 목록(localStorage)도 합집합 병합 — 번들/파일 불러오기 시
+function _mergeLsDayList(key, arr) {
+  if (!Array.isArray(arr) || !arr.length) return;
+  let cur = [];
+  try { cur = JSON.parse(localStorage.getItem(key) || '[]') || []; } catch (_) {}
+  const set = new Set(Array.isArray(cur) ? cur : []);
+  arr.forEach(d => { if (typeof d === 'string') set.add(d); });
+  try { localStorage.setItem(key, JSON.stringify([...set])); } catch (_) {}
 }
 function mergeAutoSnapshotsIntoRecords() {
   if (!_autoSnapshots || !_autoSnapshots.length) return 0;
@@ -20458,7 +20471,8 @@ function buildDriveBundle() {
       deposits:  tryParse('nonk_deposits_v1')  || { transactions: [] },
       monthly:   tryParse('nonk_monthly_v1')   || [],
       dividends: tryParse('nonk_dividends_v1') || [],
-      watchlist: tryParse('nonk_watchlist_v1') || []
+      watchlist: tryParse('nonk_watchlist_v1') || [],
+      autoSnapDismissed: tryParse('nk_auto_snap_dismissed_v1') || []
     },
     kdeal: {
       trades:    tryParse('kdeal_trades_v1')    || [],
@@ -20473,7 +20487,8 @@ function buildDriveBundle() {
       dividends: tryParse('kd_dividends_v1') || [],
       accounts:  tryParse('kd_accounts_v1')  || [],
       trades:    tryParse('kd_trades_v1')    || [],
-      watchlist: tryParse('kd_watchlist_v1') || []
+      watchlist: tryParse('kd_watchlist_v1') || [],
+      autoSnapDismissed: tryParse('kd_auto_snap_dismissed_v1') || []
     }
   };
 }
@@ -20595,6 +20610,7 @@ function _applyImportData(data) {
     if (data.nonk.monthly)   localStorage.setItem('nonk_monthly_v1',   JSON.stringify(data.nonk.monthly));
     if (data.nonk.dividends) localStorage.setItem('nonk_dividends_v1', JSON.stringify(data.nonk.dividends));
     if (data.nonk.watchlist) localStorage.setItem('nonk_watchlist_v1', JSON.stringify(data.nonk.watchlist));
+    _mergeLsDayList('nk_auto_snap_dismissed_v1', data.nonk.autoSnapDismissed);
   }
   if (data.kdeal) {
     const kd = data.kdeal;
@@ -20613,6 +20629,7 @@ function _applyImportData(data) {
                       localStorage.setItem('kd_accounts_v1',  JSON.stringify(kd.accounts));
     if (kd.trades)    localStorage.setItem('kd_trades_v1',    JSON.stringify(kd.trades));
     if (kd.watchlist) localStorage.setItem('kd_watchlist_v1', JSON.stringify(kd.watchlist));
+    _mergeLsDayList('kd_auto_snap_dismissed_v1', kd.autoSnapDismissed);
     localStorage.setItem('kd_migration_done_v1', '1');
   }
   if (Array.isArray(data.colOrder)) localStorage.setItem('mypm_col_order_v1', JSON.stringify(data.colOrder));

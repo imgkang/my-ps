@@ -381,7 +381,11 @@ function AddMonthlyRecord() {
   ST.accounts.forEach(a => { accounts[a.id] = Number(document.getElementById(`RecVal_${a.id}`)?.value.replace(/,/g,'')) || 0; });
   if (ST.editingRecordId) {
     const rec = ST.monthly.find(r => r.id === ST.editingRecordId);
-    if (rec) { rec.year = year; rec.month = month; rec.day = day; rec.accounts = accounts; }
+    if (rec) {
+      // 자동기록을 수정하면 수동 기록으로 전환 (원래 날짜 스냅샷은 다시 들어오지 않게)
+      if (rec.auto) { _dismissAutoSnapDay(rec); delete rec.auto; }
+      rec.year = year; rec.month = month; rec.day = day; rec.accounts = accounts;
+    }
     CancelRecordEdit();
   } else {
     if (ST.monthly.some(r => r.year === year && r.month === month && (r.day || 1) === day)) {
@@ -404,6 +408,7 @@ function CancelRecordEdit() {
 function DeleteMonthlyRecord(id) {
   const rec = ST.monthly.find(r => r.id === id);
   if (!rec || !confirm(`${rec.year}년 ${rec.month}월 기록을 삭제하시겠습니까?`)) return;
+  _dismissAutoSnapDay(rec);
   ST.monthly = ST.monthly.filter(r => r.id !== id);
   saveMonthly();
   RenderRecordsList();
@@ -932,16 +937,58 @@ function Render() {
   RenderAccountButtons();
 }
 
-// ── 서버 자동 계좌기록 스냅샷 (주1회 마감 후 적재 → 별도 점선 시리즈) ──
+// ── 서버 자동 계좌기록 스냅샷 (주1회 마감 후 적재) ──
+// MyPM 과 같은 방식: 같은 날짜 기록이 없는 스냅샷을 계좌기록(ST.monthly)에 일반 기록(auto:true)으로 합친다.
+// 삭제/수정한 자동기록 날짜는 다시 들어오지 않도록 기억 (MyPM 서버 저장 묶음에 함께 포함).
 let _autoSnapFetched = false;
+function _autoSnapDismissKey() { return `${MarketCore.cfg.snapKey}_auto_snap_dismissed_v1`; }
+function _loadAutoSnapDismissed() {
+  try { const a = JSON.parse(localStorage.getItem(_autoSnapDismissKey()) || '[]'); return new Set(Array.isArray(a) ? a : []); }
+  catch (_) { return new Set(); }
+}
+function _dismissAutoSnapDay(rec) {
+  if (!rec || !rec.auto || !rec.day) return;
+  const day = `${rec.year}-${String(rec.month).padStart(2,'0')}-${String(rec.day).padStart(2,'0')}`;
+  const set = _loadAutoSnapDismissed(); set.add(day);
+  try { localStorage.setItem(_autoSnapDismissKey(), JSON.stringify([...set])); } catch (_) {}
+}
+function MergeAutoSnapshots() {
+  const snaps = ST.autoSnapshots || [];
+  if (!snaps.length) return 0;
+  const dismissed = _loadAutoSnapDismissed();
+  const key = r => `${r.year}-${String(r.month).padStart(2,'0')}-${String(r.day || 0).padStart(2,'0')}`;
+  const have = new Set(ST.monthly.filter(r => r.day).map(key));
+  let added = 0;
+  for (const sn of snaps) {
+    const day = String(sn.day || '');
+    const [y, m, d] = day.split('-').map(Number);
+    if (!y || !m || !d || have.has(day) || dismissed.has(day)) continue;
+    const accounts = {};
+    for (const [k, v] of Object.entries(sn.accounts || {})) accounts[k] = Number(v) || 0;
+    ST.monthly.push({ id: 'auto_' + day, year: y, month: m, day: d, accounts, auto: true });
+    have.add(day); added++;
+  }
+  if (added) saveMonthly();
+  return added;
+}
 async function FetchAutoSnapshots() {
   if (!(window.MyPMApi && MyPMApi.isAuthenticated && MyPMApi.isAuthenticated()
         && typeof MyPMApi.getAccountSnapshots === 'function')) return;
   try {
     const r = await MyPMApi.getAccountSnapshots(MarketCore.cfg.snapKey);
     ST.autoSnapshots = (r && r.snapshots) || [];
-    RenderChart();
+    if (MergeAutoSnapshots()) {
+      RenderChart();
+      RenderRecordsList();
+      try { Render(); } catch (_) {}
+    }
   } catch (_) { /* 자동기록 없음/오프라인 — 무시 */ }
+}
+// 기록 → 차트 x (월 눈금 = 그 달 말일, 일자가 있으면 그 달 안에서 비례 — 주간 기록이 한 점에 겹치지 않게)
+function _recX(r) {
+  if (!r.day) return r.year * 12 + r.month;
+  const dim = new Date(r.year, r.month, 0).getDate();
+  return r.year * 12 + r.month - 1 + Math.min(r.day, dim) / dim;
 }
 
 // x = year*12+month (선형, 시간 비례). 정수 → "YYYY.MM" 라벨.
@@ -959,16 +1006,7 @@ function RenderChart() {
   const _activeForChart = ST.accounts.filter(a => a.active !== false);
   const _activeChartIds = _activeForChart.map(a => a.id);
 
-  // 자동 주간 스냅샷 → 분수 x 로 월 눈금 사이 배치.
-  const autoData = (ST.autoSnapshots || []).map(s => {
-    const [y, m, d] = String(s.day).split('-').map(Number);
-    if (!y || !m) return null;
-    const dim = new Date(y, m, 0).getDate();
-    return { x: y * 12 + m + (Math.max(1, d || 1) - 1) / dim,
-             y: _activeForChart.reduce((sum, a) => sum + (Number(s.accounts[a.id]) || 0), 0) };
-  }).filter(Boolean);
-
-  if (!ST.monthly.length && !autoData.length) {
+  if (!ST.monthly.length) {
     if (ST.chartInstance) { ST.chartInstance.destroy(); ST.chartInstance = null; }
     canvas.style.display = 'none';
     if (empty) empty.style.display = '';
@@ -977,9 +1015,9 @@ function RenderChart() {
   canvas.style.display = '';
   if (empty) empty.style.display = 'none';
 
-  const sorted = [...ST.monthly].sort((a, b) => a.year !== b.year ? a.year - b.year : a.month - b.month);
+  const sorted = [...ST.monthly].sort((a, b) => _recX(a) - _recX(b));
   const evalData = sorted.map(r => ({
-    x: r.year * 12 + r.month,
+    x: _recX(r),
     y: _activeForChart.reduce((s, a) => s + (Number(r.accounts[a.id]) || 0), 0)
   }));
 
@@ -988,8 +1026,8 @@ function RenderChart() {
     .filter(t => _activeChartIds.includes(t.accId))
     .sort((a, b) => (a.date || '') < (b.date || '') ? -1 : 1);
   const depData = sorted.map(r => {
-    const cutoff = `${r.year}-${String(r.month).padStart(2,'0')}-31`;
-    return { x: r.year * 12 + r.month,
+    const cutoff = `${r.year}-${String(r.month).padStart(2,'0')}-${r.day ? String(r.day).padStart(2,'0') : '31'}`;
+    return { x: _recX(r),
              y: txns.filter(t => (t.date || '') <= cutoff).reduce((s, t) => s + (t.type === 'withdraw' ? -Number(t.amount) : Number(t.amount)), 0) };
   });
 
@@ -997,9 +1035,6 @@ function RenderChart() {
     { label: '누적 입금액', data: depData, borderColor: '#2e7d32', backgroundColor: 'rgba(46,125,50,0.15)', fill: true, tension: 0.2, pointRadius: 2 },
     { label: '평가총액', data: evalData, borderColor: '#81c784', backgroundColor: 'rgba(129,199,132,0.15)', fill: true, tension: 0.2, pointRadius: 2 }
   ];
-  if (autoData.length) {
-    datasets.push({ label: '자동기록', data: autoData, borderColor: '#3b82f6', borderDash: [3, 3], pointRadius: 2, fill: false, tension: 0.2 });
-  }
 
   if (ST.chartInstance) ST.chartInstance.destroy();
   ST.chartInstance = new Chart(canvas, {
@@ -1135,7 +1170,7 @@ function RenderRecordsList() {
     const total = ST.accounts.reduce((s, a) => s + (Number(rec.accounts[a.id]) || 0), 0);
     const cells = ST.accounts.map(a => `<span class="amount">${CFG.fmt.money(Number(rec.accounts[a.id])||0)}</span>`).join('');
     return `<div class="records-row" style="grid-template-columns:${cols}">
-      <span>${dateLabel}</span>
+      <span>${dateLabel}${rec.auto ? ' <span class="rec-auto-badge" title="서버 자동기록">자동</span>' : ''}</span>
       ${cells}
       <span class="total">${CFG.fmt.money(total)}</span>
       <span>
