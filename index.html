@@ -3081,7 +3081,7 @@ registerMobileTooltipDismiss();
     <div class="txn-form">
       <label>
         <span>계좌</span>
-        <select id="txnAccount"></select>
+        <select id="txnAccount" onchange="updateTxnAnseVisibility()"></select>
       </label>
       <label>
         <span>구분</span>
@@ -3119,7 +3119,7 @@ registerMobileTooltipDismiss();
     <div class="modal-header">
       <div>
         <h2>계좌이전</h2>
-        <div class="modal-subtitle">이전 계좌/이전받을 계좌와 이전할 원금·안세공을 입력하세요</div>
+        <div class="modal-subtitle">이전 계좌/이전받을 계좌와 이전할 원금·이전 총액을 입력하세요</div>
       </div>
       <button class="close-btn" onclick="closeTransferEditor()" aria-label="닫기">×</button>
     </div>
@@ -3132,13 +3132,13 @@ registerMobileTooltipDismiss();
       <div class="transfer-section-title">이전일 기준 현황 (이전 계좌)</div>
       <div class="transfer-info-grid">
         <span>원금</span><span id="tr_date_prin">-</span>
-        <span>안세공</span><span id="tr_date_anse">-</span>
+        <span class="tr-anse-cell">안세공</span><span class="tr-anse-cell" id="tr_date_anse">-</span>
       </div>
     </div>
     <div class="txn-form">
       <label><span>이전할 원금 (원)</span><input type="text" id="transferPrin" inputmode="numeric" oninput="liveKRWInput(this); updateTransferRemaining()"></label>
-      <label><span>이전할 안세공 (원)</span><input type="text" id="transferAnse" inputmode="numeric" oninput="liveKRWInput(this); updateTransferRemaining()"></label>
-      <label><span>이전 후 남는 안세공 (원)</span><input type="text" id="transferAnseRemain" inputmode="numeric" oninput="liveKRWInput(this); updateTransferRemaining()"></label>
+      <label id="transferAnseRow"><span>받는 계좌 안세공 (원)</span><input type="text" id="transferAnse" inputmode="numeric" oninput="liveKRWInput(this); updateTransferRemaining()"></label>
+      <label id="transferAnseRemainRow"><span>이전 후 남는 안세공 (원)</span><input type="text" id="transferAnseRemain" inputmode="numeric" oninput="liveKRWInput(this); updateTransferRemaining()"></label>
       <label><span>이전 총액 (원금+운용수익, 원)</span><input type="text" id="transferTotal" inputmode="numeric" placeholder="비우면 원금과 같음" oninput="liveKRWInput(this)"></label>
       <label id="transferMoveHistoryRow"><span>투자기록 이전</span>
         <select id="transferMoveHistory">
@@ -3163,7 +3163,7 @@ registerMobileTooltipDismiss();
       <div class="transfer-section-title">이전 후 남는 현황 (이전 계좌)</div>
       <div class="transfer-info-grid is-remain">
         <span>남는 원금</span><span id="tr_rem_prin">-</span>
-        <span>남는 안세공</span><span id="tr_rem_anse">-</span>
+        <span class="tr-anse-cell">남는 안세공</span><span class="tr-anse-cell" id="tr_rem_anse">-</span>
       </div>
     </div>
     <div class="modal-actions">
@@ -4261,7 +4261,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.752';
+const APP_VERSION = 'MyGP v0.753';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -4774,6 +4774,33 @@ function getTotalCash() {
 // ===== 입출금 내역 저장/불러오기 =====
 // 데이터 구조: depositData = { transactions: [{ id, accId, date, amount }] }
 //   amount 양수 = 입금, 음수 = 출금
+// ISA 는 세공·안세공 개념이 없음 — 예전 기록에 남은 ISA 안세공을 정리한다 (멱등).
+//  1) ISA→연금 이전의 '이전 총액'이 비어 있으면, ISA 출금기록의 안세공 감소분(예전 방식으로 기록된 이전 총액)으로 채움
+//  2) ISA 기록의 안세공 값 삭제, 안세공만 있던 0원 기록은 삭제
+var _isaAnseMigrated;  // var·초기값 없음: loadDeposits() 가 이 줄보다 먼저 실행되므로 덮어쓰지 않게
+function _migrateIsaAnse(txns) {
+  const isIsa = id => { try { return isIsaAccount(id); } catch (_) { return id === 'isa' || id === 'wife_isa'; } };
+  for (const f of txns) {
+    if (f.transfer?.role !== 'from' || !isIsa(f.accId)) continue;
+    const prin = Math.abs(Number(f.amount) || 0);
+    const est = -(Number(f.anse) || 0);
+    if (Number(f.transfer.total) > 0 || est <= prin) continue;
+    const to = txns.find(x => x.transfer?.role === 'to' && x.accId === f.transfer.toAccId
+      && x.date === f.date && x.transfer.fromAccId === f.accId);
+    f.transfer.total = est;
+    if (to) to.transfer.total = est;
+    _isaAnseMigrated = true;
+  }
+  const out = [];
+  for (const t of txns) {
+    if (isIsa(t.accId) && t.anse) {
+      delete t.anse; _isaAnseMigrated = true;
+      if (!t.amount && !t.transfer) continue;   // 안세공만 있던 0원 기록
+    }
+    out.push(t);
+  }
+  return out;
+}
 function loadDeposits() {
   const empty = { transactions: [] };
   try {
@@ -4794,7 +4821,7 @@ function loadDeposits() {
           ...(t.autoFromPlan ? { autoFromPlan: t.autoFromPlan } : {})
         }))
         .filter(t => t.accId && t.date && (t.amount !== 0 || t.anse));
-      return { transactions: txns };
+      return { transactions: _migrateIsaAnse(txns) };
     }
 
     // 구형식(연도·계좌별 행렬) 마이그레이션: 각 (accId, year)의 금액을 year-12-31 날짜의 거래로 변환
@@ -4836,7 +4863,7 @@ function getAccountNetTotal(accId) {
 
 // ===== 돈의 출처 (세공 / 퇴직금 / 안세공) =====
 // - DC 계좌: 입금 원금 전부 = 퇴직금, 출금은 퇴직금 → 운용수익 순으로 차감
-// - ISA: 연금계좌가 아니므로 출처 집계 대상 아님 (ISA→연금 이전분은 받는 연금계좌에서 집계)
+// - ISA: 연금계좌가 아니므로 세공·안세공 개념 없음 (ISA→연금 이전분은 받는 연금계좌에서 '이전 총액'으로 집계)
 // - 개인연금·IRP(추가계좌 포함): 입금 시 세공 = 입금액 − 안세공. 출금은 안세공 → 세공 → 운용수익 순으로 차감
 // 입금 원금 총합과 (세공+퇴직금+안세공)은 일치하지 않을 수 있음 (ISA 수익이 붙어 이전된 경우 등).
 function isIsaAccount(accId) {
@@ -4844,7 +4871,8 @@ function isIsaAccount(accId) {
   if (DC_ACC_IDS.has(accId) || ACCOUNTS.some(a => a.id === accId)) return false;
   return /ISA/i.test(getAccName(accId) || '');
 }
-function getAccFundSources(accId, endDate, includeIsa) {
+const _noIsa = ids => ids.filter(id => !isIsaAccount(id));
+function getAccFundSources(accId, endDate) {
   const txns = depositData.transactions.filter(t => t.accId === accId && (!endDate || (t.date || '') <= endDate));
   const net = txns.reduce((s, t) => s + (Number(t.amount) || 0), 0);
   if (DC_ACC_IDS.has(accId)) {
@@ -4855,7 +4883,7 @@ function getAccFundSources(accId, endDate, includeIsa) {
       .forEach(t => { retire = Math.max(0, retire + (Number(t.amount) || 0)); });
     return { segong: 0, retire, anse: 0 };
   }
-  if (!includeIsa && isIsaAccount(accId)) return { segong: 0, retire: 0, anse: 0 };
+  if (isIsaAccount(accId)) return { segong: 0, retire: 0, anse: 0 };  // ISA: 세공·안세공 없음
   // 날짜순으로 재생. 일반 출금은 안세공 → 세공 → 운용수익 순으로 차감 (운용수익분은 원금 출처에 영향 없음).
   // 계좌이전(from/to)은 기록된 안세공 증감을 그대로 쓰고, 나머지 금액을 세공으로 본다.
   const sorted = txns.slice().sort((x, y) =>
@@ -4865,16 +4893,9 @@ function getAccFundSources(accId, endDate, includeIsa) {
     const amt = Number(t.amount) || 0;
     const tAnse = Number(t.anse) || 0;
     if (t.transfer || amt >= 0) {
-      // ISA→연금 이전: 기록된 amount 는 ISA 원금뿐이라 실제 이전 총액(원금+ISA 수익)은
-      // 짝이 되는 ISA 출금(from) 기록의 안세공 감소분으로 알 수 있다. 세공 = 이전 총액 − 안세공.
+      // 계좌이전 받음: 기록된 amount 는 원금뿐이라 실제 유입은 '이전 총액'(원금+운용수익). 세공 = 이전 총액 − 안세공.
       let inflow = amt;
-      if (t.transfer?.role === 'to' && Number(t.transfer.total) > amt) {
-        inflow = Number(t.transfer.total);   // 사용자가 입력한 이전 총액(원금+운용수익)
-      } else if (t.transfer?.role === 'to' && isIsaAccount(t.transfer.fromAccId)) {
-        const pair = depositData.transactions.find(x => x.transfer?.role === 'from'
-          && x.accId === t.transfer.fromAccId && x.date === t.date && x.transfer.toAccId === t.accId);
-        inflow = Math.max(amt, -(Number(pair?.anse) || 0));
-      }
+      if (t.transfer?.role === 'to' && Number(t.transfer.total) > amt) inflow = Number(t.transfer.total);
       anse += tAnse;
       segong += inflow - tAnse;
       if (anse < 0) { segong += anse; anse = 0; }
@@ -5144,7 +5165,7 @@ function renderDepositList() {
       const amt = Number(t.amount) || 0;
       const amountCls = amt >= 0 ? 'pos' : 'neg';
       const amountStr = (amt >= 0 ? '+' : '−') + Math.abs(amt).toLocaleString('ko-KR') + ' 원';
-      const anseBadge = (t.anse && Number(t.anse) !== 0)
+      const anseBadge = (t.anse && Number(t.anse) !== 0 && !isIsaAccount(t.accId))
         ? `<span class="txn-anse-badge">안세공 ${Number(t.anse).toLocaleString('ko-KR')}원</span>` : '';
       const transferBadge = t.transfer
         ? `<span class="txn-anse-badge" style="background:#eef2ff;color:#3730a3">계좌이전${t.transfer.inherit?.length ? ' · 입금기록 계승' : ''}</span>` : '';
@@ -5223,7 +5244,7 @@ function applyAutoDeposits() {
     const startY = plan.startYear || curY, startM = plan.startMonth || 1, startD = plan.startDay || 1;
     const endY   = plan.endYear   || curY + 30, endM = plan.endMonth   || 12, endD   = plan.endDay   || 1;
     const amt    = (plan.monthlyAmt  || 0) * 10000;  // 만원 → 원
-    const anse   = (plan.monthlyAnse || 0) * 10000;
+    const anse   = isIsaAccount(plan.accId) ? 0 : (plan.monthlyAnse || 0) * 10000;
     if (amt <= 0) continue;
     const startT = new Date(startY, startM-1, startD).getTime();
     const endT   = new Date(endY,   endM-1,   endD).getTime();
@@ -5278,7 +5299,9 @@ function _autoAddMonthlyRecord(year, month) {
 
 // ===== 입출금 추가 서브 모달 =====
 function updateTxnAnseVisibility() {
-  const isDeposit = document.getElementById('txnType').value === 'deposit';
+  // ISA 는 안세공 없음 → 입력칸 숨김
+  const isDeposit = document.getElementById('txnType').value === 'deposit'
+    && !isIsaAccount(document.getElementById('txnAccount').value);
   document.getElementById('txnAnseRow').style.display  = isDeposit ? '' : 'none';
   document.getElementById('txnAnseHint').style.display = isDeposit ? '' : 'none';
   if (!isDeposit) document.getElementById('txnAnse').value = '';
@@ -5330,7 +5353,7 @@ function saveTxn() {
   const rawAmt = String(document.getElementById('txnAmount').value || '').replace(/[^\d]/g, '');
   const amount = Number(rawAmt);
   const rawAnse = String(document.getElementById('txnAnse').value || '').replace(/[^\d]/g, '');
-  const anse = type === 'deposit' ? (Number(rawAnse) || 0) : 0;
+  const anse = type === 'deposit' && !isIsaAccount(accId) ? (Number(rawAnse) || 0) : 0;
 
   if (!accId || !getActiveAccounts().find(a => a.id === accId)) { alert('계좌를 선택해 주세요.'); return; }
   if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) { alert('유효한 입출금일을 선택해 주세요.'); return; }
@@ -5428,6 +5451,7 @@ function openTransferEditor(editTxnId) {
   document.getElementById('trRemainSection').style.display   = 'none';
   updateTransferRemaining();
   fromEl.onchange = () => { _trInheritSel = {}; updateTransferRemaining(); };
+  toEl.onchange = () => updateTransferRemaining();
   document.getElementById('transferEditorModal').classList.add('open');
 }
 
@@ -5463,12 +5487,12 @@ function _setTransferEditMode(on) {
   ['transferFrom', 'transferTo', 'transferDate', 'transferPrin', 'transferAnseRemain']
     .forEach(id => { const el = document.getElementById(id); if (el) el.disabled = on; });
   const mh = document.getElementById('transferMoveHistoryRow'); if (mh) mh.style.display = on ? 'none' : '';
-  const ar = document.getElementById('transferAnseRemain'); if (ar) ar.closest('label').style.display = on ? 'none' : '';
+  _trApplyIsaVisibility();
   const h2 = document.querySelector('#transferEditorModal h2'); if (h2) h2.textContent = on ? '계좌이전 편집' : '계좌이전';
   const sub = document.querySelector('#transferEditorModal .modal-subtitle');
   if (sub) sub.textContent = on
     ? '계좌·이전일·원금은 고정 — 이전 총액, 받는 계좌 안세공, 입금기록 계승을 수정합니다'
-    : '이전 계좌/이전받을 계좌와 이전할 원금·안세공을 입력하세요';
+    : '이전 계좌/이전받을 계좌와 이전할 원금·이전 총액을 입력하세요';
 }
 
 // 이전 계좌의 계승 후보 입금기록 (최신순). 받은 계좌이전에 계승 기록이 있으면 그 항목들로 펼친다.
@@ -5579,8 +5603,19 @@ function closeTransferEditor() {
 function handleTransferBackdropClick(e) {
   if (e.target.id === 'transferEditorModal') closeTransferEditor();
 }
+// ISA 는 안세공 없음: 보내는 계좌가 ISA 면 이전 계좌 안세공 칸, 받는 계좌가 ISA 면 받는 안세공 칸을 숨김
+function _trApplyIsaVisibility() {
+  const fromIsa = isIsaAccount(document.getElementById('transferFrom').value);
+  const toIsa   = isIsaAccount(document.getElementById('transferTo').value);
+  const ar = document.getElementById('transferAnseRemainRow');
+  if (ar) ar.style.display = (_trEdit || fromIsa) ? 'none' : '';
+  const ta = document.getElementById('transferAnseRow');
+  if (ta) ta.style.display = toIsa ? 'none' : '';
+  document.querySelectorAll('#transferEditorModal .tr-anse-cell').forEach(el => { el.style.display = fromIsa ? 'none' : ''; });
+}
 function updateTransferRemaining() {
   if (!_trEdit) { _trInheritSel = {}; renderTransferInherit(true); }
+  _trApplyIsaVisibility();
   const from = document.getElementById('transferFrom').value;
   const date = document.getElementById('transferDate').value;
   const trPrin = Number(String(document.getElementById('transferPrin').value || '').replace(/[^\d]/g, '')) || 0;
@@ -5593,7 +5628,7 @@ function updateTransferRemaining() {
   if (from && date) {
     const txns = depositData.transactions.filter(t => t.accId === from && t.date <= date);
     const prin = txns.filter(t => Number(t.amount) > 0).reduce((s, t) => s + Number(t.amount), 0);
-    const anse = Math.max(0, txns.reduce((s, t) => s + (Number(t.anse) || 0), 0));
+    const anse = isIsaAccount(from) ? 0 : Math.max(0, txns.reduce((s, t) => s + (Number(t.anse) || 0), 0));
     const fmt = v => Math.round(v).toLocaleString('ko-KR') + ' 원';
     document.getElementById('tr_date_prin').textContent = fmt(prin);
     document.getElementById('tr_date_anse').textContent = fmt(anse);
@@ -5653,11 +5688,13 @@ function saveTransferTxn() {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { alert('유효한 이전일을 선택해 주세요.'); return; }
   if (!trPrin || trPrin <= 0) { alert('이전할 원금을 입력해 주세요.'); return; }
   const fromTxns = depositData.transactions.filter(t => t.accId === fromAccId && t.date <= date);
-  const fromAnse = Math.max(0, fromTxns.reduce((s, t) => s + (Number(t.anse) || 0), 0));
-  const trAnse = trAnseRaw === '' ? 0 : Number(trAnseRaw.replace(/[^\d]/g, ''));
-  const anseRemain = anseRemainRaw === '' ? fromAnse : Number(anseRemainRaw.replace(/[^\d]/g, ''));
+  // ISA 는 안세공 없음: ISA 에서 보내면 안세공 감소 없음, ISA 로 받으면 받는 안세공 0
+  const fromAnse = isIsaAccount(fromAccId) ? 0 : Math.max(0, fromTxns.reduce((s, t) => s + (Number(t.anse) || 0), 0));
+  const trAnse = (trAnseRaw === '' || isIsaAccount(toAccId)) ? 0 : Number(trAnseRaw.replace(/[^\d]/g, ''));
+  const anseRemain = (anseRemainRaw === '' || isIsaAccount(fromAccId)) ? fromAnse : Number(anseRemainRaw.replace(/[^\d]/g, ''));
   if (isNaN(trAnse) || trAnse < 0) { alert('이전할 안세공은 0 이상이어야 합니다.'); return; }
-  if (trAnse > trPrin) { alert(`이전할 안세공(${trAnse.toLocaleString()})이 이전 원금(${trPrin.toLocaleString()})을 초과할 수 없습니다.`); return; }
+  const _trTotalChk = Number(String(document.getElementById('transferTotal').value || '').replace(/[^\d]/g, '')) || 0;
+  if (trAnse > Math.max(trPrin, _trTotalChk)) { alert(`받는 계좌 안세공(${trAnse.toLocaleString()})이 이전 금액을 초과할 수 없습니다.`); return; }
   if (isNaN(anseRemain) || anseRemain < 0) { alert('이전 후 남는 안세공은 0 이상이어야 합니다.'); return; }
   if (anseRemain > fromAnse) { alert(`이전 후 남는 안세공(${anseRemain.toLocaleString()})이 현재 안세공(${fromAnse.toLocaleString()})보다 클 수 없습니다.`); return; }
   const fromAnseDelta = Math.round(fromAnse - anseRemain);
@@ -5690,7 +5727,7 @@ function saveTransferEdit() {
   const prin = Math.abs(Number(to.amount) || 0);
   const total = Number(String(document.getElementById('transferTotal').value || '').replace(/[^\d]/g, '')) || 0;
   if (total && total < prin) { alert('이전 총액은 이전 원금보다 작을 수 없습니다.'); return; }
-  const anse = Number(String(document.getElementById('transferAnse').value || '').replace(/[^\d]/g, '')) || 0;
+  const anse = isIsaAccount(to.accId) ? 0 : Number(String(document.getElementById('transferAnse').value || '').replace(/[^\d]/g, '')) || 0;
   if (anse > Math.max(prin, total)) { alert('받는 계좌 안세공이 이전 총액보다 클 수 없습니다.'); return; }
   const inherit = _collectTransferInherit(prin);
   if (inherit === null) return;
@@ -5980,6 +6017,11 @@ document.addEventListener('keydown', (e) => {
 
 // 금액 입력란 자동 콤마 포맷
 document.addEventListener('DOMContentLoaded', () => {
+  if (_isaAnseMigrated) {
+    try { createLocalBackup('before-isa-anse-cleanup'); } catch (_) {}
+    _isaAnseMigrated = false;
+    saveDeposits();
+  }
   const amt = document.getElementById('txnAmount');
   if (amt) {
     amt.addEventListener('input', (ev) => {
@@ -6046,7 +6088,7 @@ function renderAccSummary() {
       .reduce((s, t) => s + Number(t.amount), 0);
 
   // 안세공 (원): 해당 계좌 전체 anse 합
-  const getAnse = (accId) =>
+  const getAnse = (accId) => isIsaAccount(accId) ? 0 :
     Math.max(0, depositData.transactions
       .filter(t => t.accId === accId)
       .reduce((s, t) => s + (Number(t.anse) || 0), 0));
@@ -6503,6 +6545,7 @@ function importFromFile(event) {
               ...(t.transfer && typeof t.transfer === 'object' ? { transfer: t.transfer } : {})
             }))
             .filter(t => t.accId && t.date && (t.amount !== 0 || t.anse));
+          newDeposits.transactions = _migrateIsaAnse(newDeposits.transactions);
         } else if (Array.isArray(src.deposits.years) && src.deposits.entries) {
           // 구형식 → 신형식 변환
           for (const acc of ACCOUNTS) {
@@ -9395,6 +9438,7 @@ function isActualCell(accId, year) {
 // Cumulative anse deposits for accId list up to end of year, in 백만원 (integer)
 function getActualAnseManwon(accIds, year) {
   const end = `${year}-12-31`;
+  accIds = _noIsa(accIds);   // ISA: 안세공 없음
   const won = Math.max(0, depositData.transactions
     .filter(t => accIds.includes(t.accId) && typeof t.date === 'string' && t.date <= end)
     .reduce((s, t) => s + (Number(t.anse) || 0), 0));
@@ -9630,7 +9674,7 @@ function getMonthlyPlanIncrManwon(accId, year) {
 
 // Monthly/annual plan anse increment for accId in a specific year (만원)
 function getMonthlyPlanAnseIncrManwon(accId, year) {
-  let v = (annualPlan.monthlyPlans || [])
+  let v = isIsaAccount(accId) ? 0 : (annualPlan.monthlyPlans || [])   // ISA 계획의 안세공은 무시
     .filter(p => p.accId === accId)
     .reduce((s, p) => s + _planPeriodsInYear(p, year) * (p.monthlyAnse || 0), 0);
   for (const t of getIsaTransfers()) {
@@ -9650,6 +9694,7 @@ function getRemainingPlanIncrManwon(accId, year) {
 // "오늘 이후" 발생할 plan 안세공 합계 (만원). currentYear 안세공 sub 의 +남은계획 표시용.
 function getRemainingPlanAnseManwon(accId, year) {
   const today = new Date();
+  if (isIsaAccount(accId)) return 0;
   return (annualPlan.monthlyPlans || [])
     .filter(p => p.accId === accId)
     .reduce((s, p) => s + _planPeriodsAfter(p, year, today) * (p.monthlyAnse || 0), 0);
@@ -10243,7 +10288,7 @@ function renderMonthlyPlanList() {
     sumTotal += totals.total;
     sumRemaining += totals.remaining;
     const badge = p._fromWizard ? '<span class="ob-plan-badge">마법사</span>' : '';
-    const anseStr = (p.monthlyAnse||0) > 0 ? ` · 안세공 ${p.monthlyAnse.toLocaleString('ko-KR')}만` : '';
+    const anseStr = (p.monthlyAnse||0) > 0 && !isIsaAccount(p.accId) ? ` · 안세공 ${p.monthlyAnse.toLocaleString('ko-KR')}만` : '';
     const _cut = planDepositCutoffYear();
     const cutNote = p.endYear < _cut ? ''
       : p.continueAfterWd
@@ -10299,7 +10344,7 @@ function _calcPlanPendingDeposits(plan) {
   const startY = plan.startYear || curY, startM = plan.startMonth || 1, startD = plan.startDay || 1;
   const endY   = plan.endYear   || curY + 30, endM = plan.endMonth || 12, endD = plan.endDay || 1;
   const amt    = (plan.monthlyAmt || 0) * 10000;
-  const anse   = (plan.monthlyAnse || 0) * 10000;
+  const anse   = isIsaAccount(plan.accId) ? 0 : (plan.monthlyAnse || 0) * 10000;
   if (amt <= 0) return [];
   const startT = new Date(startY, startM - 1, startD).getTime();
   const endT   = new Date(endY, endM - 1, endD).getTime();
@@ -10432,7 +10477,7 @@ function _mplanFormDraft() {
     accId: document.getElementById('mplanFormAcc').value,
     frequency: document.getElementById('mplanFormFreq').value || 'monthly',
     monthlyAmt: Number(document.getElementById('mplanFormAmt').value) || 0,
-    monthlyAnse: Number(document.getElementById('mplanFormAnse').value) || 0,
+    monthlyAnse: isIsaAccount(document.getElementById('mplanFormAcc').value) ? 0 : (Number(document.getElementById('mplanFormAnse').value) || 0),
     startYear: sd.y, startMonth: sd.m, startDay: sd.d, endYear: ed.y, endMonth: ed.m, endDay: ed.d,
     ...(document.getElementById('mplanFormContinue')?.checked ? { continueAfterWd: true } : {}),
     ...(_mplanJan1On() ? { annualJan1: true } : {}),
@@ -10450,6 +10495,8 @@ function updateMplanIsaTr() {
   const accId = document.getElementById('mplanFormAcc').value;
   const isIsa = isIsaAccount(accId);
   wrap.style.display = isIsa ? '' : 'none';
+  const anseRow = document.getElementById('mplanFormAnseRow');   // ISA 는 안세공 없음
+  if (anseRow) anseRow.style.display = isIsa ? 'none' : '';
   if (!isIsa) return;
   // 받을 계좌: 같은 사람의 현재 활성 연금계좌(DC·ISA 제외)
   const sel = document.getElementById('mplanIsaTrTo');
@@ -10490,7 +10537,7 @@ function updateMplanIsaTr() {
   info.innerHTML = `만기 예상 잔고 약 <b>${man(B)}만원</b> (예상수익률 ${annualPlan.projRate || 7}%)<br>`
     + `<span style="color:var(--muted)">= 기존 잔고분 ${man(baseOnly)} + 계획 입금분 ${man(B - baseOnly)} `
     + `(이 계획 입금 ${cnt}회 · 원금 ${prinThis.toLocaleString('ko-KR')}만원)</span><br>`
-    + `→ 이전 <b>${man(X)}만원</b> (세공 ${man(seg)} · 안세공 ${man(X - seg)})${B - X > 0.5 ? `, 남는 ${man(B - X)}만원은 0원 처리` : ''}`;
+    + `→ 이전 <b>${man(X)}만원</b> (받는 계좌 세공 ${man(seg)} · 안세공 ${man(X - seg)})${B - X > 0.5 ? `, 남는 ${man(B - X)}만원은 0원 처리` : ''}`;
 }
 
 function closeMplanForm() {
@@ -10503,7 +10550,7 @@ function saveMplanForm() {
   const accId = document.getElementById('mplanFormAcc').value;
   const frequency = document.getElementById('mplanFormFreq').value || 'monthly';
   const monthlyAmt = Number(document.getElementById('mplanFormAmt').value) || 0;
-  const monthlyAnse = Number(document.getElementById('mplanFormAnse').value) || 0;
+  const monthlyAnse = isIsaAccount(accId) ? 0 : (Number(document.getElementById('mplanFormAnse').value) || 0);
   const continueAfterWd = !!document.getElementById('mplanFormContinue')?.checked;
   const startDt = _parseDateInput(document.getElementById('mplanFormStart').value);
   const endDt = _parseDateInput(document.getElementById('mplanFormEnd').value);
@@ -16881,9 +16928,10 @@ async function computeWithdrawalSim() {
   const myB10 = ((myPersonCfg.pensionBenefit10y  ?? wp.pensionBenefit10y ?? 70)) / 100;
   const myB20 = ((myPersonCfg.pensionBenefit20y  ?? wp.pensionBenefit20y ?? 60)) / 100;
   const myB30 = ((myPersonCfg.pensionBenefit30y  ?? wp.pensionBenefit30y ?? 50)) / 100;
-  const activeMyIds = MY_ACC_IDS.filter(id => (appSettings.my?.activeAccIds || MY_ACC_IDS).includes(id));
-  const activeWifeIds = getActiveWifeAccIds();  // 이미 wife extraAccounts 포함
-  const myExtraIds   = (appSettings.my?.extraAccounts || []).filter(e => e.active !== false).map(e => e.id);
+  // ISA 는 연금계좌가 아니므로 인출계획·계좌통합에서 제외 (ISA 만기 이전은 아래 depositPlan 에서 받는/통합 계좌로 반영)
+  const activeMyIds = _noIsa(MY_ACC_IDS.filter(id => (appSettings.my?.activeAccIds || MY_ACC_IDS).includes(id)));
+  const activeWifeIds = _noIsa(getActiveWifeAccIds());  // 이미 wife extraAccounts 포함
+  const myExtraIds   = _noIsa((appSettings.my?.extraAccounts || []).filter(e => e.active !== false).map(e => e.id));
   const wifeExtraIds = activeWifeIds.filter(id => !WIFE_ACC_IDS.includes(id));
   const wifeExtraSet = new Set(wifeExtraIds);
   // 실제 계좌통합으로 생성된 extra 계좌 미리 확인 (allAccIds 구성에 사용)
@@ -16943,9 +16991,9 @@ async function computeWithdrawalSim() {
       }
     }
 
-    // 3) fresh nonDC 총합 (wdcons_my/wife 추가 계좌 포함)
-    const myNonDcIds   = MY_ACC_IDS.filter(id => !DC_ACC_IDS.has(id));
-    const wifeNonDcIds = appSettings.hasWife ? WIFE_ACC_IDS.filter(id => !DC_ACC_IDS.has(id)) : [];
+    // 3) fresh nonDC 총합 (wdcons_my/wife 추가 계좌 포함, ISA 제외)
+    const myNonDcIds   = _noIsa(MY_ACC_IDS.filter(id => !DC_ACC_IDS.has(id)));
+    const wifeNonDcIds = appSettings.hasWife ? _noIsa(WIFE_ACC_IDS.filter(id => !DC_ACC_IDS.has(id))) : [];
     // _wdcMyNonDcIds, _wdcWifeNonDcIds 는 외부 스코프에서 이미 선언됨
     const totalMyAnse      = [...myNonDcIds, ..._wdcMyNonDcIds].reduce((s, id) => s + (comps[id]?.anse    || 0), 0);
     const totalMyRegular   = [...myNonDcIds, ..._wdcMyNonDcIds].reduce((s, id) => s + (comps[id]?.regular || 0), 0);
@@ -17022,14 +17070,14 @@ async function computeWithdrawalSim() {
       } else if (initYr > currentYear) {
         anse = Math.min(getAccAnseWonAt(accId, initYr), total);
       } else {
-        anse = Math.min(getAccFundSources(accId, initEnd, true).anse, total);
+        anse = Math.min(getAccFundSources(accId, initEnd).anse, total);
       }
       let dcPrincipal = 0;
       if (DC_ACC_IDS.has(accId)) {
         if (initYr > currentYear) {
           dcPrincipal = Math.min(getCellManwon(accId, initYr) * 1_000_000, total);
         } else {
-          dcPrincipal = Math.min(getAccFundSources(accId, initEnd, true).retire, total);
+          dcPrincipal = Math.min(getAccFundSources(accId, initEnd).retire, total);
         }
       }
       state[accId] = { anse, dcPrincipal, regular: Math.max(0, total - anse - dcPrincipal), total };
@@ -17091,17 +17139,54 @@ async function computeWithdrawalSim() {
   const _maxYear = _myBY2 > 0 ? _myBY2 + 95 : 2100;
 
   // 적립계획 입금 스케줄 사전계산 (depositWon>0 인 연도만 포함해 페이로드 최소화)
+  // 서버는 totalSimpleMw·anseSimpleMw 의 '비율'만 쓴다 → 여기서는 둘 다 원 단위로 넣어 안세공 비율을 정확히 전달.
   const depositPlan = {};
+  const _addDep = (accId, yr, won, anseWon) => {
+    const byYr = depositPlan[accId] || (depositPlan[accId] = {});
+    const e = byYr[yr] || (byYr[yr] = { depositWon: 0, totalSimpleMw: 0, anseSimpleMw: 0 });
+    e.depositWon += won; e.totalSimpleMw += won; e.anseSimpleMw += Math.max(0, Math.min(won, anseWon));
+  };
+  const _isaTrs = getIsaTransfers();
+  const _isaTrGrow = t => Math.pow(1 + r, _isaTrYearFrac(t.T));
   for (const accId of allAccIds) {
     for (const yr of years) {
-      const depositWon = getMonthlyPlanYearEndValueWon(accId, yr, r);
-      if (depositWon <= 0) continue;
-      (depositPlan[accId] || (depositPlan[accId] = {}))[yr] = {
-        depositWon,
-        totalSimpleMw: getMonthlyPlanIncrManwon(accId, yr),
-        anseSimpleMw:  getMonthlyPlanAnseIncrManwon(accId, yr),
-      };
+      let depositWon = getMonthlyPlanYearEndValueWon(accId, yr, r);
+      let totMw  = getMonthlyPlanIncrManwon(accId, yr);
+      let anseMw = getMonthlyPlanAnseIncrManwon(accId, yr);
+      // ISA 만기 이전 유입분은 아래에서 따로(통합계좌로) 반영 → 계좌 적립분에서 제외
+      for (const t of _isaTrs) {
+        if (t.year !== yr || t.to !== accId) continue;
+        depositWon -= t.X * _isaTrGrow(t);
+        totMw -= t.prinMoved / 10000; anseMw -= t.anse / 10000;
+      }
+      if (depositWon <= 0.5) continue;
+      _addDep(accId, yr, depositWon, totMw > 0 ? depositWon * Math.max(0, anseMw) / totMw : 0);
     }
+  }
+  // ISA 만기 이전(연간계획 ISA 적립계획의 '계좌이전' 설정): 인출 시작 이후 해의 이전은
+  // 통합이 적용돼 있으면 그 사람의 통합계좌(안세공 계좌)로, 아니면 설정한 받는 계좌로 자동 반영.
+  // (인출 시작 전 해의 이전은 받는 계좌의 시작 잔고에 이미 들어 있고, 계좌통합 시 그대로 통합된다)
+  const _isWifeAcc = id => WIFE_ACC_IDS.includes(id) || wifeExtraSet.has(id)
+    || (appSettings.wife?.extraAccounts || []).some(e => e.id === id);
+  const _isaTrDest = to => {
+    const wife = _isWifeAcc(to);
+    const wdc = wife ? _wdcWifeNonDcIds : _wdcMyNonDcIds;
+    if (wdc.includes(to)) return to;
+    if (wdc.length) return wdc[1] || wdc[0];                       // 실제 통합계좌 (안세공 계좌 우선)
+    const consolidated = (wdConsolidated && wdConsolidated.startYear === startYear)
+      || !!(wife ? autoConsolidateLog?.wife : autoConsolidateLog?.my);
+    const pp2 = wife ? 'wife_pension2' : 'pension2';
+    if (consolidated) return pp2;                                 // 가상 통합: 안세공 통합계좌
+    return allAccIds.includes(to) ? to : pp2;
+  };
+  window._wdIsaTrRouting = [];
+  for (const t of _isaTrs) {
+    if (t.year < startYear || !years.includes(t.year) || !(t.X > 0)) continue;
+    const dest = _isaTrDest(t.to);
+    if (!allAccIds.includes(dest)) continue;
+    const won = t.X * _isaTrGrow(t);
+    _addDep(dest, t.year, won, won * (t.anse / t.X));
+    window._wdIsaTrRouting.push({ year: t.year, from: t.from, to: t.to, dest, X: t.X });
   }
 
   const _pcfg = (c) => c ? { np: c.np, gp: c.gp, sp: c.sp } : {};
@@ -17119,7 +17204,7 @@ async function computeWithdrawalSim() {
     periods: wp.periods || [],
     maxYear: _maxYear,
     allAccIds, myWithdrawIds,
-    activeWifeIds: getActiveWifeAccIds(),
+    activeWifeIds: _noIsa(getActiveWifeAccIds()),
     wifeBaseAccIds: WIFE_ACC_IDS,
     wifeExtraIds,
     dcAccIds: [...DC_ACC_IDS],
@@ -18772,8 +18857,8 @@ function buildCellInfoLines(type, yr, accId) {
 // 미래 연도는 올해 값 + 그해까지의 적립계획 안세공 증가분. 연간계획 표·계좌 통합·인출계획 공용.
 function getAccAnseWonAt(accId, year) {
   const cy = new Date().getFullYear();
-  if (year <= cy) return getAccFundSources(accId, `${year}-12-31`, true).anse;
-  const cur = getAccFundSources(accId, `${cy}-12-31`, true).anse;
+  if (year <= cy) return getAccFundSources(accId, `${year}-12-31`).anse;
+  const cur = getAccFundSources(accId, `${cy}-12-31`).anse;
   return Math.max(0, cur + (getCellAnseManwon(accId, year) - getCellAnseManwon(accId, cy)) * 1_000_000);
 }
 
@@ -18782,7 +18867,7 @@ function computeAccComponents(accId, year) {
   const endDate = `${year}-12-31`;
   const currentYear = new Date().getFullYear();
   // 출금 순서: 연금계좌 안세공 → 세공 → 운용수익, DC 퇴직금 → 운용수익 (getAccFundSources)
-  const src = getAccFundSources(accId, endDate, true);
+  const src = getAccFundSources(accId, endDate);
   // 안세공: 미래 연도는 적립계획 안세공까지 반영 (연간계획 표와 동일)
   const anse = DC_ACC_IDS.has(accId) ? 0 : Math.min(getAccAnseWonAt(accId, year), total);
   let dcPrincipal = 0;
@@ -18878,8 +18963,8 @@ function wdPrepStep1Html() {
   const allActive = getActiveAccounts().filter(a => a.id !== 'cash');
   const myExtraIds   = new Set((appSettings.my?.extraAccounts   || []).map(e => e.id));
   const wifeExtraIds = new Set((appSettings.wife?.extraAccounts || []).map(e => e.id));
-  const myAccs   = allActive.filter(a => MY_ACC_IDS.includes(a.id)   || myExtraIds.has(a.id));
-  const wifeAccs = allActive.filter(a => WIFE_ACC_IDS.includes(a.id) || wifeExtraIds.has(a.id));
+  const myAccs   = allActive.filter(a => !isIsaAccount(a.id) && (MY_ACC_IDS.includes(a.id)   || myExtraIds.has(a.id)));
+  const wifeAccs = allActive.filter(a => !isIsaAccount(a.id) && (WIFE_ACC_IDS.includes(a.id) || wifeExtraIds.has(a.id)));
 
   function buildRows(accounts) {
     const endDate = `${currentYear}-12-31`;
@@ -18891,7 +18976,7 @@ function wdPrepStep1Html() {
       // 세공액 = 입금원금 - 안세공 (세액공제 받은 납입액)
       let seGong = 0;
       if (!isDC) {
-        seGong = getAccFundSources(a.id, endDate, true).segong;
+        seGong = getAccFundSources(a.id, endDate).segong;
       }
       return {
         name:    getAccName(a.id),
@@ -18996,8 +19081,8 @@ function wdPrepTab1Html() {
   const allActive = getActiveAccounts().filter(a => a.id !== 'cash');
   const myExtraIds   = new Set((appSettings.my?.extraAccounts   || []).map(e => e.id));
   const wifeExtraIds = new Set((appSettings.wife?.extraAccounts || []).map(e => e.id));
-  const myAccs   = allActive.filter(a => MY_ACC_IDS.includes(a.id)   || myExtraIds.has(a.id));
-  const wifeAccs = allActive.filter(a => WIFE_ACC_IDS.includes(a.id) || wifeExtraIds.has(a.id));
+  const myAccs   = allActive.filter(a => !isIsaAccount(a.id) && (MY_ACC_IDS.includes(a.id)   || myExtraIds.has(a.id)));
+  const wifeAccs = allActive.filter(a => !isIsaAccount(a.id) && (WIFE_ACC_IDS.includes(a.id) || wifeExtraIds.has(a.id)));
 
   const myAgeInfo   = wdPrepAgeInfo('my');
   const wifeAgeInfo = wdPrepAgeInfo('wife');
@@ -19018,7 +19103,7 @@ function wdPrepTab1Html() {
         if (_accMeta?.origSeGong != null) {
           seGong = _accMeta.origSeGong;
         } else {
-          seGong = getAccFundSources(a.id, endDate, true).segong;
+          seGong = getAccFundSources(a.id, endDate).segong;
         }
       }
       const isOn = started.includes(a.id);
@@ -19169,8 +19254,8 @@ function wdPrepStep2Html() {
   if (!comps['pension1'])      comps['pension1']      = {..._zero};
   if (!comps['wife_pension1']) comps['wife_pension1'] = {..._zero};
 
-  const myAllIds   = [...MY_ACC_IDS,   ...myWdConsIds];
-  const wifeAllIds = appSettings.hasWife ? [...WIFE_ACC_IDS, ...wifeWdConsIds] : [];
+  const myAllIds   = [..._noIsa(MY_ACC_IDS),   ...myWdConsIds];   // ISA 는 통합 대상 아님
+  const wifeAllIds = appSettings.hasWife ? [..._noIsa(WIFE_ACC_IDS), ...wifeWdConsIds] : [];
   const myNonDcIds   = myAllIds.filter(id => !DC_ACC_IDS.has(id));
   const wifeNonDcIds = wifeAllIds.filter(id => !DC_ACC_IDS.has(id));
   const myAutoResult   = wdPrepComputeAutoConsolidate(myNonDcIds, comps);
@@ -19540,10 +19625,10 @@ function wdPrepToggleBucket(accId, who, targetBucket) {
     _wdStep2Ctx[savedKey] = Math.max(minA, Math.min(maxA, _wdStep2Ctx[savedKey] || 0));
   };
   _clampAnse(_wdStep2Ctx.myPP1Ids, _wdStep2Ctx.myPP2Ids, _wdStep2Ctx.myKeepIds || [],
-             MY_ACC_IDS, 'savedMyPP1Anse');
+             _noIsa(MY_ACC_IDS), 'savedMyPP1Anse');
   if (appSettings.hasWife)
     _clampAnse(_wdStep2Ctx.wifePP1Ids, _wdStep2Ctx.wifePP2Ids, _wdStep2Ctx.wifeKeepIds || [],
-               WIFE_ACC_IDS, 'savedWifePP1Anse');
+               _noIsa(WIFE_ACC_IDS), 'savedWifePP1Anse');
   const _consModal = document.getElementById('consolidateModal');
   const _inCons = _consModal && _consModal.classList.contains('open');
   const content = document.getElementById(_inCons ? 'consContent' : 'wdPrepContent');
@@ -19615,10 +19700,10 @@ function wdPrepStep2UpdatePreview() {
     set(pp2RegId,  `연금소득세재원: ${fmt(pp2Reg)}백만원`);
   };
 
-  upd(myPP1Ids, myPP2Ids, myKeepIds, MY_ACC_IDS,
+  upd(myPP1Ids, myPP2Ids, myKeepIds, _noIsa(MY_ACC_IDS),
       'wdPrepMyPP1Anse', 'wdPrepMyPP1Reg', 'wdPrepMyPP2Anse', 'wdPrepMyPP2Reg');
   if (appSettings.hasWife && wifePP1Ids)
-    upd(wifePP1Ids, wifePP2Ids, wifeKeepIds, WIFE_ACC_IDS,
+    upd(wifePP1Ids, wifePP2Ids, wifeKeepIds, _noIsa(WIFE_ACC_IDS),
         'wdPrepWifePP1Anse', 'wdPrepWifePP1Reg', 'wdPrepWifePP2Anse', 'wdPrepWifePP2Reg');
 }
 
@@ -19638,8 +19723,8 @@ function wdPrepApplyConsolidate(myPP1AnseMv, wifePP1AnseMv) {
   })();
   if (!comps['pension1'])      comps['pension1']      = {..._zero};
   if (!comps['wife_pension1']) comps['wife_pension1'] = {..._zero};
-  const myNonDcIds   = MY_ACC_IDS.filter(id => !DC_ACC_IDS.has(id));
-  const wifeNonDcIds = appSettings.hasWife ? WIFE_ACC_IDS.filter(id => !DC_ACC_IDS.has(id)) : [];
+  const myNonDcIds   = _noIsa(MY_ACC_IDS.filter(id => !DC_ACC_IDS.has(id)));
+  const wifeNonDcIds = appSettings.hasWife ? _noIsa(WIFE_ACC_IDS.filter(id => !DC_ACC_IDS.has(id))) : [];
   // wdcons_wife 계좌도 포함 (통합 실행 후 재실행 시 올바른 totalWifeAnse 저장을 위해)
   const _wifeWdConsNonDc = appSettings.hasWife
     ? (appSettings.wife?.extraAccounts || [])
@@ -19751,7 +19836,7 @@ function wdPrepExecuteConsolidate() {
   const _endDate  = (_startYr - 1) + '-12-31';
   const _accSeGongW = id => {
     if (DC_ACC_IDS.has(id)) return 0;
-    return getAccFundSources(id, _endDate, true).segong;
+    return getAccFundSources(id, _endDate).segong;
   };
   const myTotalSeGongW   = [...(ctx.myPP1Ids||[]),   ...(ctx.myPP2Ids||[])  ].reduce((s, id) => s + _accSeGongW(id), 0);
   const wifeTotalSeGongW = [...(ctx.wifePP1Ids||[]), ...(ctx.wifePP2Ids||[])].reduce((s, id) => s + _accSeGongW(id), 0);
@@ -19912,10 +19997,10 @@ function wdPrepStep5Html() {
   }
 
   function renderPersonSection(who, sectionLabel) {
-    const allAcc = getActiveAccounts().filter(a =>
+    const allAcc = getActiveAccounts().filter(a => !isIsaAccount(a.id) && (
       who === 'my'
         ? MY_ACC_IDS.includes(a.id) || (appSettings.my?.extraAccounts||[]).some(e => e.id === a.id)
-        : WIFE_ACC_IDS.includes(a.id) || (appSettings.wife?.extraAccounts||[]).some(e => e.id === a.id)
+        : WIFE_ACC_IDS.includes(a.id) || (appSettings.wife?.extraAccounts||[]).some(e => e.id === a.id))
     );
     const visible = allAcc.filter(a => computeAccountValue(a.id) > 0);
     if (visible.length === 0) return '';
@@ -20110,7 +20195,7 @@ function renderConsAutoLog() {
 function renderConsLeftTable(comps) {
   const t = _consTotals;
   const mv = won => Math.round(won / 1_000_000);
-  const consMyIds   = t._consMyIds   || MY_ACC_IDS;
+  const consMyIds   = t._consMyIds   || _noIsa(MY_ACC_IDS);
   const consWifeIds = t._consWifeIds || [];
   let h = `<table class="cons-table"><thead>
     <tr><th>계좌</th><th>구분</th><th>백만원</th></tr></thead><tbody>`;
@@ -21134,7 +21219,7 @@ window.addEventListener('message', e => {
       <input type="text" inputmode="numeric" id="mplanFormAmt" min="0" step="1" placeholder="0">
       <span class="mplan-form-unit">만원</span>
     </div>
-    <div class="mplan-form-row">
+    <div class="mplan-form-row" id="mplanFormAnseRow">
       <label>안세공</label>
       <input type="text" inputmode="numeric" id="mplanFormAnse" min="0" step="1" placeholder="0">
       <span class="mplan-form-unit">만원</span>
