@@ -4277,7 +4277,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.754';
+const APP_VERSION = 'MyGP v0.755';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -8506,19 +8506,26 @@ function buildHoldingsGroupedNarrow(items, colCtx, cashAccountCount, g) {
   const sgn = n => (n > 0 ? '+' : '') ;
   const pct = n => n == null || isNaN(n) ? '-' : sgn(n) + n.toFixed(1) + '%';
   const C = [];   // { h1, h2, main(it), sub(it), cashMain, footMain, footSub }
-  if (g.today) C.push({ h1: '현재가', h2: '오늘 손익',
-    main: it => won(it.price),
-    sub: it => it._dayChangeAmount ? `<span class="${it._dCls2}">${sgn(it._dayChangeAmount)}${formatKRWShort(it._dayChangeAmount)} (${pct(it._dayRate)})</span>` : '-',
-    footSub: c => c.totalDayChange ? `<span class="${c.dayCls}">${sgn(c.totalDayChange)}${formatKRWShort(c.totalDayChange)}</span>` : '-' });
+  // 오늘 손익: PC 화면과 같은 '현재가'(현재가 / 주당 등락(등락률)) + '오늘 손익(원)'
+  if (g.today) {
+    C.push({ h1: '현재가', h2: '',
+      main: it => won(it.price),
+      sub: it => it._dayChangePerShare ? `<span class="${it._dRateCls}">${sgn(it._dayChangePerShare)}${Math.round(it._dayChangePerShare).toLocaleString('ko-KR')}(${sgn(it._dayRate)}${it._dayRate.toFixed(2)}%)</span>` : '' });
+    C.push({ h1: '오늘 손익', h2: '(원)',
+      main: it => it._dayChangeAmount ? `<span class="${it._dCls2}">${sgn(it._dayChangeAmount)}${Math.round(it._dayChangeAmount).toLocaleString('ko-KR')}</span>` : '-',
+      sub: () => '',
+      footMain: c => c.totalDayChange ? `<span class="${c.dayCls}">${sgn(c.totalDayChange)}${Math.round(c.totalDayChange).toLocaleString('ko-KR')}</span>` : '-' });
+  }
+  // 평가: 적응 레벨과 같은 '평가손익/수익률' + '평가금액'
   if (g.eval) {
-    C.push({ h1: '평가금액', h2: '',
-      main: it => formatKRWShort(it.currentValue), sub: () => '',
-      cashMain: c => formatKRWShort(c.totalCash), footMain: c => formatKRWShort(c.totalValue) });
-    C.push({ h1: '총손익', h2: '손익률',
+    C.push({ h1: '평가손익', h2: '수익률',
       main: it => it.hasCost ? `<span class="${_signCls(it.profit)}">${formatKRWShort(it.profit)}</span>` : '-',
       sub: it => it.profitRate == null ? '-' : `<span class="${_signCls(it.profitRate)}">${_pctStr(it.profitRate)}</span>`,
       footMain: c => c.totalCost > 0 ? `<span class="${_signCls(c.totalProfit)}">${formatKRWShort(c.totalProfit)}</span>` : '-',
       footSub: c => c.totalProfitRate == null ? '-' : `<span class="${_signCls(c.totalProfitRate)}">${_pctStr(c.totalProfitRate)}</span>` });
+    C.push({ h1: '평가금액', h2: '',
+      main: it => formatKRWShort(it.currentValue), sub: () => '',
+      cashMain: c => formatKRWShort(c.totalCash), footMain: c => formatKRWShort(c.totalValue) });
   }
   if (g.buy) C.push({ h1: '매입액', h2: '매입단가',
     main: it => it.hasCost ? formatKRWShort(it.cost) : '-', sub: it => it.avgPrice > 0 ? won(it.avgPrice) : '-',
