@@ -4277,7 +4277,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.755';
+const APP_VERSION = 'MyGP v0.756';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -8461,9 +8461,8 @@ function _signCls(n) {
 // 휴대폰(좁은 화면)은 같은 그룹 컬럼을 한 칸 2줄로 합친다 (적응 레벨 압축표 방식).
 const PF_COL_GROUPS = [
   { id: 'today',  label: '오늘 손익', cols: ['price', 'todayPnl'] },
-  { id: 'eval',   label: '평가',      cols: ['value', 'totalPnl', 'pnlRate'] },
-  { id: 'buy',    label: '매입 정보', cols: ['qty', 'avgPrice', 'cost'] },
-  { id: 'weight', label: '비중',      cols: ['weight', 'buyWeight', 'weightDiff'] },
+  { id: 'evalbuy', label: '평가 및 매입정보',
+    cols: ['value', 'totalPnl', 'pnlRate', 'qty', 'avgPrice', 'cost', 'weight', 'buyWeight', 'weightDiff'] },
   { id: 'edit',   label: '편집',      cols: [] },   // 거래·수정·삭제 버튼
 ];
 const PF_COL_GRP_KEY = 'mypm_pf_col_groups_v1';
@@ -8471,8 +8470,8 @@ const PF_NARROW_PX = 600;
 function _pfNarrow() { return window.innerWidth <= PF_NARROW_PX; }
 function getPfColGroups() {
   const narrow = _pfNarrow();
-  const def = narrow ? { today: true, eval: true, buy: false, weight: false, edit: false }
-                     : { today: true, eval: true, buy: true, weight: true, edit: true };
+  const def = narrow ? { today: true, evalbuy: true, edit: false }
+                     : { today: true, evalbuy: true, edit: true };
   try {
     const all = JSON.parse(localStorage.getItem(PF_COL_GRP_KEY) || '{}');
     return { ...def, ...(all[narrow ? 'narrow' : 'wide'] || {}) };
@@ -8517,7 +8516,7 @@ function buildHoldingsGroupedNarrow(items, colCtx, cashAccountCount, g) {
       footMain: c => c.totalDayChange ? `<span class="${c.dayCls}">${sgn(c.totalDayChange)}${Math.round(c.totalDayChange).toLocaleString('ko-KR')}</span>` : '-' });
   }
   // 평가: 적응 레벨과 같은 '평가손익/수익률' + '평가금액'
-  if (g.eval) {
+  if (g.evalbuy) {
     C.push({ h1: '평가손익', h2: '수익률',
       main: it => it.hasCost ? `<span class="${_signCls(it.profit)}">${formatKRWShort(it.profit)}</span>` : '-',
       sub: it => it.profitRate == null ? '-' : `<span class="${_signCls(it.profitRate)}">${_pctStr(it.profitRate)}</span>`,
@@ -8527,10 +8526,10 @@ function buildHoldingsGroupedNarrow(items, colCtx, cashAccountCount, g) {
       main: it => formatKRWShort(it.currentValue), sub: () => '',
       cashMain: c => formatKRWShort(c.totalCash), footMain: c => formatKRWShort(c.totalValue) });
   }
-  if (g.buy) C.push({ h1: '매입액', h2: '매입단가',
+  if (g.evalbuy) C.push({ h1: '매입액', h2: '매입단가',
     main: it => it.hasCost ? formatKRWShort(it.cost) : '-', sub: it => it.avgPrice > 0 ? won(it.avgPrice) : '-',
     footMain: c => c.totalCost > 0 ? formatKRWShort(c.totalCost) : '-' });
-  if (g.weight) C.push({ h1: '비중', h2: '비중차이',
+  if (g.evalbuy) C.push({ h1: '비중', h2: '비중차이',
     main: it => it._curWeight.toFixed(1) + '%',
     sub: it => it.hasCost ? `<span class="${_signCls(it._diff)}">${sgn(it._diff)}${it._diff.toFixed(1)}%</span>` : '-',
     cashMain: c => c.cashWeight.toFixed(1) + '%', footMain: c => c.totalValue > 0 ? '100%' : '-' });
