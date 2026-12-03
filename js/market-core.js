@@ -719,6 +719,60 @@ function DisplayDerived() {
   } catch (_) { return null; }
 }
 
+// ── 포트폴리오 컬럼 그룹 버튼 (MyPM 과 같은 구성·같은 저장키 — 버튼 상태 세 앱 공유, 기기별) ──
+const MK_COL_GROUPS = [
+  { id: 'today',   label: '오늘 손익' },
+  { id: 'evalbuy', label: '평가 및 매입정보' },
+  { id: 'edit',    label: '편집' },
+];
+const MK_COL_GRP_KEY = 'mypm_pf_col_groups_v1';
+function getMkColGroups() {
+  const def = { today: true, evalbuy: true, edit: false };
+  try { const all = JSON.parse(localStorage.getItem(MK_COL_GRP_KEY) || '{}'); return { ...def, ...(all.groups || {}) }; }
+  catch (_) { return def; }
+}
+function ToggleMkColGroup(gid) {
+  const cur = getMkColGroups(); cur[gid] = !cur[gid];
+  try { localStorage.setItem(MK_COL_GRP_KEY, JSON.stringify({ groups: cur })); } catch (_) {}
+  Render();
+}
+function MkGroupBar(g) {
+  return `<div class="pf-grp-bar">${MK_COL_GROUPS.map(x =>
+    `<button type="button" class="pf-grp-btn${g[x.id] ? ' on' : ''}" onclick="ToggleMkColGroup('${x.id}')">${x.label}</button>`).join('')}</div>`;
+}
+// 2줄 그룹 열 — 값 서식은 각 앱의 컬럼 정의(CFG.cols)를 그대로 재사용
+function MarketGroupCols(CFG, g) {
+  const col = id => CFG.cols.find(c => c.id === id);
+  const hd = id => String(col(id).header).replace(/<br>/g, ' ');
+  const wrap = (cls, html) => cls ? `<span class="${cls}">${html}</span>` : html;
+  const C = [];
+  if (g.today) {
+    C.push({ h1: hd('price'), h2: '',
+      main: it => it.price > 0 ? CFG.fmt.price(it.price) : '-',
+      sub: it => it.change || it.changeRate ? wrap(it._crCls, `${it.change ? (it.change > 0 ? '+' : '') + CFG.fmt.price(it.change) : ''}${it.changeRate ? '(' + (it.changeRate > 0 ? '+' : '') + it.changeRate.toFixed(2) + '%)' : ''}`) : '' });
+    C.push({ h1: '오늘 손익', h2: '',
+      main: (it, c) => wrap(it._chCls, col('todayPnl').cell(it, c)),
+      foot: c => wrap(c.dayCls, col('todayPnl').foot(c)) });
+  }
+  if (g.evalbuy) {
+    C.push({ h1: hd('totalPnl'), h2: hd('pnlRate'),
+      main: (it, c) => wrap(it.hasCost ? it._pCls : '', col('totalPnl').cell(it, c)),
+      sub: (it, c) => wrap(it.profitRate != null ? it._pCls : '', col('pnlRate').cell(it, c)),
+      foot: c => wrap(c.deposited > 0 ? c.totPCls : '', col('totalPnl').foot(c)),
+      footSub: c => wrap(c.deposited > 0 ? c.totPCls : '', col('pnlRate').foot(c)) });
+    C.push({ h1: hd('value'), h2: '',
+      main: (it, c) => col('value').cell(it, c), cash: c => col('value').cash(c), foot: c => col('value').foot(c) });
+    C.push({ h1: hd('cost'), h2: hd('avgPrice'),
+      main: (it, c) => col('cost').cell(it, c), sub: (it, c) => col('avgPrice').cell(it, c),
+      foot: c => col('cost').foot(c) });
+    C.push({ h1: hd('weight'), h2: hd('weightDiff'),
+      main: (it, c) => col('weight').cell(it, c),
+      sub: (it, c) => wrap(it.hasCost ? it._dCls : '', col('weightDiff').cell(it, c)),
+      cash: c => col('weight').cash(c), foot: c => col('weight').foot(c) });
+  }
+  return C;
+}
+
 // ── 공유 Render (히어로/컬럼/라벨은 CFG) ──
 function Render() {
   const CFG = MarketCore.cfg;
@@ -892,11 +946,10 @@ function Render() {
   const _totPCls  = pnl >= 0 ? 'diff-positive' : 'diff-negative';
   const _totPSign = pnl >= 0 ? '+' : '';
   const colCtx = { totalCost, totalValue, totalCash, todayPnl, dayCls: _dayCls, deposited, pnl, pnlRate, totPCls: _totPCls, totPSign: _totPSign, cashWeight: _cashWeight };
-  const cols = orderedCols(loadColOrder(CFG.colIds), CFG.cols);
-
-  let tableHtml = `<div class="detail-table-wrap"><table class="detail-table">`
-    + `<thead><tr><th>종목</th>${cols.map(c => `<th>${c.header}</th>`).join('')}<th></th></tr></thead><tbody>`;
-
+  const C = MarketGroupCols(CFG, getMkColGroups());
+  const g = getMkColGroups();
+  const cell = (m, sb) => `<td><div class="cd-main">${m}</div>${sb ? `<div class="cd-sub">${sb}</div>` : ''}</td>`;
+  let rows = '';
   for (const it of items) {
     it._buyWeight = totalCost > 0 ? it.cost / totalCost * 100 : 0;
     it._curWeight = totalValue > 0 ? it.currentValue / totalValue * 100 : 0;
@@ -908,25 +961,24 @@ function Render() {
     it._crCls = it.changeRate > 0 ? 'diff-positive' : (it.changeRate < 0 ? 'diff-negative' : '');
     it._chCls = it.change > 0 ? 'diff-positive' : (it.change < 0 ? 'diff-negative' : '');
     it._dayAmt = it.change * it.qty;
-    tableHtml += `<tr>`
-      + `<td onclick="tOpenTradeModalForTicker('${it.ticker}','${escapeHtml(it.name)}')" style="cursor:pointer"><div class="stock-name">${escapeHtml(it.name)}${it.hasAccounts ? '<span class="account-dot"></span>' : ''}</div><div class="stock-code">${it.ticker}</div></td>`
-      + cols.map(c => `<td ${c.tdAttr ? c.tdAttr(it, colCtx) : ''}>${c.cell(it, colCtx)}</td>`).join('')
-      + `<td style="white-space:nowrap"><button class="tbl-trade-btn" onclick="tOpenTradeModalForTicker('${it.ticker}','${escapeHtml(it.name)}')" title="거래">거래</button><button class="tbl-icon-btn" onclick="OpenAccountModal('${it.ticker}')" title="편집">✏️</button><button class="tbl-icon-btn" onclick="DeleteHolding('${it.ticker}')" title="삭제">🗑️</button></td>`
+    const _nm = escapeHtml(it.name);
+    rows += `<tr><td class="cd-name" onclick="tOpenTradeModalForTicker('${it.ticker}','${_nm}')" title="${it.ticker} · 클릭하여 거래">`
+      + `<div class="cd-main">${_nm}${it.hasAccounts ? '<span class="account-dot"></span>' : ''}</div>`
+      + `<div class="cd-sub">${it.qty.toLocaleString()}주</div></td>`
+      + C.map(c => cell(c.main(it, colCtx), c.sub ? c.sub(it, colCtx) : '')).join('')
+      + (g.edit ? `<td class="cd-act"><button class="tbl-trade-btn" onclick="tOpenTradeModalForTicker('${it.ticker}','${_nm}')" title="거래">거래</button><button class="tbl-icon-btn" onclick="OpenAccountModal('${it.ticker}')" title="편집">✏️</button><button class="tbl-icon-btn" onclick="DeleteHolding('${it.ticker}')" title="삭제">🗑️</button></td>` : '')
       + `</tr>`;
   }
-
   // 현금 행
-  tableHtml += `<tr class="row-cash">`
-    + `<td onclick="OpenCashModal()" class="cash-edit-cell" title="계좌별 현금 입력 (클릭)"><div class="stock-name">${CFG.labels.cashEmoji} 현금 (예수금) <span class="cash-edit-icon">✏️</span>${_cashAccCount ? '<span class="account-dot"></span>' : ''}</div><div class="stock-code">CASH${_cashAccCount ? ' · ' + _cashAccCount + '개 계좌' : ''}</div></td>`
-    + cols.map(c => `<td ${c.cashAttr ? c.cashAttr(colCtx) : ''}>${c.cash ? c.cash(colCtx) : '-'}</td>`).join('')
-    + `<td></td>`
-    + `</tr>`;
-
-  // 합계 행
-  tableHtml += `</tbody><tfoot><tr><td>합계</td>`
-    + cols.map(c => `<td ${c.footAttr ? c.footAttr(colCtx) : ''}>${c.foot ? c.foot(colCtx) : '-'}</td>`).join('')
-    + `<td></td>`
-    + `</tr></tfoot></table></div>`;
+  rows += `<tr class="row-cash"><td class="cd-name" onclick="OpenCashModal()" title="계좌별 현금 입력 (클릭)"><div class="cd-main">${CFG.labels.cashEmoji} 현금 ✏️${_cashAccCount ? '<span class="account-dot"></span>' : ''}</div><div class="cd-sub">예수금${_cashAccCount ? ' · ' + _cashAccCount + '개 계좌' : ''}</div></td>`
+    + C.map(c => cell(c.cash ? c.cash(colCtx) : '-', '')).join('') + (g.edit ? '<td></td>' : '') + `</tr>`;
+  const foot = `<tr><td class="cd-name"><div class="cd-main">합계</div></td>`
+    + C.map(c => cell(c.foot ? c.foot(colCtx) : '', c.footSub ? c.footSub(colCtx) : '')).join('') + (g.edit ? '<td></td>' : '') + `</tr>`;
+  const head = `<tr><th class="cd-th-left"><div>종목명</div><div class="cd-h2">보유수량</div></th>`
+    + C.map(c => `<th><div>${c.h1}</div><div class="cd-h2">${c.h2 || '&nbsp;'}</div></th>`).join('')
+    + (g.edit ? '<th></th>' : '') + `</tr>`;
+  const tableHtml = MkGroupBar(g)
+    + `<div class="detail-table-wrap" style="border:none"><table class="pf-cond-table pf-grp-table"><thead>${head}</thead><tbody>${rows}</tbody><tfoot>${foot}</tfoot></table></div>`;
 
   container.innerHTML = tableHtml
     + `<div class="nk-action-btns">
