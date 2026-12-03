@@ -430,20 +430,45 @@ function DeleteMonthlyRecord(id) {
   RenderChart();
 }
 function OpenDividendModal() {
-  const d = new Date();
-  document.getElementById('DivYear').value  = d.getFullYear();
-  document.getElementById('DivMonth').value = d.getMonth() + 1;
-  if (window.InputUX) InputUX.scanYMChips();
-  ST.editingDivId = null;
-  const saveBtn = document.getElementById('DivSaveBtn');
-  if (saveBtn) saveBtn.textContent = '➕ 추가';
-  const cancelBtn = document.getElementById('DivCancelBtn');
-  if (cancelBtn) cancelBtn.style.display = 'none';
-  RenderDivStockInputs({}, null);
-  ToggleDivMiscForm(false);
-  CancelDivMiscEdit();
+  CloseDivForm();
   RenderDividendLists();
   document.getElementById('DividendModal').classList.add('open');
+}
+// 배당 입력/수정 모달 (MyPM 방식: 목록 위 버튼 → 별도 모달). mode: 'stock' | 'misc'
+function _showDivForm(mode, title, sub) {
+  const st = document.getElementById('DivStockSection');
+  const ms = document.getElementById('DivMiscSection');
+  if (st) st.style.display = mode === 'stock' ? '' : 'none';
+  if (ms) ms.style.display = mode === 'misc' ? '' : 'none';
+  const t = document.getElementById('DivFormTitle'); if (t) t.textContent = title;
+  const u = document.getElementById('DivFormSub');   if (u) u.textContent = sub;
+  if (window.InputUX) InputUX.scanYMChips();
+  document.getElementById('DivFormModal').classList.add('open');
+}
+function _setDivYM(year, month) {
+  document.getElementById('DivYear').value  = year;
+  document.getElementById('DivMonth').value = month;
+}
+function _divCur() { return MarketCore.cfg.market === 'nonk' ? 'USD' : '원'; }
+function OpenDivForm() {
+  ST.editingDivId = null; ST.divMiscEditingId = null;
+  const d = new Date();
+  _setDivYM(d.getFullYear(), d.getMonth() + 1);
+  RenderDivStockInputs({}, null);
+  _showDivForm('stock', '배당 수동 추가', `연·월과 종목별 주당 배당금을 입력하세요 (${_divCur()})`);
+}
+function OpenDivMiscForm() {
+  ST.editingDivId = null; ST.divMiscEditingId = null;
+  const d = new Date();
+  _setDivYM(d.getFullYear(), d.getMonth() + 1);
+  RenderDivMiscInputs();
+  ClearDivMiscInputs();
+  _showDivForm('misc', '기타항목 추가', '종목 없이 계좌별 금액만 기록합니다');
+}
+function CloseDivForm() {
+  ST.editingDivId = null; ST.divMiscEditingId = null;
+  const m = document.getElementById('DivFormModal');
+  if (m) m.classList.remove('open');
 }
 function UpdateAccQty(code, accId, val) {
   ST.divFormShares[code] = ST.divFormShares[code] || {};
@@ -460,81 +485,33 @@ function DeleteDividendRecord(id) {
   const miscLabel = rec.misc ? ` (기타: ${rec.misc.memo || ''})` : '';
   if (!confirm(`${rec.year}년 ${rec.month}월${miscLabel} 배당 기록을 삭제하시겠습니까?`)) return;
   ST.dividends = ST.dividends.filter(r => r.id !== id);
-  if (ST.editingDivId === id) {
-    ST.editingDivId = null;
-    const saveBtn = document.getElementById('DivSaveBtn');
-    if (saveBtn) saveBtn.textContent = '➕ 추가';
-    const cancelBtn = document.getElementById('DivCancelBtn');
-    if (cancelBtn) cancelBtn.style.display = 'none';
-    ClearDividendInputs();
-  }
-  if (ST.divMiscEditingId === id) CancelDivMiscEdit();
+  if (ST.editingDivId === id || ST.divMiscEditingId === id) CloseDivForm();
   saveDividends();
   RenderDividendLists();
 }
 function EditDividendRecord(id) {
   const rec = ST.dividends.find(r => r.id === id);
   if (!rec) return;
-  document.getElementById('DivYear').value = rec.year;
-  document.getElementById('DivMonth').value = rec.month;
-  if (window.InputUX) InputUX.scanYMChips();
+  _setDivYM(rec.year, rec.month);
   if (divRecIsMisc(rec)) {
     ST.editingDivId = null;
-    const stockSaveBtn = document.getElementById('DivSaveBtn');
-    if (stockSaveBtn) stockSaveBtn.textContent = '➕ 추가';
-    const stockCancelBtn = document.getElementById('DivCancelBtn');
-    if (stockCancelBtn) stockCancelBtn.style.display = 'none';
     ST.divMiscEditingId = id;
-    document.getElementById('DivMiscMemo').value = rec.misc.memo || '';
-    ToggleDivMiscForm(true);
     RenderDivMiscInputs(rec.misc.accounts || {});
-    const saveBtn = document.getElementById('DivMiscSaveBtn');
-    if (saveBtn) saveBtn.textContent = '수정 저장';
-    const cancelBtn = document.getElementById('DivMiscCancelBtn');
-    if (cancelBtn) cancelBtn.style.display = '';
-    document.getElementById('DivMiscBody').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    document.getElementById('DivMiscMemo').value = rec.misc.memo || '';
+    _showDivForm('misc', '기타항목 수정', '종목 없이 계좌별 금액만 기록합니다');
     return;
   }
+  ST.divMiscEditingId = null;
   ST.editingDivId = id;
   const perShareMap = (rec.stocksPerShare && Object.keys(rec.stocksPerShare).length > 0) ? rec.stocksPerShare : {};
   const sharesOverride = (rec.stocksShares && Object.keys(rec.stocksShares).length > 0) ? rec.stocksShares : null;
   RenderDivStockInputs(perShareMap, sharesOverride);
-  const saveBtn = document.getElementById('DivSaveBtn');
-  if (saveBtn) saveBtn.textContent = '수정 저장';
-  const cancelBtn = document.getElementById('DivCancelBtn');
-  if (cancelBtn) cancelBtn.style.display = '';
-  const card = document.querySelector('#DividendModal .records-input-card');
-  if (card) card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  _showDivForm('stock', '배당 수정', `연·월과 종목별 주당 배당금을 입력하세요 (${_divCur()})`);
 }
-function CancelDivEdit() {
-  ST.editingDivId = null;
-  const saveBtn = document.getElementById('DivSaveBtn');
-  if (saveBtn) saveBtn.textContent = '➕ 추가';
-  const cancelBtn = document.getElementById('DivCancelBtn');
-  if (cancelBtn) cancelBtn.style.display = 'none';
-  RenderDivStockInputs({}, null);
-}
-function ToggleDivMiscForm(forceOpen) {
-  const body = document.getElementById('DivMiscBody');
-  const btn  = document.getElementById('DivMiscToggleBtn');
-  if (!body) return;
-  const shouldOpen = forceOpen !== undefined ? forceOpen : body.style.display === 'none';
-  if (shouldOpen) {
-    body.style.display = '';
-    if (btn) btn.textContent = '접기 ▴';
-    RenderDivMiscInputs();
-  } else {
-    body.style.display = 'none';
-    if (btn) btn.textContent = '펼치기 ▾';
-  }
-}
+function CancelDivEdit() { CloseDivForm(); }
 function CancelDivMiscEdit() {
-  ST.divMiscEditingId = null;
-  const saveBtn = document.getElementById('DivMiscSaveBtn');
-  if (saveBtn) saveBtn.textContent = '기타항목 추가';
-  const cancelBtn = document.getElementById('DivMiscCancelBtn');
-  if (cancelBtn) cancelBtn.style.display = 'none';
   ClearDivMiscInputs();
+  CloseDivForm();
 }
 function CloseDivStockEdit() {
   document.getElementById('DivStockEditPanel').style.display = 'none';
