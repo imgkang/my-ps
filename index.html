@@ -4278,7 +4278,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.761';
+const APP_VERSION = 'MyGP v0.762';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -6537,6 +6537,8 @@ function importFromFile(event) {
       for (const a of ACCOUNTS) newCashAccounts[a.id] = 0;
       if (src.cashAccounts && typeof src.cashAccounts === 'object') {
         for (const a of ACCOUNTS) newCashAccounts[a.id] = Number(src.cashAccounts[a.id]) || 0;
+        // 사용자가 추가한 계좌(개인연금3·통합계좌 등)의 현금도 보존
+        for (const k of Object.keys(src.cashAccounts)) if (!(k in newCashAccounts)) newCashAccounts[k] = Number(src.cashAccounts[k]) || 0;
       } else if (typeof src.cash === 'number' && src.cash > 0) {
         newCashAccounts[ACCOUNTS[0].id] = src.cash;
       }
@@ -6593,6 +6595,7 @@ function importFromFile(event) {
             const accounts = (r.accounts && typeof r.accounts === 'object' && !Array.isArray(r.accounts)) ? r.accounts : {};
             const cleanAccounts = {};
             for (const a of ACCOUNTS) cleanAccounts[a.id] = Number(accounts[a.id]) || 0;
+            for (const k of Object.keys(accounts)) if (!(k in cleanAccounts)) cleanAccounts[k] = Number(accounts[k]) || 0;
             return {
               id: String(r.id || (Date.now() + Math.random())),
               year: year || 0,
@@ -20765,6 +20768,8 @@ function _applyImportData(data) {
   for (const a of ACCOUNTS) newCashAccounts[a.id] = 0;
   if (src.cashAccounts && typeof src.cashAccounts === 'object') {
     for (const a of ACCOUNTS) newCashAccounts[a.id] = Number(src.cashAccounts[a.id]) || 0;
+    // 사용자가 추가한 계좌(개인연금3·통합계좌 등)의 현금도 보존
+    for (const k of Object.keys(src.cashAccounts)) if (!(k in newCashAccounts)) newCashAccounts[k] = Number(src.cashAccounts[k]) || 0;
   } else if (typeof src.cash === 'number' && src.cash > 0) {
     newCashAccounts[ACCOUNTS[0].id] = src.cash;
   }
