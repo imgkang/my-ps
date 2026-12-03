@@ -4277,7 +4277,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.759';
+const APP_VERSION = 'MyGP v0.760';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -19306,6 +19306,11 @@ function wdPrepComputeAutoConsolidate(nonDcIds, comps) {
   return { pp2Ids, pp1Ids, pp2Total, pp1Total, totalAnse };
 }
 
+// 인출계획 통합 후보용 추가계좌(extraAccounts) — 활성·비ISA 전부(wdcons_* 통합계좌 포함)
+function _wdExtraAccIds(who) {
+  return _noIsa((appSettings[who]?.extraAccounts || []).filter(e => e.active !== false).map(e => e.id));
+}
+
 function wdPrepStep2Html() {
   const startYear = wdPlan?.periods?.[0]?.startYear;
   if (!startYear) return `<p style="color:var(--muted)">인출 구간1 시작연도를 먼저 설정해 주세요.</p>`;
@@ -19320,9 +19325,9 @@ function wdPrepStep2Html() {
   if (appSettings.hasWife)
     for (const id of WIFE_ACC_IDS) comps[id] = computeAccComponents(id, baseYear);
 
-  // 활성화된 통합계좌도 소스 후보에 포함 (재통합 지원)
-  const myWdConsIds   = (appSettings.my?.extraAccounts   || []).filter(e => e.active !== false && e.id.startsWith('wdcons_my_')).map(e => e.id);
-  const wifeWdConsIds = (appSettings.wife?.extraAccounts || []).filter(e => e.active !== false && e.id.startsWith('wdcons_wife_')).map(e => e.id);
+  // 사용자가 추가한 계좌(예: 개인연금3)와 활성화된 통합계좌(재통합)도 소스 후보에 포함. ISA 제외.
+  const myWdConsIds   = _wdExtraAccIds('my');
+  const wifeWdConsIds = appSettings.hasWife ? _wdExtraAccIds('wife') : [];
   for (const id of [...myWdConsIds, ...wifeWdConsIds]) comps[id] = computeAccComponents(id, baseYear);
 
   if (!comps['pension1'])      comps['pension1']      = {..._zero};
@@ -19790,20 +19795,19 @@ function wdPrepApplyConsolidate(myPP1AnseMv, wifePP1AnseMv) {
   const _zero = { anse: 0, dcPrincipal: 0, regular: 0, total: 0 };
   const comps = _wdStep2Ctx?.comps || (() => {
     const c = {};
-    for (const id of MY_ACC_IDS) c[id] = computeAccComponents(id, baseYear);
+    for (const id of [...MY_ACC_IDS, ..._wdExtraAccIds('my')]) c[id] = computeAccComponents(id, baseYear);
     if (appSettings.hasWife)
-      for (const id of WIFE_ACC_IDS) c[id] = computeAccComponents(id, baseYear);
+      for (const id of [...WIFE_ACC_IDS, ..._wdExtraAccIds('wife')]) c[id] = computeAccComponents(id, baseYear);
     return c;
   })();
   if (!comps['pension1'])      comps['pension1']      = {..._zero};
   if (!comps['wife_pension1']) comps['wife_pension1'] = {..._zero};
-  const myNonDcIds   = _noIsa(MY_ACC_IDS.filter(id => !DC_ACC_IDS.has(id)));
-  const wifeNonDcIds = appSettings.hasWife ? _noIsa(WIFE_ACC_IDS.filter(id => !DC_ACC_IDS.has(id))) : [];
+  // 추가계좌(개인연금3 등)도 포함 — 2단계 화면(wdPrepStep2Html)과 같은 후보
+  const myNonDcIds   = _noIsa([...MY_ACC_IDS, ..._wdExtraAccIds('my').filter(id => !id.startsWith('wdcons_my_'))].filter(id => !DC_ACC_IDS.has(id)));
+  const wifeNonDcIds = appSettings.hasWife ? _noIsa([...WIFE_ACC_IDS, ..._wdExtraAccIds('wife').filter(id => !id.startsWith('wdcons_wife_'))].filter(id => !DC_ACC_IDS.has(id))) : [];
   // wdcons_wife 계좌도 포함 (통합 실행 후 재실행 시 올바른 totalWifeAnse 저장을 위해)
   const _wifeWdConsNonDc = appSettings.hasWife
-    ? (appSettings.wife?.extraAccounts || [])
-        .filter(e => e.active !== false && e.id.startsWith('wdcons_wife_') && !DC_ACC_IDS.has(e.id))
-        .map(e => e.id)
+    ? _wdExtraAccIds('wife').filter(id => id.startsWith('wdcons_wife_') && !DC_ACC_IDS.has(id))
     : [];
   const myAnseTotal   = myNonDcIds.reduce((s, id) => s + (comps[id]?.anse    || 0), 0);
   const myRegTotal    = myNonDcIds.reduce((s, id) => s + (comps[id]?.regular || 0), 0);
