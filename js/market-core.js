@@ -136,8 +136,7 @@ function snapPricedAt() {
   try {
     const snap = JSON.parse(localStorage.getItem('mypm_derived_v1') || 'null');
     if (!snap || !snap.data || !snap.data[MarketCore.cfg.snapKey]) return null;
-    const localVer = localStorage.getItem('mypm_synced_version');
-    if (localVer == null || String(snap.dataVersion) !== String(localVer)) return null;
+    // 버전 불일치여도 직전 스냅샷을 쓴다 — 부모(MyPM)가 즉시 최신본을 다시 받아 Render 를 다시 호출.
     return snap.pricedAt || null;
   } catch (_) { return null; }
 }
@@ -713,8 +712,12 @@ function DisplayDerived() {
     const snap = JSON.parse(localStorage.getItem('mypm_derived_v1') || 'null');
     const mk = snap && snap.data && snap.data[MarketCore.cfg.snapKey];
     if (!mk) return null;
+    // 버전 불일치여도 직전 스냅샷 XIRR 을 보여준다('-' 로 사라지지 않게). 부모(MyPM)가 최신본을
+    // 다시 받아 오면 이 화면의 Render 를 다시 호출한다.
     const localVer = localStorage.getItem('mypm_synced_version');
-    if (localVer == null || String(snap.dataVersion) !== String(localVer)) return null;
+    if (localVer != null && String(snap.dataVersion) !== String(localVer)) {
+      try { const pw = window.parent; if (pw && pw !== window && typeof pw._kickDerivedRefresh === 'function') pw._kickDerivedRefresh(); } catch (_) {}
+    }
     return mk;
   } catch (_) { return null; }
 }

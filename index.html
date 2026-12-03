@@ -4277,7 +4277,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.758';
+const APP_VERSION = 'MyGP v0.759';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -20953,10 +20953,33 @@ function closeLogoutConfirmModal() {
 // ===== 파생상태(서버 선계산) 캐시 =====
 // 서버가 계산해 둔 스냅샷을 localStorage 에 보관한다. (표시 렌더 연결은 후속 단계)
 const DERIVED_CACHE_KEY = 'mypm_derived_v1';
+// 늦게 도착한 옛 응답(예: 시작 시 GET 이 저장 직후 PUT 응답보다 늦게 옴)이 새 스냅샷을 덮지 않게
+// dataVersion·pricedAt 이 더 오래된 스냅샷은 버린다. 반환: 캐시에 반영했으면 true.
 function cacheDerived(snap) {
-  if (!snap) return;
+  if (!snap) return false;
+  try {
+    const cur = getCachedDerived();
+    if (cur && cur.dataVersion != null && snap.dataVersion != null) {
+      const cv = Number(cur.dataVersion), nv = Number(snap.dataVersion);
+      if (nv < cv) return false;
+      if (nv === cv && cur.pricedAt && snap.pricedAt && Date.parse(snap.pricedAt) < Date.parse(cur.pricedAt)) return false;
+    }
+  } catch (_) {}
   try { localStorage.setItem(DERIVED_CACHE_KEY, JSON.stringify(snap)); } catch (_) {}
   window.__derivedSnapshot = snap;
+  return true;
+}
+// 스냅샷 버전이 로컬 동기화 버전과 다르면(버전 업데이트·저장 경합 직후) 즉시 서버에서 다시 받는다.
+let _derivedKickAt = 0;
+function _kickDerivedRefresh() {
+  const now = Date.now();
+  if (now - _derivedKickAt < 5000) return;
+  _derivedKickAt = now;
+  setTimeout(() => { try { refreshDerivedCache(); } catch (_) {} }, 0);
+}
+function _derivedVersionMismatch(snap) {
+  const localVer = localStorage.getItem('mypm_synced_version');
+  return localVer != null && snap && String(snap.dataVersion) !== String(localVer);
 }
 function getCachedDerived() {
   if (window.__derivedSnapshot) return window.__derivedSnapshot;
@@ -20969,8 +20992,10 @@ function getDisplayDerivedForXirr() {
   try {
     const snap = getCachedDerived();
     if (!snap || !snap.data || !snap.data.totals) return null;
-    const localVer = localStorage.getItem('mypm_synced_version');
-    if (localVer == null || String(snap.dataVersion) !== String(localVer)) return null;
+    // 버전이 어긋나도 XIRR 은 직전 스냅샷 값을 그대로 보여준다(XIRR 은 거래 한두 건에 거의 불변).
+    // 예전엔 null 을 돌려 누적 카드가 CAGR 로 바뀌어 'XIRR 이 틀린 값'처럼 보였다.
+    // 대신 서버에서 최신 스냅샷을 곧바로 다시 받아 맞춘다(받으면 render).
+    if (_derivedVersionMismatch(snap)) _kickDerivedRefresh();
     return snap;
   } catch (_) { return null; }
 }
@@ -21010,11 +21035,22 @@ async function refreshDerivedCache() {
   if (!(window.MyPMApi && MyPMApi.isAuthenticated() && typeof MyPMApi.getDerived === 'function')) return null;
   try {
     const d = await MyPMApi.getDerived();
-    cacheDerived(d);
+    if (!cacheDerived(d)) return getCachedDerived(); // 더 오래된 응답 → 무시
     applyServerPricesToHoldings();
     try { if (typeof render === 'function') render(); } catch (_) {}
+    _renderSubFrames();
     return d;
   } catch (_) { return null; }
+}
+// 열려 있는 NonK/KDeal 화면도 새 스냅샷(XIRR·시세)으로 다시 그린다(같은 출처 iframe).
+function _renderSubFrames() {
+  ['frame-nonk', 'frame-kdeal'].forEach(id => {
+    try {
+      const f = document.getElementById(id);
+      const w = f && f.dataset.loaded && f.contentWindow;
+      if (w && typeof w.Render === 'function') w.Render();
+    } catch (_) {}
+  });
 }
 // 백그라운드 폴링 — 서버가 시세틱마다 선계산한 최신 스냅샷을 받아 캐시 유지.
 // (pricedAt 이 바뀐 경우에만 전체 수신) 화면 갱신 시 클라는 이 캐시를 즉시 쓸 수 있다.
@@ -21027,7 +21063,7 @@ function startDerivedPolling() {
     try {
       const meta = await MyPMApi.getDerivedMeta();
       const cached = getCachedDerived();
-      if (meta && meta.pricedAt && (!cached || cached.pricedAt !== meta.pricedAt)) {
+      if ((meta && meta.pricedAt && (!cached || cached.pricedAt !== meta.pricedAt)) || _derivedVersionMismatch(cached)) {
         await refreshDerivedCache();
       }
     } catch (_) {}
@@ -21069,8 +21105,10 @@ async function backendSave(silent, force) {
     if (r && r.ok) {
       localStorage.setItem('mypm_synced_version', String(r.version));
       window._mypmDirty = false; // 동기화 완료 → 미저장 변경 없음
+      if (!r.derived) _kickDerivedRefresh(); // 서버 재계산 결과 미동봉 → 따로 받아 버전 맞춤
       if (r.derived) {
         cacheDerived(r.derived); // 서버 선계산 스냅샷 동봉분 캐시
+        _renderSubFrames();
         // 동기화로 새 스냅샷(새 dataVersion=synced_version)을 받았으면 화면 재렌더 —
         // 현금조정·편집 후 서버 재계산이 끝난 XIRR·총액이 화면에 즉시 반영되도록.
         try { if (typeof render === 'function') render(); } catch (_) {}
