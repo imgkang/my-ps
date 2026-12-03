@@ -531,19 +531,19 @@ registerMobileTooltipDismiss();
   }
   .rec-action-btns { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
   .rec-action-btns button { flex: 1; min-width: 120px; font-size: 12px; }
+  /* 계좌별 입력: 하나의 카드 안에 계좌들을 줄 단위로 */
   .records-input-accounts {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-    gap: 8px; margin-bottom: 12px;
+    background: white; border: 1px solid var(--border); border-radius: 8px;
+    margin-bottom: 12px; overflow: hidden;
   }
   .records-input-accounts .acc-field {
-    display: flex; align-items: center; gap: 8px;
-    background: white; padding: 8px 10px; border-radius: 6px;
-    border: 1px solid var(--border);
+    display: flex; align-items: center; gap: 10px;
+    padding: 8px 12px;
   }
+  .records-input-accounts .acc-field + .acc-field { border-top: 1px solid #f1f5f9; }
   .records-input-accounts .acc-field label {
-    font-size: 12px; color: var(--muted); font-weight: 600;
-    flex: 0 0 auto; min-width: 60px;
+    font-size: 13px; color: var(--text); font-weight: 600;
+    flex: 0 0 auto; min-width: 96px;
   }
   .records-input-accounts .acc-field input {
     flex: 1; min-width: 0; padding: 6px 8px; font-size: 13px;
@@ -1148,6 +1148,7 @@ registerMobileTooltipDismiss();
   .apt tr:last-child td { border-bottom: none; }
   .apt .r-sub td { background: #f0fdf4; font-weight: 700; }
   .mplan-cut-note { font-size: 11px; color: #b45309; margin-top: 2px; }
+
   .mplan-cut-note.cont { color: #15803d; }
   .mplan-isa-tr { margin-top: 12px; padding: 10px 12px; background: #f8fafc; border: 1px solid var(--border); border-radius: 8px; }
   .mplan-isa-tr .mplan-form-row { margin-top: 8px; }
@@ -3179,7 +3180,7 @@ registerMobileTooltipDismiss();
       <h2>📒 계좌 기록 관리</h2>
       <div class="modal-subtitle">월별 계좌 평가금액 기록 (연도·월 + 계좌별 평가금액)</div>
     </div>
-    <button id="recFormToggleBtn" class="btn-primary" onclick="toggleRecForm()" style="padding:8px 16px;font-size:13px;font-weight:600;flex-shrink:0">➕ 새 기록 추가</button>
+    <button id="recFormToggleBtn" class="btn-primary" onclick="openRecForm()" style="padding:8px 16px;font-size:13px;font-weight:600;flex-shrink:0">➕ 새기록 수동 추가</button>
   </div>
 
     <!-- 계좌 잔액 추이 차트 -->
@@ -3200,8 +3201,16 @@ registerMobileTooltipDismiss();
       <div class="rec-acc-tbl-wrap" id="recAccBtns"></div>
     </div>
 
-    <!-- 접히는 입력 폼 -->
-    <div id="recFormPanel" style="display:none">
+    <!-- 기록 입력 모달 (새기록 수동 추가 / 기록 수정) -->
+    <div class="modal-backdrop" id="recFormPanel" onclick="if(event.target.id==='recFormPanel')cancelRecordEdit()">
+      <div class="modal" style="max-width:560px">
+      <div class="modal-header">
+        <div>
+          <h2 id="recFormTitle">새기록 수동 추가</h2>
+          <div class="modal-subtitle">기록일과 계좌별 평가금액을 입력하세요</div>
+        </div>
+        <button class="close-btn" onclick="cancelRecordEdit()" aria-label="닫기">×</button>
+      </div>
       <div class="records-input-card">
         <div class="rec-date-row">
           <label>기록일</label>
@@ -3218,9 +3227,10 @@ registerMobileTooltipDismiss();
         </div>
         <div class="records-input-actions">
           <button class="btn-secondary" onclick="clearRecordInputs()">초기화</button>
-          <button class="btn-secondary" id="recCancelBtn" style="display:none" onclick="cancelRecordEdit()">취소</button>
+          <button class="btn-secondary" id="recCancelBtn" onclick="cancelRecordEdit()">취소</button>
           <button class="btn-primary" id="recAddBtn" onclick="addMonthlyRecord()">저장</button>
         </div>
+      </div>
       </div>
     </div>
 
@@ -4251,7 +4261,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.747';
+const APP_VERSION = 'MyGP v0.751';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -7443,19 +7453,25 @@ function renderRecChart() {
   });
 }
 
+// 기록 입력 모달 열기/닫기 (새기록 수동 추가·기록 수정 공용)
 function toggleRecForm(forceOpen) {
   const panel = document.getElementById('recFormPanel');
-  const btn   = document.getElementById('recFormToggleBtn');
   if (!panel) return;
-  const shouldOpen = forceOpen !== undefined ? forceOpen : panel.style.display === 'none';
-  if (shouldOpen) {
-    panel.style.display = '';
-    if (btn) { btn.textContent = '✖ 닫기'; btn.classList.add('editing'); }
-    panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-  } else {
-    panel.style.display = 'none';
-    if (btn) { btn.textContent = '➕ 새 기록 추가'; btn.classList.remove('editing'); }
-  }
+  const shouldOpen = forceOpen !== undefined ? forceOpen : !panel.classList.contains('open');
+  panel.classList.toggle('open', !!shouldOpen);
+  const title = document.getElementById('recFormTitle');
+  if (title) title.textContent = editingRecordId ? '기록 수정' : '새기록 수동 추가';
+}
+// 「새기록 수동 추가」: 오늘 날짜·빈 입력으로 모달 열기
+function openRecForm() {
+  editingRecordId = null;
+  const now = new Date();
+  const pad = n => String(n).padStart(2, '0');
+  document.getElementById('recDate').value = `${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}`;
+  fillCurrentValues();  // 기본값: 현재 포트폴리오의 계좌별 평가액
+  const addBtn = document.getElementById('recAddBtn');
+  if (addBtn) addBtn.textContent = '저장';
+  toggleRecForm(true);
 }
 
 function openRecordsModal() {
@@ -7468,9 +7484,6 @@ function openRecordsModal() {
   const addBtn    = document.getElementById('recAddBtn');
   const cancelBtn = document.getElementById('recCancelBtn');
   if (addBtn)    addBtn.textContent = '저장';
-  if (cancelBtn) cancelBtn.style.display = 'none';
-  const toggleBtn = document.getElementById('recFormToggleBtn');
-  if (toggleBtn) { toggleBtn.textContent = '➕ 새 기록 추가'; toggleBtn.classList.remove('editing'); }
   _recChartPeriod = 'all';
   document.querySelectorAll('.rec-period-btn').forEach(btn => {
     btn.classList.toggle('active', btn.dataset.period === 'all');
@@ -7579,9 +7592,6 @@ function editMonthlyRecord(id) {
   const addBtn    = document.getElementById('recAddBtn');
   const cancelBtn = document.getElementById('recCancelBtn');
   if (addBtn)    addBtn.textContent = '✏️ 수정';
-  if (cancelBtn) cancelBtn.style.display = '';
-  const toggleBtn = document.getElementById('recFormToggleBtn');
-  if (toggleBtn) { toggleBtn.textContent = '✏️ 수정 중...'; toggleBtn.classList.add('editing'); }
   toggleRecForm(true);
 }
 
@@ -7590,7 +7600,6 @@ function cancelRecordEdit() {
   const addBtn    = document.getElementById('recAddBtn');
   const cancelBtn = document.getElementById('recCancelBtn');
   if (addBtn)    addBtn.textContent = '저장';
-  if (cancelBtn) cancelBtn.style.display = 'none';
   toggleRecForm(false);
 }
 

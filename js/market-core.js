@@ -393,17 +393,32 @@ function AddMonthlyRecord() {
       ST.monthly = ST.monthly.filter(r => !(r.year === year && r.month === month && (r.day || 1) === day));
     }
     ST.monthly.push({ id: String(Date.now()), year, month, day, accounts });
+    CancelRecordEdit();
   }
   saveMonthly();
   RenderRecordsList();
   RenderChart();
 }
+// 계좌 기록 입력/수정 모달 (MyPM 방식: 목록 위 버튼 → 별도 모달)
+function _showRecForm(title) {
+  const t = document.getElementById('RecFormTitle');
+  if (t) t.textContent = title;
+  const m = document.getElementById('RecFormModal');
+  if (m) m.classList.add('open');
+}
+function OpenRecForm() {
+  ST.editingRecordId = null;
+  const d = new Date();
+  document.getElementById('RecDate').value =
+    `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+  RenderRecAccountInputs();
+  FillCurrentValues();   // 현재값을 기본으로 채움
+  _showRecForm('새기록 수동 추가');
+}
 function CancelRecordEdit() {
   ST.editingRecordId = null;
-  const addBtn    = document.getElementById('RecAddBtn');
-  const cancelBtn = document.getElementById('RecCancelBtn');
-  if (addBtn)    addBtn.textContent = '➕ 추가';
-  if (cancelBtn) cancelBtn.style.display = 'none';
+  const m = document.getElementById('RecFormModal');
+  if (m) m.classList.remove('open');
 }
 function DeleteMonthlyRecord(id) {
   const rec = ST.monthly.find(r => r.id === id);
