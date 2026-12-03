@@ -1171,6 +1171,7 @@ registerMobileTooltipDismiss();
   .mplan-isa-modes { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 10px; font-size: 13px; }
   .mplan-isa-modes label { display: flex; align-items: center; gap: 4px; cursor: pointer; }
   .mplan-isa-info { margin-top: 8px; font-size: 12px; color: #334155; line-height: 1.6; }
+  .mplan-isa-seg-hint { margin: -2px 0 4px; font-size: 11.5px; color: var(--muted); line-height: 1.5; }
   .mplan-isa-info.bad { color: #dc2626; font-weight: 600; }
   .mplan-isa-note { font-size: 11px; color: #4338ca; margin-top: 2px; }
   .mplan-form-cont { display: flex; align-items: flex-start; gap: 8px; margin-top: 12px; font-size: 13px; font-weight: 600; cursor: pointer; }
@@ -4277,7 +4278,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.760';
+const APP_VERSION = 'MyGP v0.761';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -9595,6 +9596,13 @@ let _isaTrUntil = null;  // { acc, T }
 const _isaTrAfterMaturity = (accId, t) => !!(_isaTrUntil && accId === _isaTrUntil.acc && t > _isaTrUntil.T);
 let _isaTrCache = { key: null, list: [] };
 const ISA_TR_SEG_MAX = 3_000_000;
+// 이전액 X 중 세액공제(세공) 인정액(원). tr.seg(만원)를 직접 입력했으면 그 값(X 이내),
+// 비워두면 자동 = min(X×10%, 300만원). 근로·사업소득이 없어 공제를 못 받으면 0 입력.
+function _isaTrSegWon(tr, X) {
+  const v = tr && tr.seg;
+  if (v != null && v !== '' && isFinite(Number(v))) return Math.max(0, Math.min(Number(v) * 10000, X));
+  return Math.min(X * 0.1, ISA_TR_SEG_MAX);
+}
 function _isaTrYearFrac(T) {
   const d = new Date(T), yEnd = new Date(d.getFullYear(), 11, 31).getTime();
   return Math.max(0, (yEnd - T) / (365 * 86400000));
@@ -9659,7 +9667,7 @@ function getIsaTransfers() {
     _isaTrUntil = { acc: p.accId, T };
     try { isaPrin = getCellManwon(p.accId, Y) * 1_000_000; } finally { _isaTrPartial = prevPartial; _isaTrUntil = null; }
     const prinMoved = B > 0 ? Math.max(0, isaPrin) * (X / B) : 0;
-    const seg = Math.min(X * 0.1, ISA_TR_SEG_MAX);
+    const seg = _isaTrSegWon(tr, X);
     list.push({ planId: p.id, from: p.accId, to: tr.toAccId, T, year: Y, B, X, isaPrin, prinMoved, seg, anse: X - seg });
   }
   return list;
@@ -10488,6 +10496,7 @@ function openMplanForm(id, source) {
     document.getElementById('mplanIsaTrTo').value = '';
     document.querySelectorAll('input[name="mplanIsaTrMode"]').forEach(r => { r.checked = r.value === (tr.mode || 'all'); });
     document.getElementById('mplanIsaTrAmt').value = tr.amt ? Number(tr.amt).toLocaleString('ko-KR') : '';
+    document.getElementById('mplanIsaTrSeg').value = tr.seg != null ? Number(tr.seg).toLocaleString('ko-KR') : '';
   } else {
     document.getElementById('mplanFormTitle').textContent = '적립 계획 추가';
     document.getElementById('mplanFormFreq').value = 'monthly';
@@ -10503,6 +10512,7 @@ function openMplanForm(id, source) {
     document.getElementById('mplanIsaTrTo').dataset.want = '';
     document.querySelectorAll('input[name="mplanIsaTrMode"]').forEach(r => { r.checked = r.value === 'all'; });
     document.getElementById('mplanIsaTrAmt').value = '';
+    document.getElementById('mplanIsaTrSeg').value = '';
   }
   accSel.onchange = updateMplanIsaTr;
   document.getElementById('mplanFormFreq').onchange = updateMplanIsaTr;
@@ -10523,6 +10533,8 @@ function _mplanIsaTrRead() {
     maturity: document.getElementById('mplanIsaTrDate')?.value || '',
     mode,
     amt: Number(String(document.getElementById('mplanIsaTrAmt')?.value || '').replace(/[^\d]/g, '')) || 0,
+    seg: (() => { const raw = String(document.getElementById('mplanIsaTrSeg')?.value || '').replace(/[^\d]/g, '');
+                  return raw === '' ? null : Number(raw); })(),
   };
 }
 // 계획의 입금 횟수 (만기 T 이전, 인출 시작 마감 반영) — 연 적립: 매년 시작월·일 / 월 적립: 매월 1일(첫 달은 시작일)
@@ -10603,7 +10615,7 @@ function updateMplanIsaTr() {
     return;
   }
   X = Math.max(0, X);
-  const seg = Math.min(X * 0.1, ISA_TR_SEG_MAX);
+  const seg = _isaTrSegWon(tr, X);
   // 내역: 기존 잔고분(이 ISA 의 적립계획 없이) / 이 계획 입금 원금(만기 전 입금 횟수 × 금액)
   const baseOnly = isaMaturityBalanceWon({ ...draft, isaTransfer: tr }, draft, undefined, { excludeAccPlans: true });
   const cnt = _planDepositCountUntil(draft, Date.parse(tr.maturity + 'T00:00:00'));
@@ -10611,7 +10623,7 @@ function updateMplanIsaTr() {
   info.innerHTML = `만기 예상 잔고 약 <b>${man(B)}만원</b> (예상수익률 ${annualPlan.projRate || 7}%)<br>`
     + `<span style="color:var(--muted)">= 기존 잔고분 ${man(baseOnly)} + 계획 입금분 ${man(B - baseOnly)} `
     + `(이 계획 입금 ${cnt}회 · 원금 ${prinThis.toLocaleString('ko-KR')}만원)</span><br>`
-    + `→ 이전 <b>${man(X)}만원</b> (받는 계좌 세공 ${man(seg)} · 안세공 ${man(X - seg)})${B - X > 0.5 ? `, 남는 ${man(B - X)}만원은 0원 처리` : ''}`;
+    + `→ 이전 <b>${man(X)}만원</b> (받는 계좌 세공 ${man(seg)}${tr.seg == null ? '(자동)' : ''} · 안세공 ${man(X - seg)})${B - X > 0.5 ? `, 남는 ${man(B - X)}만원은 0원 처리` : ''}`;
 }
 
 function closeMplanForm() {
@@ -10652,7 +10664,8 @@ function saveMplanForm() {
         return;
       }
     }
-    isaTransfer = { on: true, toAccId: tr.toAccId, maturity: tr.maturity, mode: tr.mode, amt: tr.mode === 'all' ? 0 : tr.amt };
+    isaTransfer = { on: true, toAccId: tr.toAccId, maturity: tr.maturity, mode: tr.mode, amt: tr.mode === 'all' ? 0 : tr.amt,
+                    ...(tr.seg != null ? { seg: tr.seg } : {}) };
   }
   const _extra = { ...(continueAfterWd ? { continueAfterWd: true } : {}), ...(_mplanJan1On() ? { annualJan1: true } : {}), ...(isaTransfer ? { isaTransfer } : {}) };
   if (!annualPlan.monthlyPlans) annualPlan.monthlyPlans = [];
@@ -21375,6 +21388,12 @@ window.addEventListener('message', e => {
           <input type="text" inputmode="numeric" id="mplanIsaTrAmt" placeholder="0" oninput="updateMplanIsaTr()">
           <span class="mplan-form-unit">만원</span>
         </div>
+        <div class="mplan-form-row">
+          <label>세공 인정액</label>
+          <input type="text" inputmode="numeric" id="mplanIsaTrSeg" placeholder="자동 (10%·최대 300)" oninput="updateMplanIsaTr()">
+          <span class="mplan-form-unit">만원</span>
+        </div>
+        <div class="mplan-isa-seg-hint">비우면 자동(이전액의 10%, 최대 300만원). 근로·사업소득이 없어 세액공제를 못 받으면 <b>0</b> 입력 → 전액 안세공</div>
         <div id="mplanIsaTrInfo" class="mplan-isa-info"></div>
       </div>
     </div>
