@@ -4278,7 +4278,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.762';
+const APP_VERSION = 'MyGP v0.763';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -16927,6 +16927,8 @@ function computeAccStartBal(accId, startYear) {
 }
 
 function autoConsolidateForSim(nonDcIds, state, pp1Key, pp2Key) {
+  // 시작 시점 잔액이 없는 계좌(예: 인출 시작 뒤에야 ISA 이전을 받는 새 연금계좌)는 통합할 것이 없으므로 제외
+  nonDcIds = nonDcIds.filter(id => (state[id]?.total || 0) > 0.5 || (state[id]?.anse || 0) > 0.5);
   const totalAnse = nonDcIds.reduce((s, id) => s + (state[id]?.anse || 0), 0);
   if (totalAnse <= 0) return null;
 
@@ -19300,6 +19302,8 @@ let _wdStep2Ctx = null;
 let _wdStep4Done = false;
 
 function wdPrepComputeAutoConsolidate(nonDcIds, comps) {
+  // 잔액 없는 계좌는 배분 대상 아님 (autoConsolidateForSim 과 동일)
+  nonDcIds = nonDcIds.filter(id => (comps[id]?.total || 0) > 0.5 || (comps[id]?.anse || 0) > 0.5);
   const totalAnse = nonDcIds.reduce((s, id) => s + (comps[id]?.anse || 0), 0);
   if (totalAnse <= 0) return null;
   let pp2Ids = [];
@@ -20268,8 +20272,8 @@ function renderConsAutoLog() {
     const r = log.my;
     h += `<div style="font-size:12px;color:#15803d;margin-bottom:4px"><b>본인</b></div>
     <div style="font-size:12px;color:#374151;line-height:1.8;margin-bottom:6px">
-      개인통합1 ← ${r.pp1Ids.length ? `<b>${accNames(r.pp1Ids)}</b> (합산 ${mv(r.pp1Total)}만원, 안세공 0)` : '해당 없음'}<br>
-      개인통합2 ← <b>${accNames(r.pp2Ids)}</b> (합산 ${mv(r.pp2Total)}만원, 안세공 ${mv(r.totalAnse)}만원)
+      개인통합1 ← ${r.pp1Ids.length ? `<b>${accNames(r.pp1Ids)}</b> (합산 ${mv(r.pp1Total)}백만원, 안세공 0)` : '해당 없음'}<br>
+      개인통합2 ← <b>${accNames(r.pp2Ids)}</b> (합산 ${mv(r.pp2Total)}백만원, 안세공 ${mv(r.totalAnse)}백만원)
     </div>`;
   }
   if (log.wife) {
@@ -20277,9 +20281,22 @@ function renderConsAutoLog() {
     const wt = getWifeTitle();
     h += `<div style="font-size:12px;color:#15803d;margin-bottom:4px"><b>${wt}</b></div>
     <div style="font-size:12px;color:#374151;line-height:1.8">
-      개인통합1 ← ${r.pp1Ids.length ? `<b>${accNames(r.pp1Ids)}</b> (합산 ${mv(r.pp1Total)}만원, 안세공 0)` : '해당 없음'}<br>
-      개인통합2 ← <b>${accNames(r.pp2Ids)}</b> (합산 ${mv(r.pp2Total)}만원, 안세공 ${mv(r.totalAnse)}만원)
+      개인통합1 ← ${r.pp1Ids.length ? `<b>${accNames(r.pp1Ids)}</b> (합산 ${mv(r.pp1Total)}백만원, 안세공 0)` : '해당 없음'}<br>
+      개인통합2 ← <b>${accNames(r.pp2Ids)}</b> (합산 ${mv(r.pp2Total)}백만원, 안세공 ${mv(r.totalAnse)}백만원)
     </div>`;
+  }
+  // 인출 시작 이후의 ISA 만기 이전 — 받는 계좌가 통합되면 통합계좌(안세공 계좌)로 바로 입금
+  const _rt = (window._wdIsaTrRouting || []).filter(x => x.dest && x.dest !== x.to);
+  if (_rt.length) {
+    const _consName = (x) => {
+      const wife = /^wdcons_wife_|^wife_/.test(x.dest);
+      const num = /_1$|pension1$/.test(x.dest) ? 1 : 2;
+      return `개인통합${num}${wife ? `(${getWifeTitle()})` : '(나)'}`;
+    };
+    h += `<div style="font-size:12px;color:#374151;line-height:1.8;margin-top:8px;padding-top:8px;border-top:1px dashed #86efac">
+      <b style="color:#15803d">📥 인출 시작 이후 ISA 만기 이전</b><br>`
+      + _rt.map(x => `${x.year}년 ${getAccName(x.from)} → ${getAccName(x.to)} ${Math.round(x.X / 10000).toLocaleString()}만원 → <b>${_consName(x)}</b>로 입금`).join('<br>')
+      + `<div style="color:#64748b;font-size:11px">받는 계좌가 통합됐거나 시작 시점 잔액이 없어 통합 대상에서 빠진 경우, 이전분은 안세공 통합계좌로 들어갑니다.</div></div>`;
   }
   h += `</div>`;
   wrap.innerHTML = h;
