@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-title" content="KDeal">
 <title>KDeal · KR Portfolio</title>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
-<link rel="stylesheet" href="market.css?v=0.751">
+<link rel="stylesheet" href="market.css?v=0.752">
 <style>
   :root {
     --primary: #ca8a04;
@@ -450,46 +450,9 @@
       <div><h2>💸 배당 기록 관리</h2><div class="modal-subtitle">월별 배당금 수령 내역 (원)</div></div>
       <button class="close-btn" onclick="closeDividendModal()" aria-label="닫기">×</button>
     </div>
-    <div class="records-input-card">
-      <div class="records-input-top">
-        <label><span>연·월</span><button type="button" class="iux-ym-chip" data-iux-ym-chip="DivYear"><span class="iux-ym-text"></span><span class="iux-ym-chev">›</span></button></label>
-        <input type="number" id="DivYear" data-iux-ym-month="DivMonth" min="2000" max="2100" step="1">
-        <input type="number" id="DivMonth" data-iux-ym-year="DivYear" min="1" max="12" step="1">
-      </div>
-      <div style="overflow-x:auto;margin-top:8px">
-        <table class="div-stock-table">
-          <thead><tr><th>종목</th><th>주당 배당금 (원)</th><th>보유 수량</th><th>총 배당금 (원)</th></tr></thead>
-          <tbody id="DivStockInputs"></tbody>
-        </table>
-      </div>
-      <div class="div-grand-total"><span>배당금 총합</span><strong id="DivGrandTotal">0원</strong></div>
-      <div class="records-input-actions">
-        <button id="DivCancelBtn" class="btn-secondary" style="display:none" onclick="CancelDivEdit()">취소</button>
-        <button id="DivSaveBtn" class="btn-primary" onclick="AddDividendRecord()">➕ 추가</button>
-      </div>
-    </div>
-
-    <!-- 기타항목 입력 (종목 없이 금액만) -->
-    <div class="records-input-card" style="margin-top:10px">
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:pointer" onclick="ToggleDivMiscForm()">
-        <div style="font-weight:600">📝 기타항목 (종목 없이 금액만)</div>
-        <button type="button" id="DivMiscToggleBtn" class="btn-secondary" style="padding:4px 10px">펼치기 ▾</button>
-      </div>
-      <div id="DivMiscBody" style="display:none;margin-top:10px">
-        <div style="font-size:12px;color:var(--muted,#888);margin-bottom:8px">
-          계산값(주당 × 수량)이 실제 입금액과 다르거나, 종목 정보 없이 금액만 기록해야 할 때 사용합니다. 음수도 입력 가능합니다.
-        </div>
-        <div style="margin-bottom:8px">
-          <label style="display:block;font-size:12px;margin-bottom:4px">메모</label>
-          <input type="text" id="DivMiscMemo" placeholder="예: 4월 배당 조정 / 2024년 누락분" style="width:100%;padding:8px;box-sizing:border-box">
-        </div>
-        <div id="DivMiscAccInputs" style="display:grid;gap:6px"></div>
-        <div class="div-grand-total" style="margin-top:8px"><span>기타항목 합계</span><strong id="DivMiscGrandTotal">0원</strong></div>
-        <div class="records-input-actions" style="margin-top:8px">
-          <button id="DivMiscCancelBtn" class="btn-secondary" style="display:none" onclick="CancelDivMiscEdit()">취소</button>
-          <button id="DivMiscSaveBtn" class="btn-primary" onclick="AddMiscDividendRecord()">기타항목 추가</button>
-        </div>
-      </div>
+    <div class="records-add-bar">
+      <button class="btn-secondary" onclick="OpenDivMiscForm()">📝 기타항목 추가</button>
+      <button class="btn-primary" onclick="OpenDivForm()">➕ 배당 수동 추가</button>
     </div>
     <div class="div-sections">
       <div class="div-section-title">📅 연간 배당 달력</div>
@@ -519,6 +482,51 @@
       </div>
     </div>
     <div class="modal-actions"><button class="btn-secondary" onclick="closeDividendModal()">닫기</button></div>
+  </div>
+</div>
+
+<!-- 배당 기록 입력/수정 모달 (종목 배당 / 기타항목) -->
+<div class="modal-backdrop" id="DivFormModal" onclick="if(event.target===this)CloseDivForm()">
+  <div class="modal modal-divform">
+    <div class="modal-header">
+      <div><h2 id="DivFormTitle">배당 수동 추가</h2><div class="modal-subtitle" id="DivFormSub">연·월과 종목별 주당 배당금을 입력하세요 (원)</div></div>
+      <button class="close-btn" onclick="CloseDivForm()" aria-label="닫기">×</button>
+    </div>
+    <div class="records-input-card">
+      <div class="records-input-top">
+        <label><span>연·월</span><button type="button" class="iux-ym-chip" data-iux-ym-chip="DivYear"><span class="iux-ym-text"></span><span class="iux-ym-chev">›</span></button></label>
+        <input type="number" id="DivYear" data-iux-ym-month="DivMonth" min="2000" max="2100" step="1">
+        <input type="number" id="DivMonth" data-iux-ym-year="DivYear" min="1" max="12" step="1">
+      </div>
+      <div id="DivStockSection">
+      <div style="overflow-x:auto;margin-top:8px">
+        <table class="div-stock-table">
+          <thead><tr><th>종목</th><th>주당 배당금 (원)</th><th>보유 수량</th><th>총 배당금 (원)</th></tr></thead>
+          <tbody id="DivStockInputs"></tbody>
+        </table>
+      </div>
+      <div class="div-grand-total"><span>배당금 총합</span><strong id="DivGrandTotal">0원</strong></div>
+      <div class="records-input-actions">
+        <button id="DivCancelBtn" class="btn-secondary" onclick="CancelDivEdit()">취소</button>
+        <button id="DivSaveBtn" class="btn-primary" onclick="AddDividendRecord()">저장</button>
+      </div>
+      </div>
+      <div id="DivMiscSection" style="display:none">
+        <div style="font-size:12px;color:var(--muted,#888);margin-bottom:8px">
+          계산값(주당 × 수량)이 실제 입금액과 다르거나, 종목 정보 없이 금액만 기록해야 할 때 사용합니다. 음수도 입력 가능합니다.
+        </div>
+        <div style="margin-bottom:8px">
+          <label style="display:block;font-size:12px;margin-bottom:4px">메모</label>
+          <input type="text" id="DivMiscMemo" placeholder="예: 4월 배당 조정 / 2024년 누락분" style="width:100%;padding:8px;box-sizing:border-box">
+        </div>
+        <div id="DivMiscAccInputs" style="display:grid;gap:6px"></div>
+        <div class="div-grand-total" style="margin-top:8px"><span>기타항목 합계</span><strong id="DivMiscGrandTotal">0원</strong></div>
+        <div class="records-input-actions" style="margin-top:8px">
+          <button id="DivMiscCancelBtn" class="btn-secondary" onclick="CancelDivMiscEdit()">취소</button>
+          <button id="DivMiscSaveBtn" class="btn-primary" onclick="AddMiscDividendRecord()">저장</button>
+        </div>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -580,9 +588,9 @@
 <script src="js/ticker-search.js"></script>
 <script src="js/api.js"></script>
 <script src="js/input-ux.js"></script>
-<script src="js/market-core.js?v=0.751"></script>
+<script src="js/market-core.js?v=0.752"></script>
 <script>
-const APP_VERSION = 'KDeal v0.751';
+const APP_VERSION = 'KDeal v0.752';
 const MARKET_CONFIG = {
   market: 'kdeal', version: APP_VERSION, locale: 'ko-KR', snapKey: 'kd',
   storageKeys: {
@@ -1525,11 +1533,6 @@ function AddDividendRecord() {
     if (idx >= 0) {
       ST.dividends[idx] = { id: ST.editingDivId, year, month, stocksPerShare, stocksShares, accounts };
     }
-    ST.editingDivId = null;
-    const saveBtn = document.getElementById('DivSaveBtn');
-    if (saveBtn) saveBtn.textContent = '➕ 추가';
-    const cancelBtn = document.getElementById('DivCancelBtn');
-    if (cancelBtn) cancelBtn.style.display = 'none';
   } else {
     ST.dividends.push({
       id: String(Date.now()) + Math.floor(Math.random() * 1000),
@@ -1538,7 +1541,7 @@ function AddDividendRecord() {
   }
 
   saveDividends();
-  ClearDividendInputs();
+  CloseDivForm();
   RenderDividendLists();
 }
 
@@ -1618,7 +1621,7 @@ function AddMiscDividendRecord() {
       stocksPerShare: {}, stocksShares: {}, accounts,
       misc: { memo, accounts: { ...accounts } }
     });
-    ClearDivMiscInputs();
+    CancelDivMiscEdit();
   }
   saveDividends();
   RenderDividendLists();
