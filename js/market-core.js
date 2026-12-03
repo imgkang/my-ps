@@ -789,15 +789,25 @@ function Render() {
   const prevRecs = ST.monthly.filter(r => r.year < _yr || (r.year === _yr && r.month < _thisM));
   let monthPnl = null, monthPnlRate = null;
   if (prevRecs.length) {
+    // MyPM 과 같은 방식: 직전 기록일 이후 순입금 제외, 수익률은 Modified Dietz(입금 시점 가중)
     const prevRec = prevRecs.sort((a, b) => b.year !== a.year ? b.year - a.year : b.month !== a.month ? b.month - a.month : (b.day || 0) - (a.day || 0))[0];
     const prevVal = _activeAccs.reduce((s, a) => s + (Number(prevRec.accounts[a.id]) || 0), 0);
-    const cutoff = `${_yr}-${String(_thisM).padStart(2,'0')}-01`;
-    const moDeposits = ST.deposits.transactions
-      .filter(t => t.date >= cutoff && _activeAccIds.includes(t.accId))
-      .reduce((s, t) => s + (t.type === 'withdraw' ? -Number(t.amount) : Number(t.amount)), 0);
-    monthPnl = totalValue - prevVal - moDeposits;
-    const moBase = prevVal + Math.max(0, moDeposits);
-    monthPnlRate = moBase > 0 ? monthPnl / moBase * 100 : null;
+    if (prevVal > 0) {
+      const pad2 = n => String(n).padStart(2, '0');
+      const prevEnd = `${prevRec.year}-${pad2(prevRec.month)}-${pad2(prevRec.day || new Date(prevRec.year, prevRec.month, 0).getDate())}`;
+      const t0 = Date.parse(prevEnd + 'T00:00:00'), t1 = Date.now();
+      const span = Math.max(1, t1 - t0);
+      let moDeposits = 0, wDeps = 0;
+      for (const t of ST.deposits.transactions) {
+        if (!(t.date > prevEnd) || !_activeAccIds.includes(t.accId)) continue;
+        const amt = t.type === 'withdraw' ? -Number(t.amount) : Number(t.amount);
+        moDeposits += amt;
+        wDeps += amt * Math.max(0, Math.min(1, (t1 - Date.parse(t.date + 'T00:00:00')) / span));
+      }
+      monthPnl = totalValue - prevVal - moDeposits;
+      const moBase = prevVal + wDeps;
+      monthPnlRate = moBase > 0 ? monthPnl / moBase * 100 : null;
+    }
   }
 
   // 올해 손익: 작년 마지막 기록 → 오늘, 그 뒤 순입금 제외. 수익률은 Modified Dietz(입금 시점 가중)
