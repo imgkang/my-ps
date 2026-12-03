@@ -1148,6 +1148,11 @@ registerMobileTooltipDismiss();
   .apt tr:last-child td { border-bottom: none; }
   .apt .r-sub td { background: #f0fdf4; font-weight: 700; }
   .mplan-cut-note { font-size: 11px; color: #b45309; margin-top: 2px; }
+  /* 계좌기록 입력 모달: 좁은 화면에서는 계좌 입력을 한 줄에 하나씩 (금액이 잘리지 않게) */
+  @media (max-width: 600px) {
+    #recFormPanel .records-input-accounts { grid-template-columns: 1fr !important; }
+    #recFormPanel .records-input-accounts input { min-width: 0; flex: 1; }
+  }
   .mplan-cut-note.cont { color: #15803d; }
   .mplan-isa-tr { margin-top: 12px; padding: 10px 12px; background: #f8fafc; border: 1px solid var(--border); border-radius: 8px; }
   .mplan-isa-tr .mplan-form-row { margin-top: 8px; }
@@ -4260,7 +4265,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.748';
+const APP_VERSION = 'MyGP v0.749';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -7467,7 +7472,7 @@ function openRecForm() {
   const now = new Date();
   const pad = n => String(n).padStart(2, '0');
   document.getElementById('recDate').value = `${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}`;
-  renderRecordInputs();
+  fillCurrentValues();  // 기본값: 현재 포트폴리오의 계좌별 평가액
   const addBtn = document.getElementById('recAddBtn');
   if (addBtn) addBtn.textContent = '저장';
   toggleRecForm(true);
