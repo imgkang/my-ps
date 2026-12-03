@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-title" content="NonK">
 <title>NonK · US Portfolio</title>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
-<link rel="stylesheet" href="market.css?v=0.750">
+<link rel="stylesheet" href="market.css?v=0.751">
 <style>
   :root {
     --primary: #1a73e8;
@@ -401,20 +401,8 @@
       <div><h2>📒 계좌 기록 관리</h2><div class="modal-subtitle">월별 계좌 평가금액 기록 (USD)</div></div>
       <button class="close-btn" onclick="closeRecordsModal()" aria-label="닫기">×</button>
     </div>
-    <div class="records-input-card">
-      <div class="records-input-top">
-        <label><span>기록일</span><input type="date" data-iux-date id="RecDate"></label>
-        <button class="btn-secondary" onclick="FillCurrentValues()">💾 현재값 저장</button>
-        <button class="btn-secondary" onclick="LoadHistoricalValues()">📅 이전 가치 불러오기</button>
-      </div>
-      <div class="records-input-accounts" id="RecAccountInputs"></div>
-      <div class="records-input-total">
-        <span>전체 총합</span><strong id="RecTotal">$0</strong>
-      </div>
-      <div class="records-input-actions">
-        <button class="btn-secondary" id="RecCancelBtn" style="display:none" onclick="CancelRecordEdit()">취소</button>
-        <button class="btn-primary" id="RecAddBtn" onclick="AddMonthlyRecord()">➕ 추가</button>
-      </div>
+    <div class="records-add-bar">
+      <button class="btn-primary" id="RecFormOpenBtn" onclick="OpenRecForm()">➕ 새기록 수동 추가</button>
     </div>
     <div class="records-list-wrap">
       <div class="records-inner">
@@ -423,6 +411,33 @@
       </div>
     </div>
     <div class="modal-actions"><button class="btn-secondary" onclick="closeRecordsModal()">닫기</button></div>
+  </div>
+</div>
+
+<!-- 계좌 기록 입력/수정 모달 -->
+<div class="modal-backdrop" id="RecFormModal" onclick="if(event.target===this)CancelRecordEdit()">
+  <div class="modal modal-recform">
+    <div class="modal-header">
+      <div><h2 id="RecFormTitle">새기록 수동 추가</h2><div class="modal-subtitle">기록일과 계좌별 평가금액을 입력하세요</div></div>
+      <button class="close-btn" onclick="CancelRecordEdit()" aria-label="닫기">×</button>
+    </div>
+    <div class="records-input-card">
+      <div class="records-input-top">
+        <label><span>기록일</span><input type="date" data-iux-date id="RecDate"></label>
+        <div class="rec-btn-row">
+          <button class="btn-secondary" onclick="FillCurrentValues()">💾 현재값</button>
+          <button class="btn-secondary" onclick="LoadHistoricalValues()">📅 이전 가치</button>
+        </div>
+      </div>
+      <div class="records-input-accounts" id="RecAccountInputs"></div>
+      <div class="records-input-total">
+        <span>전체 총합</span><strong id="RecTotal">$0</strong>
+      </div>
+      <div class="records-input-actions">
+        <button class="btn-secondary" id="RecCancelBtn" onclick="CancelRecordEdit()">취소</button>
+        <button class="btn-primary" id="RecAddBtn" onclick="AddMonthlyRecord()">저장</button>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -563,9 +578,9 @@
 <script src="js/ticker-search.js"></script>
 <script src="js/api.js"></script>
 <script src="js/input-ux.js"></script>
-<script src="js/market-core.js?v=0.750"></script>
+<script src="js/market-core.js?v=0.751"></script>
 <script>
-const APP_VERSION = 'NonK v0.750';
+const APP_VERSION = 'NonK v0.751';
 const MARKET_CONFIG = {
   market: 'nonk', version: APP_VERSION, locale: 'en-US', snapKey: 'nk',
   storageKeys: {
@@ -1195,9 +1210,7 @@ function SaveTxn() {
 
 // --- Records modal ---
 function OpenRecordsModal() {
-  const d = new Date();
-  document.getElementById('RecDate').value = d.toISOString().slice(0, 10);
-  RenderRecAccountInputs();
+  CancelRecordEdit();
   RenderRecordsList();
   document.getElementById('AccountRecordsModal').classList.add('open');
   FetchAutoSnapshots();  // 서버 자동기록 재조회·병합
@@ -1277,7 +1290,7 @@ async function LoadHistoricalValues() {
       : `기준일: ${refDate} 종가\n총 주식 평가액: ${fmtUSD(total)}\n\n※ 현금은 포함되지 않습니다.`;
     alert(msg);
   } finally {
-    if (btn) { btn.textContent = '📅 이전 가치 불러오기'; btn.disabled = false; }
+    if (btn) { btn.textContent = '📅 이전 가치'; btn.disabled = false; }
   }
 }
 
@@ -1294,11 +1307,7 @@ function EditMonthlyRecord(id) {
     if (inp) inp.value = rec.accounts[a.id] ? Number(rec.accounts[a.id]).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2}) : '';
   });
   UpdateRecTotal();
-  const addBtn    = document.getElementById('RecAddBtn');
-  const cancelBtn = document.getElementById('RecCancelBtn');
-  if (addBtn)    addBtn.textContent = '✏️ 수정';
-  if (cancelBtn) cancelBtn.style.display = '';
-  document.getElementById('RecDate').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  _showRecForm('기록 수정');
 }
 
 
