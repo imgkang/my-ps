@@ -4301,7 +4301,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.774';
+const APP_VERSION = 'MyGP v0.775';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -17475,6 +17475,19 @@ function _qwdDrainAgeInput(id, who, year) {
   // 구간 시작연도처럼 휠 피커(나이·연도 동시 표시)로 선택
   return `<input id="${id}" data-by="${by}" data-iux-age data-iux-age-base="${by}" min="55" max="105" type="text" inputmode="numeric" value="${year - by}" style="${is}" oninput="_qwdDrainAgeLbl('${id}')" onchange="saveQuickWdPlan()">세 <span id="${id}_lbl" style="color:#94a3b8">(${year}년)</span>`;
 }
+// 소진 연도 옆 표시: (나 N세 · 아내 M세)
+function _qwdDrainAgesText(year, hasWife) {
+  const y = Number(year) || 0;
+  const my = Number(appSettings.myBirthYear) || 0, wf = Number(appSettings.wifeBirthYear) || 0;
+  const parts = [];
+  if (y && my > 0) parts.push(`나 ${y - my}세`);
+  if (y && hasWife && wf > 0) parts.push(`아내 ${y - wf}세`);
+  return parts.length ? `(${parts.join(' · ')})` : '';
+}
+function _qwdDrainYearLbl(idx) {
+  const el = document.getElementById(`qwdP${idx}_drainAges`);
+  if (el) el.textContent = _qwdDrainAgesText(document.getElementById(`qwdP${idx}_drainYr`)?.value, !!appSettings.hasWife);
+}
 function _qwdDrainYearFromInput(id) {
   const el = document.getElementById(id);
   if (!el) return 0;
@@ -17563,8 +17576,11 @@ function renderQuickPeriodCard(idx, period, hasWife, endYr) {
     <!-- 행1-b: 소진 최대 (본인·배우자 공통 적용, 공적연금은 별도 가산) -->
     <div id="qwdP${idx}_drainRow" class="qwd-drain-row" style="display:${isDrain?'block':'none'}">
       <div class="qwd-drain-in">
-        <span>나 ${_qwdDrainAgeInput(`qwdP${idx}_drainYr`, 'my', p.drainYear || endYr)}</span>
-        ${hasWife ? `<span>· 아내 ${_qwdDrainAgeInput(`qwdP${idx}_dWifeDrainYr`, 'wife', p.wifeDrainYear || endYr)}</span>` : ''}
+        <input id="qwdP${idx}_drainYr" type="text" inputmode="numeric" data-iux-year data-iux-year-base="${Number(appSettings.myBirthYear)||0}"
+               min="${p.startYear || 2025}" max="2100" value="${p.drainYear || endYr}"
+               style="width:56px;padding:2px 5px;border:1px solid #cbd5e1;border-radius:3px;font-size:11px"
+               oninput="_qwdDrainYearLbl(${idx})" onchange="saveQuickWdPlan()">년
+        <span id="qwdP${idx}_drainAges" style="color:#94a3b8">${_qwdDrainAgesText(p.drainYear || endYr, hasWife)}</span>
         <span>까지 계좌 소진</span>
       </div>
       <div id="qwdP${idx}_drainRes" class="qwd-drain-res">${_qwdDrainSumText(p, hasWife)}</div>
@@ -17738,7 +17754,8 @@ function readQuickPeriodsFromForm() {
     const wifeAmount  = type === 'drain' ? (p.wifeAmount ?? 0)
       : wifeAmtEl ? (parseFloat(wifeAmtEl.value) || 0) : ((contrib === 'fixed' || contrib === 'drain') ? (p.wifeAmount ?? 0) : 0);
     const drainYear     = _qwdDrainYearFromInput(`qwdP${i}_drainYr`)     || p.drainYear     || undefined;
-    const wifeDrainYear = _qwdDrainYearFromInput(type === 'drain' ? `qwdP${i}_dWifeDrainYr` : `qwdP${i}_wifeDrainYr`) || p.wifeDrainYear || undefined;
+    // 소진 최대 구간: 소진 연도 하나로 본인·배우자 공통 적용
+    const wifeDrainYear = type === 'drain' ? drainYear : (_qwdDrainYearFromInput(`qwdP${i}_wifeDrainYr`) || p.wifeDrainYear || undefined);
     const myAmtEl     = document.getElementById(`qwdP${i}_myAmt`);
     const myAmount    = type === 'drain' ? (p.myAmount ?? 0)
       : myAmtEl   ? (parseFloat(myAmtEl.value)   || 0) : (contrib === 'topup' ? (p.myAmount   ?? 0) : totalAmount - wifeAmount);
