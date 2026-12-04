@@ -585,7 +585,7 @@ export function simulateWithdrawalWithDrain(input: WithdrawalInput): WithdrawalR
   //   공적연금가산: 금액 = 계좌 인출액(일정), 공적연금은 위에 더해짐
   //   공적연금포함: 금액 = 계좌 + 본인 공적연금(사람별로 매년 일정) — simulateWithdrawal 의 drain 분기
   for (const { p } of targets) if (p.type === 'drain') {
-    if (input.hasWife) { p.wifeContrib = 'drain'; if (!p.wifeDrainYear) p.wifeDrainYear = p.drainYear; }
+    if (input.hasWife) { p.wifeContrib = 'drain'; p.wifeDrainYear = p.drainYear; } // 소진 연도는 본인·배우자 공통
   }
   // 초기값: 탐색 대상 총액은 크게 두고(배우자 해를 총액이 가로막지 않도록) 배우자부터 푼다.
   for (const { p } of targets) if (p.type === 'drain') p.totalAmount = DRAIN_MAX_MANWON;
