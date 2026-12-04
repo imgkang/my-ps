@@ -4359,7 +4359,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.787';
+const APP_VERSION = 'MyGP v0.788';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -18131,16 +18131,30 @@ async function promptSaveWdScenario() {
   const sim = await computeWithdrawalSim();
   if (!sim) { alert('인출 계획을 먼저 설정하세요.'); return; }
   const existing = loadWdScenarios();
-  const name = prompt('시나리오 이름을 입력하세요:', `시나리오 ${existing.length + 1}`);
-  if (!name) return;
+  // 기본 이름: 마지막으로 불러온/저장한 시나리오 이름(있으면) → 같은 이름이면 덮어쓰기
+  const base = _wdBaseScenName();
+  const defName = base && existing.some(sc => sc.name === base) ? base : `시나리오 ${existing.length + 1}`;
+  const input = prompt('시나리오 이름을 입력하세요:\n(기존 이름 그대로 두면 그 시나리오에 덮어씁니다)', defName);
+  if (!input || !input.trim()) return;
+  const name = input.trim();
   const now = new Date();
-  existing.push({
-    name: name.trim(),
+  const entry = {
+    name,
     savedAt: `${now.getMonth() + 1}/${now.getDate()}`,
     wdPlan: { ...wdPlan },
     appSettings: JSON.parse(JSON.stringify(appSettings)),
     metrics: computeWdMetrics(sim),
-  });
+  };
+  const dupIdx = existing.findIndex(sc => sc.name === name);
+  let idx;
+  if (dupIdx >= 0) {
+    if (!confirm(`'${name}' 시나리오를 현재 설정으로 덮어쓸까요?`)) return;
+    existing[dupIdx] = entry; idx = dupIdx;
+  } else {
+    existing.push(entry); idx = existing.length - 1;
+  }
+  _wdSetBaseScenName(name);
+  _wdSelectedScenIdx = idx;
   localStorage.setItem(WD_SCENARIO_KEY, JSON.stringify(existing));
   scheduleBackendAutoSave();
   renderWdScenarioTable();
@@ -18151,6 +18165,7 @@ function renameWdScenario(idx) {
   if (!list[idx]) return;
   const newName = prompt('시나리오 이름을 입력하세요:', list[idx].name);
   if (!newName || !newName.trim()) return;
+  if (list[idx].name === _wdBaseScenName()) _wdSetBaseScenName(newName.trim());
   list[idx].name = newName.trim();
   localStorage.setItem(WD_SCENARIO_KEY, JSON.stringify(list));
   scheduleBackendAutoSave();
@@ -18171,10 +18186,15 @@ let _lastWdSim = null;
 let _wdSimOffline = false;
 let _lastEvalSnapshot = null;
 let _wdDismissTimer = null;
+// 마지막으로 불러온/저장한 시나리오 이름 — 설정을 고친 뒤 같은 이름으로 덮어쓰기 위해 기억
+const WD_BASE_SCEN_KEY = 'mypm_wd_base_scen_v1';
+function _wdBaseScenName() { try { return localStorage.getItem(WD_BASE_SCEN_KEY) || ''; } catch (_) { return ''; } }
+function _wdSetBaseScenName(n) { try { if (n) localStorage.setItem(WD_BASE_SCEN_KEY, n); else localStorage.removeItem(WD_BASE_SCEN_KEY); } catch (_) {} }
 function loadWdScenario(idx) {
   const list = loadWdScenarios();
   const sc = list[idx];
   if (!sc) return;
+  _wdSetBaseScenName(sc.name);
   if (sc.wdPlan) {
     wdPlan = { ...getWdDefaults(), ...sc.wdPlan };
     saveWdPlan();
@@ -18213,7 +18233,7 @@ function _wdScenBarHtml(list) {
     return `<option value="${i}"${i === sel ? ' selected' : ''}>${escapeHtml(sc.name)}${extra}</option>`;
   }).join('');
   const dd = view === 'dd' && list.length
-    ? `<select onchange="onWdScenSelect(this.value)"><option value=""${sel == null ? ' selected' : ''}>${sel == null ? '— 현재 설정 (저장 안 됨) —' : '— 선택 —'}</option>${opts}</select>`
+    ? `<select onchange="onWdScenSelect(this.value)"><option value=""${sel == null ? ' selected' : ''}>${sel == null ? (_wdBaseScenName() && list.some(sc => sc.name === _wdBaseScenName()) ? `— '${escapeHtml(_wdBaseScenName())}' 수정됨 (저장 안 됨) —` : '— 현재 설정 (저장 안 됨) —') : '— 선택 —'}</option>${opts}</select>`
       + (sel != null ? `<button class="wd-scen-btn" onclick="renameWdScenario(${sel})" title="이름 변경">✏️</button><button class="wd-scen-btn" onclick="deleteWdScenario(${sel})" title="삭제">🗑️</button>` : '')
     : `<span style="flex:1"></span>`;
   return `<div class="wd-scen-bar"><span class="wd-scen-title">🗂️ 시나리오</span>${dd}`
