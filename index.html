@@ -1219,6 +1219,12 @@ registerMobileTooltipDismiss();
   .apt .ev6-name .m { font-size: 12px; font-weight: 700; line-height: 18px; }
   .apt .ev6-name .s { font-size: 10.5px; font-weight: 500; line-height: 15px; color: var(--muted); }
   .apt .r-sub td:first-child { background: #f0fdf4; }
+  /* '간단히' 보기: 평가금 + 원금(퇴직금)만 */
+  .ev-compact .ev6 > .s:not(:nth-child(2)), .ev-compact .ev6-name > .s:not(:nth-child(2)) { display: none; }
+  .ev-compact tr.r-princ:not(.r-keep), .ev-compact tr.r-profit, .ev-compact tr.r-profit-rate,
+  .ev-compact tr.r-cum-profit, .ev-compact tr.r-cum-rate, .ev-compact tr.r-inc { display: none; }
+  .ev-compact-btn { margin-left: 8px; padding: 2px 9px; font-size: 11px; font-weight: 600; border-radius: 5px; border: 1px solid #cbd5e1; background: #fff; color: #475569; cursor: pointer; vertical-align: middle; }
+  .ev-compact-btn.on { background: #3b82f6; border-color: #3b82f6; color: #fff; }
   .apt .r-total td { background: #dcfce7; font-weight: 700; color: #15803d; }
   .apt .r-total td:first-child { background: #dcfce7; }
   .apt .r-inc td { background: #eff6ff; color: #1d4ed8; }
@@ -3333,6 +3339,7 @@ registerMobileTooltipDismiss();
         <div class="plan-unit-note" style="margin-bottom:4px;margin-top:2px">* 회색 = 실적, 보라 = 예상, 예상 칸의 연회색 = 전년과 같은 값</div>
         <div class="apt-section-hdr apt-collapsible open" id="evalHdr" onclick="toggleAptSection('evalBody', this)">
           <i class="apt-chevron" style="transform:rotate(90deg)">▶</i> 📋 연간 기록 및 계획 <span style="font-size:11px;font-weight:400;color:var(--muted)">(단위: 백만원)</span>
+          <button type="button" id="evalCompactBtn" class="ev-compact-btn" onclick="event.stopPropagation();toggleEvalCompact()">간단히</button>
         </div>
         <div id="evalBody">
           <div class="annual-plan-wrap" id="evalTableWrap"></div>
@@ -4301,7 +4308,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.776';
+const APP_VERSION = 'MyGP v0.777';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -9920,9 +9927,23 @@ function getGroupYearEndWon(accIds, year) {
   return accIds.reduce((s, id) => s + (Number(last.accounts[id]) || 0), 0);
 }
 
+// 연간 기록 및 계획 '간단히' 보기: 평가금 + 원금(DC는 퇴직금)만 표시 — CSS 로 나머지 줄 숨김
+const EVAL_COMPACT_KEY = 'mypm_eval_compact_v1';
+function _evalCompact() { try { return localStorage.getItem(EVAL_COMPACT_KEY) === '1'; } catch (_) { return false; } }
+function applyEvalCompact() {
+  const on = _evalCompact();
+  document.getElementById('evalTableWrap')?.classList.toggle('ev-compact', on);
+  const btn = document.getElementById('evalCompactBtn');
+  if (btn) { btn.textContent = on ? '자세히' : '간단히'; btn.classList.toggle('on', on); btn.title = on ? '모든 줄 보기' : '평가금·원금만 보기'; }
+}
+function toggleEvalCompact() {
+  try { localStorage.setItem(EVAL_COMPACT_KEY, _evalCompact() ? '0' : '1'); } catch (_) {}
+  applyEvalCompact();
+}
 function renderEvalTable() {
   const wrap = document.getElementById('evalTableWrap');
   if (!wrap) return;
+  applyEvalCompact();
   const allYears = getPlanYearRange();
   const currentYear = new Date().getFullYear();
   const projRate = (Number((document.getElementById('projRate') || {}).value) || annualPlan.projRate || 7) / 100;
@@ -10240,8 +10261,8 @@ function renderEvalTable() {
   }
   body += '</tr>';
 
-  // 원금
-  body += '<tr class="r-princ"><td>원금</td>';
+  // 원금 (간단히 보기에서도 유지: r-keep)
+  body += '<tr class="r-princ r-keep"><td>원금</td>';
   for (const yr of years) body += _eTd(yr, fmtCellWithPlanRem(princMil[yr], _evalAllIds, yr));
   body += '</tr>';
 
