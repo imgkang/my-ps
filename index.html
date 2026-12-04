@@ -4301,7 +4301,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.775';
+const APP_VERSION = 'MyGP v0.776';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -18029,8 +18029,8 @@ function renderWdScenarioTable() {
   const maxSurv = hasNew ? Math.max(...list.map(s => s.metrics.survivabilityScore ?? s.metrics.score)) : 0;
   const fmt = v => (v || 0).toLocaleString('ko-KR');
   let h = _wdScenBarHtml(list) + `<div style="overflow-x:auto;margin-top:6px"><table class="wd-scenario-table"><thead><tr>
-    <th style="text-align:left">이름</th><th>저장일</th><th>인출시작</th><th>시작나이</th>
-    <th>수익률</th><th>생존점수</th><th>세후 실수령</th><th>최저수령</th><th>실효세율</th><th></th>
+    <th style="text-align:left">이름</th><th>시작나이</th>
+    <th>수익률</th><th>세후 실수령</th><th>최저수령</th><th>실효세율</th><th>저장일</th><th>인출시작</th><th>생존점수</th><th></th>
   </tr></thead><tbody>`;
   list.forEach((sc, i) => {
     const m = sc.metrics;
@@ -18048,14 +18048,15 @@ function renderWdScenarioTable() {
       : '#7c3aed';
     h += `<tr${isActive ? ' class="wd-sc-active"' : ''}>
       <td><span onclick="loadWdScenario(${i})" title="클릭하여 선택" style="cursor:pointer">${isActive ? '▶ ' : ''}${sc.name}</span> <button onclick="event.stopPropagation();renameWdScenario(${i})" style="background:none;border:none;cursor:pointer;font-size:11px;padding:0 2px;color:#94a3b8" title="이름 변경">✏️</button></td>
-      <td>${sc.savedAt}</td>
-      <td>${_scStartYr}년</td><td>${_scAge != null ? _scAge + '세' : '-'}</td>
+      <td>${_scAge != null ? _scAge + '세' : '-'}</td>
       <td>${cfg.returnRate}%</td>
-      <td ${best ? 'class="wd-scenario-best"' : ''} style="color:${sColor};font-weight:700">
-        ${best ? '⭐ ' : ''}${fmt(survVal)}${hasSurv ? '' : 'M'}</td>
       <td>${hasSurv && m.monthlyNetManwon != null ? fmt(m.monthlyNetManwon) + '만/월' : '-'}</td>
       <td>${hasSurv && m.minMonthlyNetManwon != null ? fmt(m.minMonthlyNetManwon) + '만/월' : '-'}</td>
       <td>${hasSurv ? (m.effectiveTaxRate || 0) + '%' : '-'}</td>
+      <td>${sc.savedAt}</td>
+      <td>${_scStartYr}년</td>
+      <td ${best ? 'class="wd-scenario-best"' : ''} style="color:${sColor};font-weight:700">
+        ${best ? '⭐ ' : ''}${fmt(survVal)}${hasSurv ? '' : 'M'}</td>
       <td style="white-space:nowrap">
         <button onclick="loadWdScenario(${i})" style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:4px;padding:2px 7px;font-size:11px;color:#1d4ed8;cursor:pointer;margin-right:4px">선택</button>
         <button class="tbl-icon-btn" onclick="deleteWdScenario(${i})" title="삭제">🗑️</button>
