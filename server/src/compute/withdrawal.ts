@@ -545,6 +545,11 @@ export function simulateWithdrawalWithDrain(input: WithdrawalInput): WithdrawalR
     return v >= periods[i].startYear ? v : e;
   };
 
+  // 구간 타입이 '소진 최대'면 본인·배우자 모두 소진 최대로 풀고, 금액은 사적계좌 인출액만(공적연금은 별도 가산).
+  for (const { p } of targets) if (p.type === 'drain') {
+    p.publicPensionMode = 'add';
+    if (input.hasWife) { p.wifeContrib = 'drain'; if (!p.wifeDrainYear) p.wifeDrainYear = p.drainYear; }
+  }
   // 초기값: 탐색 대상 총액은 크게 두고(배우자 해를 총액이 가로막지 않도록) 배우자부터 푼다.
   for (const { p } of targets) if (p.type === 'drain') p.totalAmount = DRAIN_MAX_MANWON;
 
@@ -561,11 +566,11 @@ export function simulateWithdrawalWithDrain(input: WithdrawalInput): WithdrawalR
       }
       if (p.type === 'drain') {
         const d = winEnd(p.drainYear, i);
-        const wd = input.hasWife && p.wifeContrib === 'drain' ? winEnd(p.wifeDrainYear, i) : d;
+        // 배우자 몫은 위에서 따로 풀었으므로 여기선 본인 계좌만 본다(세율 추정의 미세한 상호영향으로
+        // 배우자 마지막 해에 수만원 부족이 생겨 탐색이 막히는 것을 방지).
         const r = _maxFeasible((v) => {
           p.totalAmount = v;
-          const res = run();
-          return _unmetIn(res, st, d, 'my') <= DRAIN_TOL_WON && _unmetIn(res, st, wd, 'wife') <= DRAIN_TOL_WON;
+          return _unmetIn(run(), st, d, 'my') <= DRAIN_TOL_WON;
         });
         p.totalAmount = r.v; s.total = r.v;
         if (r.capped) s.capped = true;
