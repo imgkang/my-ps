@@ -147,6 +147,13 @@ registerMobileTooltipDismiss();
   .wd-scen-bar .wd-scen-btn { font-size:11.5px; padding:5px 9px; border:1px solid #cbd5e1; border-radius:6px; background:#f8fafc; color:#475569; cursor:pointer; white-space:nowrap; }
   .wd-scen-bar .wd-scen-btn.on { background:#eff6ff; border-color:#93c5fd; color:#1d4ed8; }
   .wd-scen-sum { font-size:11.5px; color:var(--muted); margin-top:4px; }
+  #qwd_cardToggle { width:100%; display:flex; align-items:center; gap:8px; padding:2px 0 8px; margin:0;
+    background:none; border:none; cursor:pointer; text-align:left; font-size:12px; }
+  #qwd_cardToggle .qc-title { font-weight:700; color:#334155; white-space:nowrap; }
+  #qwd_cardToggle .qc-sum { flex:1; min-width:0; color:#64748b; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #qwd_cardToggle .qc-chev { color:#94a3b8; font-size:11px; }
+  #qwd_card.collapsed #qwd_cardToggle { padding-bottom:2px; }
+  #qwd_card.collapsed #qwd_cardBody { display:none; }
   .qwd-pen { margin-bottom:10px; padding-bottom:8px; border-bottom:1px dashed #cbd5e1; }
   .qwd-pen-title { font-weight:700; color:#475569; margin-bottom:4px; }
   .qwd-pen-row { display:flex; align-items:center; gap:6px; flex-wrap:wrap; padding:3px 0; color:#334155; }
@@ -3514,7 +3521,13 @@ registerMobileTooltipDismiss();
     <div id="wdScenarioWrap" style="margin-bottom:10px"></div>
 
     <!-- 인터랙티브 시나리오 카드 -->
-    <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:10px 14px;margin-bottom:10px;font-size:12px">
+    <div id="qwd_card" style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:10px 14px;margin-bottom:10px;font-size:12px">
+      <button type="button" id="qwd_cardToggle" onclick="toggleQwdCard()">
+        <span class="qc-title">⚙️ 인출 상세설정</span>
+        <span id="qwd_cardSum" class="qc-sum"></span>
+        <span id="qwd_cardChev" class="qc-chev">▲</span>
+      </button>
+      <div id="qwd_cardBody">
       <div id="qwd_pensionSection"></div>
       <div style="display:flex;gap:16px;margin-bottom:8px;flex-wrap:wrap;color:var(--muted)">
         <label style="display:flex;align-items:center;gap:4px">수익률
@@ -3532,6 +3545,7 @@ registerMobileTooltipDismiss();
       <div id="qwd_mainSection">
         <div id="qwd_periodsContainer"></div>
       </div>
+      </div><!-- /qwd_cardBody -->
     </div>
 
     <!-- 인출 우선순위 도움말 -->
@@ -4384,7 +4398,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.791';
+const APP_VERSION = 'MyGP v0.792';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -17575,6 +17589,7 @@ function loadQuickWdValues() {
   renderQwdPensionModeBtn();
   renderQuickPeriods();
   renderQwdPensions();
+  applyQwdCardState();
 }
 // ── 인출계획 카드: 메인설정에서 사용하기로 한 공적연금의 월 수령액·연기/조기 빠른 편집 ──
 const _QP_TYPES = [
@@ -17583,6 +17598,33 @@ const _QP_TYPES = [
   { k: 'sp', label: '사학연금',   modes: ['none', 'delay', 'early'] },
 ];
 function _qpUsed(cfg, k) { const c = cfg?.[k]; return k === 'np' ? (c ? c.use !== false : false) : !!c?.use; }
+// 인출 상세설정 카드 접기/펴기 — 접으면 제목 + 한 줄 요약만
+const QWD_CARD_OPEN_KEY = 'mypm_qwd_card_open_v1';
+function _qwdCardOpen() { try { return localStorage.getItem(QWD_CARD_OPEN_KEY) !== '0'; } catch (_) { return true; } }
+function applyQwdCardState() {
+  const open = _qwdCardOpen();
+  document.getElementById('qwd_card')?.classList.toggle('collapsed', !open);
+  const ch = document.getElementById('qwd_cardChev'); if (ch) ch.textContent = open ? '▲ 접기' : '▼ 펴기';
+  _qwdUpdateCardSum();
+}
+function toggleQwdCard() {
+  try { localStorage.setItem(QWD_CARD_OPEN_KEY, _qwdCardOpen() ? '0' : '1'); } catch (_) {}
+  applyQwdCardState();
+}
+function _qwdUpdateCardSum() {
+  const el = document.getElementById('qwd_cardSum');
+  if (!el) return;
+  if (_qwdCardOpen()) { el.textContent = ''; return; }
+  const wp = wdPlan || {};
+  const ps = wp.periods || [];
+  const p0 = ps[0];
+  let per = '구간 없음';
+  if (p0) {
+    const amt = p0.type === 'pct' ? `${p0.pct || 4}%` : `${p0.totalAmount || 0}만/월`;
+    per = `${p0.startYear || '?'}~ ${_qwdTypeLabel(p0.type)} ${amt}` + (ps.length > 1 ? ` 외 ${ps.length - 1}구간` : '');
+  }
+  el.textContent = `${per} · 수익률 ${wp.returnRate ?? '-'}% · 물가 ${wp.inflation ?? '-'}% · ${_wdPensionMode() === 'include' ? '연금수입포함' : '연금수입가산'}`;
+}
 function renderQwdPensions() {
   const el = document.getElementById('qwd_pensionSection');
   if (!el) return;
@@ -18038,6 +18080,7 @@ async function renderWithdrawalPlan() {
   safe('BalanceTable',   () => renderWdBalanceTable(sim));
   safe('Charts',         () => renderWdCharts(sim));
   safe('Briefing',       () => renderWdBriefing(sim));
+  safe('QwdCardSum',     () => _qwdUpdateCardSum());
   safe('ScenarioTable',  () => renderWdScenarioTable());
   safe('ScrollSync',     () => setupWdScrollSync());
   safe('WdPrepVisibility', () => updateWdPrepVisibility());
