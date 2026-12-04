@@ -4,7 +4,7 @@
 // 프론트는 초기 잔액(initState)·스칼라 입력만 보내고, 알고리즘은 서버에만 존재한다.
 import type { FastifyInstance } from 'fastify';
 import { requireAuth } from '../auth.js';
-import { simulateWithdrawal, type WithdrawalInput } from '../compute/withdrawal.js';
+import { simulateWithdrawalWithDrain, type WithdrawalInput } from '../compute/withdrawal.js';
 
 export default async function computeRoutes(app: FastifyInstance) {
   app.addHook('preHandler', requireAuth);
@@ -19,7 +19,7 @@ export default async function computeRoutes(app: FastifyInstance) {
       return reply.code(400).send({ error: 'years, allAccIds, initState required' });
     }
     try {
-      return simulateWithdrawal(body as WithdrawalInput);
+      return simulateWithdrawalWithDrain(body as WithdrawalInput);
     } catch (e) {
       req.log.error(e, 'withdrawal simulate failed');
       return reply.code(500).send({ error: 'simulation failed' });

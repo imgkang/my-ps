@@ -151,6 +151,8 @@ registerMobileTooltipDismiss();
   .qwd-pen-title { font-weight:700; color:#475569; margin-bottom:4px; }
   .qwd-pen-row { display:flex; align-items:center; gap:6px; flex-wrap:wrap; padding:3px 0; color:#334155; }
   .qwd-pen-row .qp-name { min-width:96px; font-weight:600; }
+  .qwd-drain-res { color:#047857; margin-left:4px; }
+  .qwd-drain-res b { font-size:12px; }
   .qwd-pen-row input { width:56px !important; height:auto !important; min-height:0 !important; padding:2px 5px !important; border:1px solid #cbd5e1 !important; border-radius:4px !important; font-size:12px !important; text-align:right; }
   .qwd-pen-row input.qp-yr { width:32px !important; }
   .qwd-pen-row select { width:auto !important; height:auto !important; min-height:0 !important; padding:2px 4px !important; border:1px solid #cbd5e1 !important; border-radius:4px !important; font-size:12px !important; background:#fff; }
@@ -4297,7 +4299,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.766';
+const APP_VERSION = 'MyGP v0.767';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -16641,11 +16643,12 @@ function updateWdYearTimeline() {
       if (p.type === 'pct') {
         detail = `인출율 ${p.pct||4}%`;
       } else {
-        const typeLabel = p.type === 'nominal' ? '고정금액' : '고정가치';
+        const typeLabel = p.type === 'nominal' ? '고정금액' : p.type === 'drain' ? `${p.drainYear||endYr}년 소진 최대` : '고정가치';
         detail = `${typeLabel} ${p.totalAmount||0}만/월`;
         if (wt) {
           const mode = p.wifeContrib || 'fixed';
-          if (mode === 'fixed') detail += ` · 아내고정 ${p.wifeAmount||0}만/월`;
+          if (mode === 'drain') detail += ` · 아내 ${p.wifeDrainYear||endYr}년 소진 최대 ${p.wifeAmount||0}만/월`;
+          else if (mode === 'fixed') detail += ` · 아내고정 ${p.wifeAmount||0}만/월`;
           else if (mode === 'topup') detail += ` · 본인${p.myAmount||0}만/월 충당`;
           else detail += ` · 비율 아내${p.wifeRatio||50}%`;
         }
@@ -16824,11 +16827,12 @@ function readWdPeriodsFromForm() {
     const isNominal = document.getElementById(`wdP${i}_nominal`)?.classList.contains('active');
     const contrib = ['fixed','topup','ratio'].find(m => {
       const btnId = m === 'fixed' ? `wdP${i}_fixed_w` : `wdP${i}_${m}`;
-      return document.getElementById(btnId)?.classList.contains('active');
+      return p.wifeContrib !== 'drain' && document.getElementById(btnId)?.classList.contains('active');
     }) || p.wifeContrib || 'fixed';
     return {
+      ...p,
       startYear:         n(`wdP${i}_start`)    || p.startYear,
-      type:              isPct ? 'pct' : isNominal ? 'nominal' : 'fixed',
+      type:              isPct ? 'pct' : isNominal ? 'nominal' : (p.type === 'drain' ? 'drain' : 'fixed'),
       totalAmount:       n(`wdP${i}_totalAmt`) || p.totalAmount || 0,
       wifeAmount:        (() => { const el = document.getElementById(`wdP${i}_wifeAmt`); return el ? (parseFloat(el.value) || 0) : (p.wifeAmount ?? 0); })(),
       myAmount:          (() => { const el = document.getElementById(`wdP${i}_myAmt`);   return el ? (parseFloat(el.value) || 0) : (p.myAmount   ?? 0); })(),
@@ -17415,11 +17419,59 @@ function renderQuickPeriods() {
   });
   container.innerHTML = html;
 }
+function _qwdTypeLabel(t) {
+  return t === 'pct' ? '인출율' : t === 'nominal' ? '고정금액' : t === 'drain' ? 'XX년 소진 최대' : '고정가치';
+}
+function _qwdWifeContribLabel(c) {
+  return c === 'topup' ? '부족분충당' : c === 'ratio' ? '일정비율' : c === 'drain' ? 'XX년 소진 최대' : '고정금액';
+}
+// 'XX년 소진' 해(서버가 이분탐색으로 찾은 최대 월액, 현재가치) 표시 문구
+function _qwdDrainResText(p, which) {
+  const v = which === 'wife' ? p.wifeAmount : p.totalAmount;
+  const st = p._drainState || {};
+  if (st.infeasible) return '⚠️ 다른 구간 설정 때문에 계산 불가';
+  if (!st.solved) return '→ 계산 중…';
+  return `→ 최대 <b>${Number(v || 0).toLocaleString()}</b>만/월${st.capped ? ' (상한)' : ''} <span style="color:#94a3b8">(현재가치)</span>`;
+}
+function _qwdWifeDrainCfgHtml(idx, p, endYr) {
+  const is = 'padding:2px 4px;border:1px solid #cbd5e1;border-radius:3px;font-size:11px';
+  return `<span style="color:var(--muted);font-size:11px;margin-left:4px;display:inline-flex;align-items:center;gap:2px;flex-wrap:wrap">아내 계좌 <input id="qwdP${idx}_wifeDrainYr" type="text" inputmode="numeric" value="${p.wifeDrainYear||endYr}" style="width:46px;${is}" onchange="saveQuickWdPlan()">년까지 소진 <span id="qwdP${idx}_wifeDrainRes" class="qwd-drain-res">${_qwdDrainResText(p, 'wife')}</span></span>`;
+}
+// 서버 결과(sim.drainSolved)를 wdPlan 에 반영 — 다른 화면(시나리오·연간계획)도 같은 금액을 쓰도록
+function applyWdDrainSolved(sim) {
+  const periods = wdPlan.periods || [];
+  const list = Array.isArray(sim?.drainSolved) ? sim.drainSolved : [];
+  let changed = false;
+  for (const p of periods) if (p._drainState) { delete p._drainState; }
+  for (const d of list) {
+    const p = periods[d.idx];
+    if (!p) continue;
+    if (d.total != null && p.type === 'drain' && p.totalAmount !== d.total) { p.totalAmount = d.total; changed = true; }
+    if (d.wife != null && p.wifeContrib === 'drain' && p.wifeAmount !== d.wife) { p.wifeAmount = d.wife; changed = true; }
+    if (p.type === 'drain' && p.wifeContrib === 'drain' && d.total != null && d.wife != null) {
+      const my = Math.max(0, d.total - d.wife);
+      if (p.myAmount !== my) { p.myAmount = my; changed = true; }
+    }
+    p._drainState = { solved: true, capped: !!d.capped, infeasible: !!d.infeasible };
+  }
+  periods.forEach((p, i) => {
+    const t = document.getElementById(`qwdP${i}_drainRes`);
+    if (t) t.innerHTML = _qwdDrainResText(p, 'total');
+    const w = document.getElementById(`qwdP${i}_wifeDrainRes`);
+    if (w) w.innerHTML = _qwdDrainResText(p, 'wife');
+  });
+  if (changed) {
+    const clean = { ...wdPlan, periods: periods.map(({ _drainState, ...rest }) => rest) };
+    localStorage.setItem(WITHDRAWAL_KEY, JSON.stringify(clean));
+    scheduleBackendAutoSave();
+  }
+}
 function renderQuickPeriodCard(idx, period, hasWife, endYr) {
   const p = period;
   const pType = p.type || 'fixed';
   const isFix = pType !== 'pct';
-  const typeLabel = pType === 'pct' ? '인출율' : pType === 'nominal' ? '고정금액' : '고정가치';
+  const isDrain = pType === 'drain';
+  const typeLabel = _qwdTypeLabel(pType);
   const wc = p.wifeContrib || 'fixed';
   const inStyle = 'padding:2px 4px;border:1px solid #cbd5e1;border-radius:3px;font-size:11px';
   const btnAct = 'padding:2px 7px;font-size:11px;border-radius:4px;border:1px solid #3b82f6;cursor:pointer;background:#3b82f6;color:#fff;';
@@ -17430,8 +17482,10 @@ function renderQuickPeriodCard(idx, period, hasWife, endYr) {
     ? `<span style="color:var(--muted);font-size:11px">본인 고정 <input id="qwdP${idx}_myAmt" type="text" inputmode="numeric" min="0" step="1" value="${p.myAmount||0}" style="width:46px;${inStyle}" oninput="saveQuickWdPlan()">만/월</span>`
     : wc === 'ratio'
     ? `<span style="color:var(--muted);font-size:11px">아내 <input id="qwdP${idx}_wifeRatio" type="text" inputmode="numeric" min="0" max="100" step="1" value="${p.wifeRatio||50}" style="width:40px;${inStyle}" oninput="saveQuickWdPlan()">%</span>`
+    : wc === 'drain'
+    ? _qwdWifeDrainCfgHtml(idx, p, endYr)
     : `<span style="color:var(--muted);font-size:11px">아내 고정 <input id="qwdP${idx}_wifeAmt" type="text" inputmode="numeric" min="0" step="1" value="${p.wifeAmount||0}" style="width:46px;${inStyle}" oninput="saveQuickWdPlan()">만/월</span>`;
-  const wcLabel = wc === 'topup' ? '부족분충당' : wc === 'ratio' ? '일정비율' : '고정금액';
+  const wcLabel = _qwdWifeContribLabel(wc);
   const _qwdMinYr = (idx === 0) ? (getMinPeriodStartYear() || 2000) : 2000;
   const _qwdHint  = (idx === 0) ? _minStartHint() : '';
   return `<div style="border:1px solid #e2e8f0;border-radius:6px;padding:6px 8px;margin-bottom:5px;background:#fff;font-size:11px">
@@ -17446,7 +17500,8 @@ function renderQuickPeriodCard(idx, period, hasWife, endYr) {
       ${_qwdHint ? `<span style="font-size:10px;color:var(--muted)">· ${_qwdHint}</span>` : ''}
       <button id="qwdP${idx}_typeBt" data-type="${pType}" onclick="cycleQwdType(${idx})" style="${btnAct}">${typeLabel}</button>
       <button id="qwdP${idx}_pensionMode" data-mode="${p.publicPensionMode||'include'}" onclick="toggleQwdPensionMode(${idx})" style="${pnStyle}">${(p.publicPensionMode||'include')==='include'?'공적연금포함':'공적연금가산'}</button>
-      <span id="qwdP${idx}_totalAmtSpan" style="display:${isFix?'inline-flex':'none'};align-items:center;gap:2px;color:var(--muted)">총인출 <input id="qwdP${idx}_totalAmt" type="text" inputmode="numeric" min="0" step="1" value="${p.totalAmount||0}" style="width:52px;${inStyle}" oninput="saveQuickWdPlan()">만/월</span>
+      <span id="qwdP${idx}_drainSpan" style="display:${isDrain?'inline-flex':'none'};align-items:center;gap:2px;color:var(--muted)"><input id="qwdP${idx}_drainYr" type="text" inputmode="numeric" value="${p.drainYear||endYr}" style="width:46px;${inStyle}" onchange="saveQuickWdPlan()">년까지 소진 <span id="qwdP${idx}_drainRes" class="qwd-drain-res">${_qwdDrainResText(p, 'total')}</span></span>
+      <span id="qwdP${idx}_totalAmtSpan" style="display:${isFix&&!isDrain?'inline-flex':'none'};align-items:center;gap:2px;color:var(--muted)">총인출 <input id="qwdP${idx}_totalAmt" type="text" inputmode="numeric" min="0" step="1" value="${p.totalAmount||0}" style="width:52px;${inStyle}" oninput="saveQuickWdPlan()">만/월</span>
       <span id="qwdP${idx}_pctSpan" style="display:${isFix?'none':'inline-flex'};align-items:center;gap:2px;color:var(--muted)">인출율 <input id="qwdP${idx}_pct" type="text" inputmode="decimal" min="0" max="20" step="0.1" value="${p.pct||4}" style="width:46px;${inStyle}" oninput="saveQuickWdPlan()">%</span>
       <button onclick="removeWdPeriod(${idx})" style="margin-left:auto;padding:2px 6px;font-size:11px;background:#fee2e2;border:1px solid #fca5a5;border-radius:4px;cursor:pointer;color:#dc2626">삭제</button>
     </div>
@@ -17531,14 +17586,16 @@ function toggleQwdPensionMode(idx) {
 function cycleQwdType(idx) {
   const btn = document.getElementById(`qwdP${idx}_typeBt`);
   if (!btn) return;
-  const order = ['fixed', 'nominal', 'pct'];
-  const next = order[(order.indexOf(btn.dataset.type || 'fixed') + 1) % 3];
+  const order = ['fixed', 'nominal', 'drain', 'pct'];
+  const next = order[(order.indexOf(btn.dataset.type || 'fixed') + 1) % order.length];
   btn.dataset.type = next;
-  btn.textContent = next === 'pct' ? '인출율' : next === 'nominal' ? '고정금액' : '고정가치';
+  btn.textContent = _qwdTypeLabel(next);
   const totalSpan = document.getElementById(`qwdP${idx}_totalAmtSpan`);
   const pctSpan   = document.getElementById(`qwdP${idx}_pctSpan`);
   const wifeRow   = document.getElementById(`qwdP${idx}_wifeRow`);
-  if (totalSpan) totalSpan.style.display = next === 'pct' ? 'none' : 'inline-flex';
+  const drainSpan = document.getElementById(`qwdP${idx}_drainSpan`);
+  if (drainSpan) drainSpan.style.display = next === 'drain' ? 'inline-flex' : 'none';
+  if (totalSpan) totalSpan.style.display = (next === 'pct' || next === 'drain') ? 'none' : 'inline-flex';
   if (pctSpan)   pctSpan.style.display   = next === 'pct' ? 'inline-flex' : 'none';
   if (wifeRow)   wifeRow.style.display   = next === 'pct' ? 'none' : 'flex';
   saveQuickWdPlan();
@@ -17546,10 +17603,10 @@ function cycleQwdType(idx) {
 function cycleQwdWifeContrib(idx) {
   const btn = document.getElementById(`qwdP${idx}_wifeContribBt`);
   if (!btn) return;
-  const order = ['fixed', 'topup', 'ratio'];
-  const next = order[(order.indexOf(btn.dataset.contrib || 'fixed') + 1) % 3];
+  const order = ['fixed', 'topup', 'ratio', 'drain'];
+  const next = order[(order.indexOf(btn.dataset.contrib || 'fixed') + 1) % order.length];
   btn.dataset.contrib = next;
-  btn.textContent = next === 'fixed' ? '고정금액' : next === 'topup' ? '부족분충당' : '일정비율';
+  btn.textContent = _qwdWifeContribLabel(next);
   const p = (wdPlan.periods || [])[idx] || {};
   const is = 'padding:2px 4px;border:1px solid #cbd5e1;border-radius:3px;font-size:11px';
   const wifeCfg = document.getElementById(`qwdP${idx}_wifeCfg`);
@@ -17558,6 +17615,11 @@ function cycleQwdWifeContrib(idx) {
       wifeCfg.innerHTML = `<span style="color:var(--muted);font-size:11px;margin-left:4px">본인 고정 <input id="qwdP${idx}_myAmt" type="text" inputmode="numeric" min="0" step="1" value="${p.myAmount||0}" style="width:46px;${is}" oninput="saveQuickWdPlan()">만/월</span>`;
     } else if (next === 'ratio') {
       wifeCfg.innerHTML = `<span style="color:var(--muted);font-size:11px;margin-left:4px">아내 <input id="qwdP${idx}_wifeRatio" type="text" inputmode="numeric" min="0" max="100" step="1" value="${p.wifeRatio||50}" style="width:40px;${is}" oninput="saveQuickWdPlan()">%</span>`;
+    } else if (next === 'drain') {
+      const periods = wdPlan.periods || [];
+      const myBY = appSettings.myBirthYear || 0;
+      const endYr = periods[idx + 1]?.startYear ? periods[idx + 1].startYear - 1 : (myBY > 0 ? myBY + 95 : 2100);
+      wifeCfg.innerHTML = _qwdWifeDrainCfgHtml(idx, p, endYr);
     } else {
       wifeCfg.innerHTML = `<span style="color:var(--muted);font-size:11px;margin-left:4px">아내 고정 <input id="qwdP${idx}_wifeAmt" type="text" inputmode="numeric" min="0" step="1" value="${p.wifeAmount||0}" style="width:46px;${is}" oninput="saveQuickWdPlan()">만/월</span>`;
     }
@@ -17605,12 +17667,14 @@ function readQuickPeriodsFromForm() {
     const type   = document.getElementById(`qwdP${i}_typeBt`)?.dataset.type || p.type || 'fixed';
     const contrib = document.getElementById(`qwdP${i}_wifeContribBt`)?.dataset.contrib || p.wifeContrib || 'fixed';
     const startYear   = n(`qwdP${i}_start`)    || p.startYear;
-    const totalAmount = n(`qwdP${i}_totalAmt`) || p.totalAmount || 0;
+    const totalAmount = type === 'drain' ? (p.totalAmount || 0) : (n(`qwdP${i}_totalAmt`) || p.totalAmount || 0);
     const wifeAmtEl   = document.getElementById(`qwdP${i}_wifeAmt`);
-    const wifeAmount  = wifeAmtEl ? (parseFloat(wifeAmtEl.value) || 0) : (contrib === 'fixed' ? (p.wifeAmount ?? 0) : 0);
+    const wifeAmount  = wifeAmtEl ? (parseFloat(wifeAmtEl.value) || 0) : ((contrib === 'fixed' || contrib === 'drain') ? (p.wifeAmount ?? 0) : 0);
+    const drainYear     = n(`qwdP${i}_drainYr`)     || p.drainYear     || undefined;
+    const wifeDrainYear = n(`qwdP${i}_wifeDrainYr`) || p.wifeDrainYear || undefined;
     const myAmtEl     = document.getElementById(`qwdP${i}_myAmt`);
     const myAmount    = myAmtEl   ? (parseFloat(myAmtEl.value)   || 0) : (contrib === 'topup' ? (p.myAmount   ?? 0) : totalAmount - wifeAmount);
-    return { ...p, startYear, type, totalAmount, wifeAmount, myAmount,
+    return { ...p, startYear, type, totalAmount, wifeAmount, myAmount, drainYear, wifeDrainYear,
              wifeContrib: contrib, wifeRatio: n(`qwdP${i}_wifeRatio`) || p.wifeRatio || 50,
              pct: n(`qwdP${i}_pct`) || p.pct || 4,
              publicPensionMode: document.getElementById(`qwdP${i}_pensionMode`)?.dataset.mode || p.publicPensionMode || 'include' };
@@ -17640,6 +17704,7 @@ async function renderWithdrawalPlan() {
   const sim = await computeWithdrawalSim();
   if (!sim) return;
   _lastWdSim = sim;
+  try { applyWdDrainSolved(sim); } catch (e) { console.error('[applyWdDrainSolved]', e); }
   const _dbgBtn = document.getElementById('wdDbgBtn');
   if (_dbgBtn) _dbgBtn.style.display = (appSettings.showWdDebugBtn && window._wdDebugLines.length) ? '' : 'none';
   const _syncBtn = document.getElementById('syncDbgBtn');
