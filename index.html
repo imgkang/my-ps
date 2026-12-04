@@ -2452,7 +2452,7 @@ registerMobileTooltipDismiss();
           </div>
         </div>
       </div>
-      <div class="cfg-note">정액형 기준 — 가입 때 정한 월 지급액이 평생 같은 금액(명목)으로 나오며 비과세입니다. 부부 가구 소득으로 계산하고, 인출계획의 '공적연금포함/가산' 설정을 함께 따릅니다.</div>
+      <div class="cfg-note">정액형 기준 — 가입 때 정한 월 지급액이 평생 같은 금액(명목)으로 나오며 비과세입니다. 부부 가구 소득으로 계산하고, 인출계획의 '연금수입포함/가산' 설정을 함께 따릅니다.</div>
 
       <div class="cfg-section">🏥 건강보험료 (은퇴 후)</div>
       <div class="cfg-list">
@@ -2502,7 +2502,7 @@ registerMobileTooltipDismiss();
           </div>
         </div>
       </div>
-      <div class="cfg-note">인출 시작(은퇴) 해부터 지역가입자로 계산 — 부부 가구 합산.<br>· 소득분 = 공적연금(국민·공무원·사학) × 50% × 보험료율(2026년 7.19%), 단 최저보험료(2026년 월 20,160원) 이상 — 연금 받기 전에도 부과<br>· 재산분 = (재산 과세표준 + 보증금×30% − 1억 − 부채공제) → 60등급 점수 × 점수당 금액 (시행령 별표4), 이후 물가상승 반영<br>· 장기요양 = 건보료 × 13.14%<br>· 사적연금(연금저축·IRP·DC)·퇴직소득·주택연금은 부과 대상 아님<br>'공적연금포함'이면 보험료만큼 계좌에서 더 꺼내 실수령을 맞춥니다.</div>
+      <div class="cfg-note">인출 시작(은퇴) 해부터 지역가입자로 계산 — 부부 가구 합산.<br>· 소득분 = 공적연금(국민·공무원·사학) × 50% × 보험료율(2026년 7.19%), 단 최저보험료(2026년 월 20,160원) 이상 — 연금 받기 전에도 부과<br>· 재산분 = (재산 과세표준 + 보증금×30% − 1억 − 부채공제) → 60등급 점수 × 점수당 금액 (시행령 별표4), 이후 물가상승 반영<br>· 장기요양 = 건보료 × 13.14%<br>· 사적연금(연금저축·IRP·DC)·퇴직소득·주택연금은 부과 대상 아님<br>'연금수입포함'이면 보험료만큼 계좌에서 더 꺼내 실수령을 맞춥니다.</div>
     </div><!-- /cfgPaneBasic -->
 
     <!-- 본인 탭 -->
@@ -4050,7 +4050,7 @@ registerMobileTooltipDismiss();
         <label>사적연금 기본인출액 (백만원/계좌/년)</label>
         <input id="wd_basicWithdraw" type="text" inputmode="numeric" min="0" step="1" oninput="liveKRWInput(this)">
       </div>
-      <div class="cfg-note">수익률·물가·공적연금포함·인출 구간은 인출계획 화면에서 바로 설정합니다.</div>
+      <div class="cfg-note">수익률·물가·연금수입포함·인출 구간은 인출계획 화면에서 바로 설정합니다.</div>
     </div>
     <div class="modal-actions" style="flex-shrink:0">
       <button class="btn-secondary" onclick="closeWdSettingsModal()">취소</button>
@@ -4359,7 +4359,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.786';
+const APP_VERSION = 'MyGP v0.787';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -16733,7 +16733,7 @@ function setWdPctPublicMode(mode) {
   const desc = document.getElementById('wdPctPublicDesc');
   const pct = document.getElementById('wd_withdrawalPct')?.value || (wdPlan?.withdrawalPct ?? 4);
   if (desc) desc.textContent = isAdd
-    ? `잔액 ${pct}% = 사적연금 인출액. 공적연금은 별도 수령으로 가산됩니다.`
+    ? `잔액 ${pct}% = 사적연금 인출액. 연금수입(공적연금·주택연금)은 별도 수령으로 가산됩니다.`
     : `잔액 ${pct}% = 연간 총 수령 목표. 공적연금이 나오는 만큼 사적 인출 감소.`;
 }
 function onM1RatioChange() {
@@ -17578,7 +17578,7 @@ function renderQwdPensions() {
         <span style="color:#94a3b8;font-size:11px">${hs.startYear || '?'}년 ${hs.startMonth || 1}월~ · 정액</span>
       </div>`;
   }
-  el.innerHTML = rows ? `<div class="qwd-pen"><div class="qwd-pen-title">🏛️ 공적연금 <span style="font-weight:400;color:#94a3b8">(설정에서 사용으로 켠 연금)</span></div>${rows}</div>` : '';
+  el.innerHTML = rows ? `<div class="qwd-pen"><div class="qwd-pen-title">🏛️ 연금 수입 <span style="font-weight:400;color:#94a3b8">(공적연금·주택연금 — 설정에서 사용으로 켠 것)</span></div>${rows}</div>` : '';
 }
 function onQwdHousing(val) {
   const h = appSettings.housing || (appSettings.housing = { use: true });
@@ -17650,7 +17650,7 @@ function _qwdDrainSumText(p, hasWife) {
   if (_wdPensionMode() !== 'include') {
     const body = hasWife ? `→ 내 계좌 ${f(my)} + 아내 계좌 ${f(wife)} = 합계 ${f(total)}만/월${cap}` : `→ 내 계좌 최대 ${f(total)}만/월${cap}`;
     const hs = st.housing ? `<div>🏠 + 주택연금 월 ${f(st.housing)} <span style="color:#94a3b8">(${st.housingFrom}년~, 명목 고정)</span> 별도</div>` : '';
-    return body + hs + note('현재가치·세후 · 공적연금' + (st.housing ? '·주택연금' : '') + '은 별도 가산');
+    return body + hs + note('현재가치·세후 · 연금수입(공적연금' + (st.housing ? '·주택연금' : '') + ')은 별도 가산');
   }
   // 공적연금포함: 사람별 (계좌 + 공적연금) 실수령을 매년 같게 — 연금 개시 전엔 계좌에서 더, 후엔 덜 인출
   const mp = st.myPub || 0, wp = st.wifePub || 0;
@@ -17661,7 +17661,7 @@ function _qwdDrainSumText(p, hasWife) {
   if (hasWife) html += `<div>→ 아내: 매월 ${f(wife)}${part(wp, wife, st.wifePubFrom)}</div>`;
   if (st.housing) html += `<div>🏠 주택연금 월 ${f(st.housing)} <span style="color:#64748b;font-size:10px">(${st.housingFrom}년~, 명목 고정 — 나의 매월 금액에 포함, 그만큼 내 계좌 인출 감소)</span></div>`;
   html += `<div style="font-weight:600">= 합계 ${f(total)}만/월 · 매년 동일${cap}</div>`;
-  return html + note('현재가치·세후 · 공적연금 개시 전엔 계좌에서 더, 개시 후엔 연금만큼 덜 인출');
+  return html + note('현재가치·세후 · 연금수입 개시 전엔 계좌에서 더, 개시 후엔 연금만큼 덜 인출');
 }
 // 소진 시점 입력: 생년이 있으면 나이로 편집하고 옆에 (연도) 표시, 저장은 연도로
 function _qwdDrainBY(who) {
@@ -17848,7 +17848,7 @@ function renderQwdPensionModeBtn() {
   const btn = document.getElementById('qwd_pensionModeBt');
   if (!btn) return;
   const inc = _wdPensionMode() === 'include';
-  btn.textContent = inc ? '공적연금포함' : '공적연금가산';
+  btn.textContent = inc ? '연금수입포함' : '연금수입가산';
   btn.style.cssText = 'padding:2px 8px;font-size:11px;border-radius:4px;cursor:pointer;border:1px solid '
     + (inc ? '#93c5fd;background:#eff6ff;color:#1d4ed8' : '#fcd34d;background:#fffbeb;color:#b45309');
 }
