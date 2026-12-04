@@ -4391,7 +4391,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.781';
+const APP_VERSION = 'MyGP v0.782';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -18115,7 +18115,25 @@ function renderWdBriefing(sim) {
     `<span>⭐ 생존점수 <b style="color:${sColor};font-size:13.5px">${fmt(m.survivabilityScore)}</b> <button onclick="openScoreHelp()" style="display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;border:1px solid #cbd5e1;background:#f8fafc;color:#64748b;font-size:10px;font-weight:700;cursor:pointer;padding:0;vertical-align:middle;margin-left:2px">?</button></span>` +
     `<span>💴 세후 실수령액 <b>${fmt(m.monthlyNetManwon)}만원/월</b><br><span style="font-size:11px;color:#64748b">최저 ${fmt(m.minMonthlyNetManwon)}만원/월</span></span>` +
     `<span>🧾 실효세율 <b style="color:#dc2626">${m.effectiveTaxRate}%</b></span>` +
-    `<span>🏦 95세 잔액(현재가치) <b>${(m.pvBalance / 100).toFixed(1)}억원</b></span>`;
+    `<span>🏦 95세 잔액(현재가치) <b>${(m.pvBalance / 100).toFixed(1)}억원</b></span>` +
+    _wdHealthBriefHtml(sim);
+}
+// 상단 요약: 예상 건강보험료(장기요양 포함, 현재가치 월액)
+function _wdHealthBriefHtml(sim) {
+  const { years, balances, summary } = sim;
+  const ys = years.filter(yr => balances[yr] !== null && summary[yr]
+    && ((summary[yr].healthIns || 0) > 0 || summary[yr].healthDep));
+  if (!ys.length) return '';
+  const inf = (wdPlan.inflation || 2.2) / 100;
+  const todayYear = new Date().getFullYear();
+  const pvM = yr => (summary[yr].healthIns || 0) / Math.pow(1 + inf, yr - todayYear) / 12 / 10000;
+  const f = v => v > 0 && v < 10 ? v.toFixed(1) : Math.round(v).toLocaleString('ko-KR');
+  const vals = ys.map(pvM);
+  const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
+  const maxI = vals.indexOf(Math.max(...vals));
+  const depN = ys.filter(yr => summary[yr].healthDep).length;
+  const sub = `${ys[0]}년 ${f(vals[0])}만 → 최대 ${f(vals[maxI])}만 (${ys[maxI]}년)` + (depN ? ` · 피부양 ${depN}년` : '') + ' · 현재가치';
+  return `<span title="장기요양 포함 · 현재가치">🏥 예상 건강보험료 <b style="color:#0f766e">평균 ${f(avg)}만원/월</b><br><span style="font-size:11px;color:#64748b">${sub}</span></span>`;
 }
 
 // ===== 테이블 토글 =====
