@@ -409,7 +409,8 @@ export function simulateWithdrawal(input: WithdrawalInput): WithdrawalResult {
           let myNetNeeded: number, wifeNetNeeded: number;
           if (hasWife && yr >= startYear) {
             if (wifeContribMode === 'topup') {
-              const myNetFixed = (activePeriod.myAmount || 0) * 120_000;
+              // 본인 고정액: 총인출과 같은 기준(고정가치=현재가치→물가 반영, 고정금액=명목)
+              const myNetFixed = (activePeriod.myAmount || 0) * 120_000 * inflFactor;
               myNetNeeded = Math.min(netPrivateNeeded, myNetFixed);
               wifeNetNeeded = Math.max(0, netPrivateNeeded - myNetNeeded);
             } else {

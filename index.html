@@ -1301,7 +1301,7 @@ registerMobileTooltipDismiss();
   /* 인출 계획 테이블 */
   .wd-table {
     border-collapse: collapse; font-size: 9.5px; font-variant-numeric: tabular-nums;
-    min-width: 100%; table-layout: fixed;
+    min-width: 100%; table-layout: fixed; -webkit-text-size-adjust: 100%; text-size-adjust: 100%;
   }
   .wd-table th, .wd-table td {
     padding: 2px 4px; border: 1px solid #e2e8f0;
@@ -4380,7 +4380,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.796';
+const APP_VERSION = 'MyGP v0.797';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -16854,7 +16854,7 @@ function updateWdYearTimeline() {
           const mode = p.wifeContrib || 'fixed';
           if (mode === 'drain') detail += ` · 아내 소진 최대(${p.wifeDrainYear||endYr}년) ${p.wifeAmount||0}만/월`;
           else if (mode === 'fixed') detail += ` · 아내고정 ${p.wifeAmount||0}만/월`;
-          else if (mode === 'topup') detail += ` · 본인${p.myAmount||0}만/월 충당`;
+          else if (mode === 'topup') detail += ` · 본인고정 ${p.myAmount||0}만/월(나머지 아내)`;
           else detail += ` · 비율 아내${p.wifeRatio||50}%`;
         }
       }
@@ -16903,8 +16903,8 @@ function renderWdPeriodCard(idx, period, hasWife, endYr) {
     <div style="margin-top:8px">
       <div style="font-size:12px;color:var(--muted);margin-bottom:4px">배우자 기여방식</div>
       <div class="toggle-row" style="margin-bottom:6px">
-        <button id="wdP${idx}_fixed_w" class="toggle-btn" onclick="setWdPeriodWifeContrib(${idx},'fixed')">고정금액</button>
-        <button id="wdP${idx}_topup"   class="toggle-btn" onclick="setWdPeriodWifeContrib(${idx},'topup')">본인 부족분 충당</button>
+        <button id="wdP${idx}_fixed_w" class="toggle-btn" onclick="setWdPeriodWifeContrib(${idx},'fixed')">아내 고정</button>
+        <button id="wdP${idx}_topup"   class="toggle-btn" onclick="setWdPeriodWifeContrib(${idx},'topup')">본인 고정</button>
         <button id="wdP${idx}_ratio"   class="toggle-btn" onclick="setWdPeriodWifeContrib(${idx},'ratio')">비율기여</button>
       </div>
       <div id="wdP${idx}_fixedWifeCfg" class="cfg-grid">
@@ -16912,7 +16912,7 @@ function renderWdPeriodCard(idx, period, hasWife, endYr) {
         <input id="wdP${idx}_wifeAmt" type="text" inputmode="numeric" min="0" step="1" value="${period.wifeAmount || 0}">
       </div>
       <div id="wdP${idx}_topupMyCfg" class="cfg-grid" style="display:none">
-        <label>본인 고정금액 (만원/월, 명목)</label>
+        <label>본인 고정금액 (만원/월, 총인출과 같은 기준 · 나머지는 아내)</label>
         <input id="wdP${idx}_myAmt" type="text" inputmode="numeric" min="0" step="1" value="${period.myAmount || 0}">
       </div>
       <div id="wdP${idx}_ratioCfg" class="cfg-grid" style="display:none">
@@ -17680,7 +17680,7 @@ function _qwdTypeLabel(t) {
   return t === 'pct' ? '인출율' : t === 'nominal' ? '고정금액' : t === 'drain' ? '소진 최대' : '고정가치';
 }
 function _qwdWifeContribLabel(c) {
-  return c === 'topup' ? '부족분충당' : c === 'ratio' ? '일정비율' : c === 'drain' ? '소진 최대' : '고정금액';
+  return c === 'topup' ? '본인 고정' : c === 'ratio' ? '일정비율' : c === 'drain' ? '소진 최대' : '아내 고정';
 }
 // 'XX년 소진' 해(서버가 이분탐색으로 찾은 최대 월액, 현재가치) 표시 문구
 function _qwdDrainResText(p, which) {
@@ -17801,12 +17801,12 @@ function renderQuickPeriodCard(idx, period, hasWife, endYr) {
   const inStyle = 'padding:2px 4px;border:1px solid #cbd5e1;border-radius:3px;font-size:11px';
   const btnAct = 'padding:2px 7px;font-size:11px;border-radius:4px;border:1px solid #3b82f6;cursor:pointer;background:#3b82f6;color:#fff;';
   const wifeCfgHtml = wc === 'topup'
-    ? `<span style="color:var(--muted);font-size:11px">본인 고정 <input id="qwdP${idx}_myAmt" type="text" inputmode="numeric" min="0" step="1" value="${p.myAmount||0}" style="width:46px;${inStyle}" oninput="saveQuickWdPlan()">만/월</span>`
+    ? `<span style="color:var(--muted);font-size:11px">본인 <input id="qwdP${idx}_myAmt" type="text" inputmode="numeric" min="0" step="1" value="${p.myAmount||0}" style="width:46px;${inStyle}" oninput="saveQuickWdPlan()">만/월 · 나머지는 아내</span>`
     : wc === 'ratio'
     ? `<span style="color:var(--muted);font-size:11px">아내 <input id="qwdP${idx}_wifeRatio" type="text" inputmode="numeric" min="0" max="100" step="1" value="${p.wifeRatio||50}" style="width:40px;${inStyle}" oninput="saveQuickWdPlan()">%</span>`
     : wc === 'drain'
     ? _qwdWifeDrainCfgHtml(idx, p, endYr)
-    : `<span style="color:var(--muted);font-size:11px">아내 고정 <input id="qwdP${idx}_wifeAmt" type="text" inputmode="numeric" min="0" step="1" value="${p.wifeAmount||0}" style="width:46px;${inStyle}" oninput="saveQuickWdPlan()">만/월</span>`;
+    : `<span style="color:var(--muted);font-size:11px">아내 <input id="qwdP${idx}_wifeAmt" type="text" inputmode="numeric" min="0" step="1" value="${p.wifeAmount||0}" style="width:46px;${inStyle}" oninput="saveQuickWdPlan()">만/월 · 나머지는 본인</span>`;
   const wcLabel = _qwdWifeContribLabel(wc);
   const _qwdMinYr = (idx === 0) ? (getMinPeriodStartYear() || 2000) : 2000;
   const _qwdHint  = (idx === 0) ? _minStartHint() : '';
@@ -17877,7 +17877,7 @@ function setQwdPeriodWifeContrib(i, mode, noSync) {
   if (wifeCfg) {
     const p = (wdPlan.periods || [])[i] || {};
     if (mode === 'topup') {
-      wifeCfg.innerHTML = `<span style="color:var(--muted);font-size:11px;margin-left:4px">(본인 부족분 충당)</span>`;
+      wifeCfg.innerHTML = `<span style="color:var(--muted);font-size:11px;margin-left:4px">(본인 고정 · 나머지는 아내)</span>`;
     } else if (mode === 'ratio') {
       wifeCfg.innerHTML = `<span style="color:var(--muted);font-size:11px;margin-left:4px">아내
         <input id="qwdP${i}_wifeRatio" type="text" inputmode="numeric" min="0" max="100" step="1" value="${p.wifeRatio||50}"
@@ -17950,7 +17950,7 @@ function cycleQwdWifeContrib(idx) {
   const wifeCfg = document.getElementById(`qwdP${idx}_wifeCfg`);
   if (wifeCfg) {
     if (next === 'topup') {
-      wifeCfg.innerHTML = `<span style="color:var(--muted);font-size:11px;margin-left:4px">본인 고정 <input id="qwdP${idx}_myAmt" type="text" inputmode="numeric" min="0" step="1" value="${p.myAmount||0}" style="width:46px;${is}" oninput="saveQuickWdPlan()">만/월</span>`;
+      wifeCfg.innerHTML = `<span style="color:var(--muted);font-size:11px;margin-left:4px">본인 <input id="qwdP${idx}_myAmt" type="text" inputmode="numeric" min="0" step="1" value="${p.myAmount||0}" style="width:46px;${is}" oninput="saveQuickWdPlan()">만/월 · 나머지는 아내</span>`;
     } else if (next === 'ratio') {
       wifeCfg.innerHTML = `<span style="color:var(--muted);font-size:11px;margin-left:4px">아내 <input id="qwdP${idx}_wifeRatio" type="text" inputmode="numeric" min="0" max="100" step="1" value="${p.wifeRatio||50}" style="width:40px;${is}" oninput="saveQuickWdPlan()">%</span>`;
     } else if (next === 'drain') {
@@ -17959,7 +17959,7 @@ function cycleQwdWifeContrib(idx) {
       const endYr = periods[idx + 1]?.startYear ? periods[idx + 1].startYear - 1 : (myBY > 0 ? myBY + 95 : 2100);
       wifeCfg.innerHTML = _qwdWifeDrainCfgHtml(idx, p, endYr);
     } else {
-      wifeCfg.innerHTML = `<span style="color:var(--muted);font-size:11px;margin-left:4px">아내 고정 <input id="qwdP${idx}_wifeAmt" type="text" inputmode="numeric" min="0" step="1" value="${p.wifeAmount||0}" style="width:46px;${is}" oninput="saveQuickWdPlan()">만/월</span>`;
+      wifeCfg.innerHTML = `<span style="color:var(--muted);font-size:11px;margin-left:4px">아내 <input id="qwdP${idx}_wifeAmt" type="text" inputmode="numeric" min="0" step="1" value="${p.wifeAmount||0}" style="width:46px;${is}" oninput="saveQuickWdPlan()">만/월 · 나머지는 본인</span>`;
     }
   }
   saveQuickWdPlan();
@@ -18812,6 +18812,8 @@ function buildWdTableHead(years, summary, extraCols = 3) {
   return h;
 }
 
+// iOS Safari 는 table 폭이 auto 면 table-layout:fixed 를 무시하고 '구분' 열을 찌그러뜨림 → 열 폭 합으로 명시
+function _wdTblWidth(narrowFlags) { return 110 + 46 + 58 + narrowFlags.reduce((s, n) => s + (n ? 22 : 50), 0); }
 // 표 보기 모드: 'both'(함께, 기본) | 'wd'(인출) | 'bal'(잔액)
 const WD_TBL_MODE_KEY = 'mypm_wd_tbl_mode_v1';
 let _wdTblSim = null;
@@ -18875,6 +18877,7 @@ function renderWdWithdrawTable(sim) {
   let h = `<table class="wd-table"><colgroup>
     <col style="width:110px"><col style="width:46px"><col style="width:58px">`;
   for (const yr of years) h += `<col style="width:${yr < startYear ? '22px' : '50px'}">`;
+  h = h.replace('<table class="wd-table">', `<table class="wd-table" style="width:${_wdTblWidth(years.map(y => y < startYear))}px">`);
   h += `</colgroup><thead><tr><th>계좌</th><th>구분</th><th>초기잔액</th>`;
   h += buildWdTableHead(years, summary);
   // 함께 보기: 윗줄 인출(탭→인출 설명), 아랫줄 (연말 잔액)(탭→잔액 설명)
@@ -19016,6 +19019,7 @@ function renderWdBalanceTable(sim) {
   let h = `<table class="wd-table"><colgroup>
     <col style="width:110px"><col style="width:46px"><col style="width:58px">`;
   for (const yr of years) h += `<col style="width:${balances[yr] === null ? '22px' : '50px'}">`;
+  h = h.replace('<table class="wd-table">', `<table class="wd-table" style="width:${_wdTblWidth(years.map(y => balances[y] === null))}px">`);
   h += `</colgroup><thead><tr><th>계좌</th><th>구분</th><th>초기잔액</th>`;
   for (const yr of years) h += `<th${yr === currYrBal ? ' style="background:#fef3c7;color:#92400e;font-weight:800"' : ''}>${yr}</th>`;
   h += '</tr>';
