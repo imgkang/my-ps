@@ -4027,45 +4027,14 @@ registerMobileTooltipDismiss();
 
 <!-- 인출계획 설정 모달 -->
 <div class="modal-backdrop" id="wdSettingsModal" onclick="handleWdSettingsBackdropClick(event)">
-  <div class="modal" style="max-width:420px;height:90vh;display:flex;flex-direction:column">
+  <div class="modal" style="max-width:420px;max-height:90vh;display:flex;flex-direction:column">
     <div class="modal-header" style="flex-shrink:0">
       <div><h2>⚙️ 인출계획 설정</h2></div>
       <button class="close-btn" onclick="closeWdSettingsModal()" aria-label="닫기">×</button>
     </div>
-    <div id="wdYearTimeline" style="background:#f0f9ff;border:1px solid #bae6fd;border-radius:10px;padding:8px 12px;margin:0 0 10px;display:flex;flex-direction:column;gap:5px;font-size:11px;flex-shrink:0">
-      <div id="wdYearRow_my" style="display:flex;align-items:center;gap:5px;white-space:nowrap;overflow:hidden">
-        <span style="color:#1d4ed8;font-weight:700;width:40px;flex-shrink:0">👤 본인</span>
-        <div style="display:flex;flex-direction:column;gap:1px;flex-shrink:0">
-          <span id="wdYL_myRetire" style="background:#dbeafe;color:#1e40af;padding:1px 6px;border-radius:5px;font-weight:600"></span>
-          <span id="wdYL_myAmt" style="color:#64748b;font-size:10px;padding:0 4px"></span>
-        </div>
-        <span style="color:#94a3b8;flex-shrink:0">▶</span>
-        <div style="display:flex;flex-direction:column;gap:1px;flex-shrink:0">
-          <span id="wdYL_target" style="background:#dcfce7;color:#166534;padding:1px 6px;border-radius:5px;font-weight:600"></span>
-          <span id="wdYL_targetAmt" style="color:#64748b;font-size:10px;padding:0 4px"></span>
-        </div>
-      </div>
-      <div id="wdYearRow_wife" style="display:flex;align-items:center;gap:5px;white-space:nowrap;overflow:hidden">
-        <span id="wdYL_wifeLabel" style="color:#be185d;font-weight:700;width:40px;flex-shrink:0">👩 아내</span>
-        <div style="display:flex;flex-direction:column;gap:1px;flex-shrink:0">
-          <span id="wdYL_wifeRetire" style="background:#fce7f3;color:#9d174d;padding:1px 6px;border-radius:5px;font-weight:600"></span>
-          <span id="wdYL_wifeAmt" style="color:#64748b;font-size:10px;padding:0 4px"></span>
-        </div>
-        <span style="color:#94a3b8;flex-shrink:0">▶</span>
-        <div style="display:flex;flex-direction:column;gap:1px;flex-shrink:0">
-          <span id="wdYL_wifeFix" style="background:#fdf4ff;color:#7e22ce;padding:1px 6px;border-radius:5px;font-weight:600"></span>
-          <span id="wdYL_wifeFixAmt" style="color:#64748b;font-size:10px;padding:0 4px"></span>
-        </div>
-      </div>
-      <div id="wdYL_periodsList" style="margin-top:2px;display:flex;flex-direction:column;gap:2px"></div>
-    </div>
     <div style="overflow-y:auto;flex:1;padding:0 4px 4px">
-      <div class="cfg-section">📈 수익률 / 물가</div>
+      <div class="cfg-section">⚙️ 추가 옵션</div>
       <div class="cfg-grid">
-        <label>물가상승률 (%)</label>
-        <input id="wd_inflation" type="text" inputmode="decimal" min="0" max="20" step="0.1">
-        <label>인출기간 수익률 (%/년)</label>
-        <input id="wd_returnRate" type="text" inputmode="decimal" min="0" max="20" step="0.1">
         <label>그래프 시작 나이 (세)</label>
         <input id="wd_retireAge" type="text" inputmode="numeric" data-iux-age min="40" max="90" step="1">
       </div>
@@ -4081,12 +4050,7 @@ registerMobileTooltipDismiss();
         <label>사적연금 기본인출액 (백만원/계좌/년)</label>
         <input id="wd_basicWithdraw" type="text" inputmode="numeric" min="0" step="1" oninput="liveKRWInput(this)">
       </div>
-      <!-- 인출 구간 설정 -->
-      <div class="cfg-section" style="display:flex;justify-content:space-between;align-items:center">
-        <span>📋 인출 구간 설정</span>
-        <button onclick="addWdPeriod()" style="background:#3b82f6;color:#fff;border:none;border-radius:6px;padding:3px 10px;font-size:12px;cursor:pointer">+ 구간 추가</button>
-      </div>
-      <div id="wdPeriodsContainer"></div>
+      <div class="cfg-note">수익률·물가·공적연금포함·인출 구간은 인출계획 화면에서 바로 설정합니다.</div>
     </div>
     <div class="modal-actions" style="flex-shrink:0">
       <button class="btn-secondary" onclick="closeWdSettingsModal()">취소</button>
@@ -4395,7 +4359,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.784';
+const APP_VERSION = 'MyGP v0.785';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -16988,7 +16952,7 @@ function addWdPeriod() { insertWdPeriod((wdPlan.periods||[]).length); }
 
 function removeWdPeriod(idx) {
   if (!confirm(`구간 ${idx+1}을(를) 삭제하시겠습니까?`)) return;
-  if ((wdPlan.periods||[]).length > 0) wdPlan.periods = readWdPeriodsFromForm();
+  if ((wdPlan.periods||[]).length > 0 && document.getElementById('wdP0_start')) wdPlan.periods = readWdPeriodsFromForm();
   const periods = wdPlan.periods || [];
   periods.splice(idx, 1);
   wdPlan.periods = periods;
@@ -17065,8 +17029,9 @@ function readWdPeriodsFromForm() {
 function applyWdSettings() {
   const n = id => Number(document.getElementById(id)?.value) || 0;
   const currentYear = new Date().getFullYear();
-  const periods = readWdPeriodsFromForm();
-  const startYear = (periods.length > 0 ? periods[0].startYear : 0) || currentYear + 2;
+  // 구간·수익률·물가는 인출계획 화면에서 편집 — 여기서는 그대로 유지
+  const periods = document.getElementById('wdP0_start') ? readWdPeriodsFromForm() : (wdPlan.periods || []);
+  const startYear = (periods.length > 0 ? periods[0].startYear : 0) || wdPlan.startYear || currentYear + 2;
   if (startYear < currentYear) {
     alert(`구간1 시작연도(은퇴연도)는 현재 연도(${currentYear}) 이상이어야 합니다.`);
     return;
@@ -17093,8 +17058,6 @@ function applyWdSettings() {
     ...wdPlan,
     startYear,
     retireAge:         n('wd_retireAge') || 60,
-    inflation:         n('wd_inflation'),
-    returnRate:        n('wd_returnRate'),
     basicWithdraw:     n('wd_basicWithdraw'),
     myBirthYear:   appSettings.myBirthYear,
     myBirthMonth:  appSettings.myBirthMonth  || 1,
