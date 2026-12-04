@@ -2453,6 +2453,46 @@ registerMobileTooltipDismiss();
         </div>
       </div>
       <div class="cfg-note">정액형 기준 — 가입 때 정한 월 지급액이 평생 같은 금액(명목)으로 나오며 비과세입니다. 부부 가구 소득으로 계산하고, 인출계획의 '공적연금포함/가산' 설정을 함께 따릅니다.</div>
+
+      <div class="cfg-section">🏥 건강보험료 (은퇴 후)</div>
+      <div class="cfg-list">
+        <div class="cfg-row-static">
+          <span class="cfg-row-label">계산에 반영</span>
+          <button type="button" class="cfg-switch" id="cfgSwHealth" role="switch" aria-checked="true" onclick="setCfgPersonToggle('health', cfgSwitchToggle(this))"></button>
+        </div>
+        <div id="cfgHealthFields">
+          <div class="cfg-row-static">
+            <span class="cfg-row-label" style="flex:1;min-width:0;padding-right:10px">피부양자 등록 가능<br><span style="font-size:11px;color:var(--muted);white-space:normal;line-height:1.35">자녀 직장보험 등 — 각자 공적연금 연 2,000만원 이하인 해는 0원</span></span>
+            <button type="button" class="cfg-switch" id="cfgSwHealthDep" role="switch" aria-checked="false" onclick="cfgSwitchToggle(this)"></button>
+          </div>
+          <div class="cfg-item">
+            <button type="button" class="cfg-row" onclick="cfgOpenEdit(this)">
+              <span class="cfg-row-label">재산분 보험료 (월)</span>
+              <span class="cfg-row-value" id="cfgVal_healthProperty">—</span>
+              <span class="cfg-row-chev">›</span>
+            </button>
+            <div class="cfg-row-edit">
+              <div class="cfg-edit-inline">
+                <input id="cfg_healthProperty" type="text" inputmode="decimal" min="0" step="0.1" style="width:100px;text-align:right"><span>만원 (현재가치)</span>
+              </div>
+            </div>
+          </div>
+          <div class="cfg-item">
+            <button type="button" class="cfg-row" onclick="cfgOpenEdit(this)">
+              <span class="cfg-row-label">보험료율 / 장기요양</span>
+              <span class="cfg-row-value" id="cfgVal_healthRate">—</span>
+              <span class="cfg-row-chev">›</span>
+            </button>
+            <div class="cfg-row-edit">
+              <div class="cfg-edit-inline">
+                <input id="cfg_healthRate" type="text" inputmode="decimal" min="0" max="20" step="0.01" style="width:70px;text-align:right"><span>%</span>
+                <input id="cfg_healthLtcRate" type="text" inputmode="decimal" min="0" max="50" step="0.01" style="width:70px;text-align:right"><span>% (건보료 대비)</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="cfg-note">인출 시작(은퇴) 해부터 지역가입자로 계산 — 부부 가구 합산.<br>· 소득분 = 공적연금(국민·공무원·사학) × 50% × 보험료율(2026년 7.19%)<br>· 재산분 = 위 입력 월액 × 물가상승 (공단 '지역보험료 모의계산'의 재산 보험료)<br>· 장기요양 = 건보료 × 13.14%<br>· 사적연금(연금저축·IRP·DC)·퇴직소득·주택연금은 부과 대상 아님<br>'공적연금포함'이면 보험료만큼 계좌에서 더 꺼내 실수령을 맞춥니다.</div>
     </div><!-- /cfgPaneBasic -->
 
     <!-- 본인 탭 -->
@@ -4345,7 +4385,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.779';
+const APP_VERSION = 'MyGP v0.780';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -15831,7 +15871,7 @@ function doReset(andOnboard) {
 
 let _cfgActiveAccIds  = { my: [], wife: [] };
 let _cfgExtraAccounts = { my: [], wife: [] };
-let _cfgToggles = { myNP: true, myGP: false, mySP: false, wifeNP: true, wifeGP: false, wifeSP: false, housing: false };
+let _cfgToggles = { myNP: true, myGP: false, mySP: false, wifeNP: true, wifeGP: false, wifeSP: false, housing: false, health: true };
 let _cfgPensionAdj = {};
 function setCfgPensionAdj(key, mode) {
   _cfgPensionAdj[key] = mode;
@@ -15990,6 +16030,8 @@ function _refreshCfgSummaries() {
   });
   set('cfgVal_housingStart',   ym('cfg_housingStartYear', 'cfg_housingStartMonth'));
   set('cfgVal_housingMonthly', man('cfg_housingMonthly'));
+  set('cfgVal_healthProperty', v('cfg_healthProperty') !== '' ? `${v('cfg_healthProperty')}만원` : '0만원');
+  set('cfgVal_healthRate', `${v('cfg_healthRate') || '-'}% / ${v('cfg_healthLtcRate') || '-'}%`);
   set('cfgVal_autoRefresh', `${v('autoRefreshMinutes') || '0'}분`);
   set('cfgVal_cellInfo',    `${v('cfg_cellInfoDuration') || '5'}초`);
 }
@@ -16043,6 +16085,15 @@ function _refreshCfgHomeDynamic() {
   if (vf) vf.textContent = (typeof APP_VERSION !== 'undefined') ? APP_VERSION : '';
   updateBackendUI();
   updateSetupScenarioCount();
+}
+// 건강보험료 설정(기본값 포함). 미설정이면 반영 ON·재산분 0.
+function _healthCfg(s) {
+  const h = (s || appSettings).health || {};
+  return {
+    use: h.use !== false, dependent: !!h.dependent,
+    propertyMonthlyManwon: Number(h.propertyMonthlyManwon) || 0,
+    rate: h.rate ?? 7.19, ltcRate: h.ltcRate ?? 13.14, pubIncomeRatio: h.pubIncomeRatio ?? 50,
+  };
 }
 function setCfgPersonToggle(key, val) {
   _cfgToggles[key] = val;
@@ -16140,6 +16191,14 @@ function openSettingsModal() {
   sv('cfg_housingStartYear',  hs.startYear || '');
   sv('cfg_housingStartMonth', hs.startMonth || 1);
   sv('cfg_housingMonthly',    hs.monthlyManwon || '');
+  // 건강보험료 (가구)
+  const hi = _healthCfg(s);
+  _cfgToggles.health = hi.use;
+  setCfgPersonToggle('health', _cfgToggles.health);
+  cfgSwitchSet('cfgSwHealthDep', !!hi.dependent);
+  sv('cfg_healthProperty', hi.propertyMonthlyManwon || 0);
+  sv('cfg_healthRate',     hi.rate);
+  sv('cfg_healthLtcRate',  hi.ltcRate);
   sv('cfg_pensionTaxRateU70',  wp.pensionTaxRateU70  ?? 5.5);
   sv('cfg_pensionTaxRate7080', wp.pensionTaxRate7080 ?? 4.4);
   sv('cfg_pensionTaxRateO80',  wp.pensionTaxRateO80  ?? 3.3);
@@ -16525,6 +16584,14 @@ function _persistSettingsFromForm() {
       startYear:     n('cfg_housingStartYear')  || 0,
       startMonth:    n('cfg_housingStartMonth') || 1,
       monthlyManwon: n('cfg_housingMonthly'),
+    },
+    health: {
+      use:                   !!_cfgToggles.health,
+      dependent:             cfgSwitchOn('cfgSwHealthDep'),
+      propertyMonthlyManwon: n('cfg_healthProperty'),
+      rate:                  nv('cfg_healthRate',    7.19),
+      ltcRate:               nv('cfg_healthLtcRate', 13.14),
+      pubIncomeRatio:        50,
     },
   };
   if (window._syncLog) window._syncLog('_persistSettingsFromForm: myBirthYear=' + appSettings.myBirthYear + ' hasWife=' + appSettings.hasWife);
@@ -17399,6 +17466,7 @@ async function computeWithdrawalSim() {
     initState,
     depositPlan,
     housing:     appSettings.housing?.use ? { ...appSettings.housing } : undefined,
+    health:      _healthCfg().use ? _healthCfg() : undefined,
     myPension:   _pcfg(myPersonCfg),
     wifePension: _pcfg(wifePersonCfg),
   };
@@ -18364,9 +18432,13 @@ function renderWdCharts(sim) {
   if (npTaxData.some(v => v > 0))
     chart3TaxDatasets.push({ label: '국민연금세', data: npTaxData,
       backgroundColor: 'rgba(234,179,8,0.75)', borderColor: '#eab308', borderWidth: 1 });
+  const hiData = years.map(yr => round(summary[yr].healthIns || 0));
+  if (hiData.some(v => v > 0))
+    chart3TaxDatasets.push({ label: '건강보험료', data: hiData,
+      backgroundColor: 'rgba(20,184,166,0.75)', borderColor: '#14b8a6', borderWidth: 1 });
   chart3TaxDatasets.push({
     type: 'line', label: '세금 합계',
-    data: years.map(yr => round((summary[yr].retireTax||0) + (summary[yr].pensionTax||0) + (summary[yr].npTax||0))),
+    data: years.map(yr => round((summary[yr].retireTax||0) + (summary[yr].pensionTax||0) + (summary[yr].npTax||0) + (summary[yr].healthIns||0))),
     borderColor: '#6b7280', backgroundColor: 'transparent', fill: false,
     tension: 0.3, pointRadius: 2, borderWidth: 2.5, stack: 'line', order: 0,
   });
@@ -18667,6 +18739,8 @@ function renderWdWithdrawTable(sim) {
     ['wd-tax-row', '퇴직소득세', yr => mv(summary[yr].retireTax), 'retire-tax'],
     ['wd-tax-row', '연금소득세', yr => mv(summary[yr].pensionTax), 'pension-tax'],
     ['wd-tax-row', '국민연금세', yr => mv(summary[yr].npTax), 'np-tax'],
+    ...(years.some(yr => (summary[yr].healthIns || 0) > 0 || summary[yr].healthDep)
+      ? [['wd-tax-row', '건강보험료', yr => summary[yr].healthDep ? '<span style="font-size:10px;color:#16a34a">피부양</span>' : mv(summary[yr].healthIns || 0), 'health-ins']] : []),
     ['wd-net-row wd-sum-row', '인출 - 세금', yr => mv(summary[yr].totalInc - summary[yr].totalTax), 'net'],
     ['wd-sum-row', `실수령액 현재가치 (${todayYear}년 기준)`, yr => {
       const net = summary[yr].totalInc - summary[yr].totalTax;
@@ -19265,10 +19339,21 @@ function buildCellInfoLines(type, yr, accId) {
       return row('국민연금세',
         `공적연금 합계 ${wr(pubTotal)} × ${wp.npTaxRate||4}% = <b>${wr(s.npTax)}</b>`);
     }
+    case 'health-ins': {
+      if (s.healthDep) return row('건강보험료', `피부양자 — 각자 공적연금 연 2,000만원 이하 (나 ${wr(s.myPublicInc||0)}, 배우자 ${wr(s.wifePublicInc||0)}) → <b>0원</b>`);
+      const hc = _healthCfg();
+      const pubTotal = (s.myPublicInc||0) + (s.wifePublicInc||0);
+      const incP = pubTotal * hc.pubIncomeRatio / 100 * hc.rate / 100;
+      const propP = (s.healthIns||0) / (1 + hc.ltcRate / 100) - incP;
+      return row('건강보험료',
+        `소득분: 공적연금 ${wr(pubTotal)} × ${hc.pubIncomeRatio}% × ${hc.rate}% = ${wr(incP)}`
+        + `<br>재산분: 월 ${hc.propertyMonthlyManwon}만원(현재가치) × 12 × 물가 = ${wr(propP)}`
+        + `<br>× (1 + 장기요양 ${hc.ltcRate}%) = <b>${wr(s.healthIns||0)}</b> <span style="color:#64748b">(월 ${wr((s.healthIns||0)/12)})</span>`);
+    }
     case 'net': {
       const net = s.totalInc - s.totalTax;
       return row('세후 수령액',
-        `인출합계 ${wr(s.totalInc)} − 총세금 ${wr(s.totalTax)} (퇴직 ${wr(s.retireTax)} + 연금 ${wr(s.pensionTax)} + 국민 ${wr(s.npTax)}) = <b>${wr(net)}</b>`);
+        `인출합계 ${wr(s.totalInc)} − 총세금 ${wr(s.totalTax)} (퇴직 ${wr(s.retireTax)} + 연금 ${wr(s.pensionTax)} + 국민 ${wr(s.npTax)}${s.healthIns ? ` + 건보 ${wr(s.healthIns)}` : ''}) = <b>${wr(net)}</b>`);
     }
     case 'pv': {
       const net = s.totalInc - s.totalTax;

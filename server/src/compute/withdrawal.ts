@@ -52,6 +52,20 @@ export interface HousingPensionCfg {
   monthlyManwon?: number;
 }
 
+// 건강보험료(은퇴 후 지역가입자, 가구 단위)
+//   소득분 = 공적연금 × 반영률(연금소득 50%) × 보험료율, 재산분 = 입력 월액(현재가치, 물가연동)
+//   장기요양보험료 = 건보료 × 장기요양률. 사적연금(연금계좌)·퇴직소득·주택연금은 부과 대상 아님.
+//   dependent=true 이면 각자 공적연금이 연 2,000만원 이하인 해는 피부양자로 0원.
+export interface HealthInsCfg {
+  use?: boolean;
+  dependent?: boolean;
+  propertyMonthlyManwon?: number; // 재산분 월 보험료(만원, 현재가치)
+  rate?: number;                  // 건강보험료율(%) — 2026년 7.19
+  ltcRate?: number;               // 장기요양보험료(건보료 대비 %) — 2026년 13.14
+  pubIncomeRatio?: number;        // 공적연금 소득 반영률(%) — 50
+}
+export const HI_DEPENDENT_LIMIT_WON = 20_000_000;
+
 export interface DepositPlanEntry {
   depositWon: number;     // getMonthlyPlanYearEndValueWon(accId, yr, r)
   totalSimpleMw: number;  // getMonthlyPlanIncrManwon(accId, yr)
@@ -100,6 +114,7 @@ export interface WithdrawalInput {
   myPension: PersonPension;
   wifePension: PersonPension;
   housing?: HousingPensionCfg;
+  health?: HealthInsCfg;
 }
 
 export interface YearWithdrawal {
@@ -114,6 +129,8 @@ export interface YearSummary {
   myGP?: number; mySP?: number; wifeGP?: number; wifeSP?: number;
   myPublicInc: number; wifePublicInc: number;
   housingInc?: number;  // 주택연금(명목·비과세)
+  healthIns?: number;   // 건강보험료(장기요양 포함, 연간)
+  healthDep?: boolean;  // 피부양자 적용(0원)
   target: number; totalPriv: number; totalInc: number;
   retireTax: number; pensionTax: number; npTax: number; totalTax: number;
   retireTaxRateEff?: number;
@@ -290,6 +307,17 @@ export function simulateWithdrawal(input: WithdrawalInput): WithdrawalResult {
     const hMonths = hCfg.use && (hCfg.startYear || 0) > 0
       ? (yr > hCfg.startYear! ? 12 : yr === hCfg.startYear ? 13 - (hCfg.startMonth || 1) : 0) : 0;
     const housingInc = (hCfg.monthlyManwon || 0) * 10000 * hMonths;
+    // 건강보험료(은퇴 = 인출 시작 이후 지역가입자): 공적연금·재산 기준. 사적연금 인출액과 무관.
+    const hi = input.health;
+    let healthIns = 0, healthDep = false;
+    if (hi?.use && yr >= startYear) {
+      healthDep = !!hi.dependent && myPublicInc <= HI_DEPENDENT_LIMIT_WON && wifePublicInc <= HI_DEPENDENT_LIMIT_WON;
+      if (!healthDep) {
+        const incPrem = (myPublicInc + wifePublicInc) * ((hi.pubIncomeRatio ?? 50) / 100) * ((hi.rate ?? 7.19) / 100);
+        const propPrem = (hi.propertyMonthlyManwon || 0) * 10000 * 12 * Math.pow(1 + inf, yr - todayYear);
+        healthIns = (incPrem + propPrem) * (1 + (hi.ltcRate ?? 13.14) / 100);
+      }
+    }
 
     // 3. 인출 목표 및 계좌별 배분
     const basic = (basicWithdraw || 0) * 1_000_000;
@@ -340,7 +368,8 @@ export function simulateWithdrawal(input: WithdrawalInput): WithdrawalResult {
           ? (anseTotalBal * _pTRnow + dcTotalBal * _rTR + regularTotalBal * epTR) / privTotalBal
           : _pTRnow;
         const grossMult = estPrivRate < 1 ? 1 / (1 - estPrivRate) : 1;
-        const pubNet = (myPublicInc + wifePublicInc) * (1 - npTR) + housingInc;
+        // 포함 모드: 공적연금 세후 + 주택연금 − 건강보험료 (보험료만큼 계좌에서 더 인출)
+        const pubNet = (myPublicInc + wifePublicInc) * (1 - npTR) + housingInc - healthIns;
         const pubContrib = (activePeriod.publicPensionMode || 'include') === 'include' ? pubNet : 0;
         if (activePeriod.type === 'drain' && (activePeriod.publicPensionMode || 'include') === 'include') {
           // 소진최대 + 공적연금포함: 사람별 (계좌 + 본인 공적연금) 세후 실수령을 매년 일정하게.
@@ -348,7 +377,7 @@ export function simulateWithdrawal(input: WithdrawalInput): WithdrawalResult {
           const wifeT = hasWife && yr >= startYear
             ? (activePeriod.wifeAmount || 0) * 120_000 * inflFactor : 0;
           const myT = Math.max(0, totalNetTarget - wifeT);
-          myRemaining = Math.max(0, myT - myPublicInc * (1 - npTR) - housingInc) * grossMult;
+          myRemaining = Math.max(0, myT - myPublicInc * (1 - npTR) - housingInc + healthIns) * grossMult;
           wifeRemaining = Math.max(0, wifeT - wifePublicInc * (1 - npTR)) * grossMult;
         } else if (hasWife && wifeContribMode === 'ratio' && wifeBasisAmt > 0) {
           // 비율기여: 공적연금 차감(포함모드) 후 wifeRatio% 배우자, 나머지 본인
@@ -464,7 +493,7 @@ export function simulateWithdrawal(input: WithdrawalInput): WithdrawalResult {
       const _priv1 = allAccIds.reduce((s, id) =>
         s + withdrawals[yr][id].anseOut + withdrawals[yr][id].dcOut + withdrawals[yr][id].regularOut, 0);
       const _pubContrib2p = (_activePeriod2p?.publicPensionMode || 'include') === 'include'
-        ? (myPublicInc + wifePublicInc) * (1 - npTR) + housingInc : 0;
+        ? (myPublicInc + wifePublicInc) * (1 - npTR) + housingInc - healthIns : 0;
       const _actualNet1 = _priv1 - totalRT - totalPT + _pubContrib2p;
       const _deficit = target - _actualNet1;
       if (Math.abs(_deficit) > 10000) {
@@ -505,17 +534,17 @@ export function simulateWithdrawal(input: WithdrawalInput): WithdrawalResult {
       && (_activePeriod2p.publicPensionMode || 'include') !== 'include';
     summary[yr] = {
       myNP, wifeNP, myGP, mySP, wifeGP, wifeSP, myPublicInc, wifePublicInc, target,
-      housingInc,
+      housingInc, healthIns, healthDep,
       totalPriv, totalInc: totalPriv + myPublicInc + wifePublicInc + housingInc,
       retireTax: totalRT, pensionTax: totalPT, npTax,
-      totalTax: totalRT + totalPT + npTax,
+      totalTax: totalRT + totalPT + npTax + healthIns,
       retireTaxRateEff: rTR,
       // 공적연금가산(고정·소진 구간): 목표는 '계좌 세후 실수령'이므로 공적연금을 빼고 비교한다.
       //   (연금까지 더해 비교하면 계좌가 바닥나도 연금만큼의 부족이 가려진다)
       shortfall: yr >= startYear
         ? (_addMode
           ? Math.max(0, target - (totalPriv - totalRT - totalPT))
-          : Math.max(0, target - (totalPriv + myPublicInc + wifePublicInc + housingInc - totalRT - totalPT - npTax)))
+          : Math.max(0, target - (totalPriv + myPublicInc + wifePublicInc + housingInc - totalRT - totalPT - npTax - healthIns)))
         : Math.max(0, target - myPublicInc - wifePublicInc - housingInc - totalPriv),
       inflFactor: Math.pow(1 + inf, yr - startYear),
       myUnmet, wifeUnmet,
