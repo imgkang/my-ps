@@ -2485,7 +2485,7 @@ registerMobileTooltipDismiss();
           </div>
           <div class="cfg-item">
             <button type="button" class="cfg-row" onclick="cfgOpenEdit(this)">
-              <span class="cfg-row-label">보험료율 / 장기요양</span>
+              <span class="cfg-row-label">보험료율 / 장기요양 / 최저</span>
               <span class="cfg-row-value" id="cfgVal_healthRate">—</span>
               <span class="cfg-row-chev">›</span>
             </button>
@@ -2494,11 +2494,15 @@ registerMobileTooltipDismiss();
                 <input id="cfg_healthRate" type="text" inputmode="decimal" min="0" max="20" step="0.01" style="width:70px;text-align:right"><span>%</span>
                 <input id="cfg_healthLtcRate" type="text" inputmode="decimal" min="0" max="50" step="0.01" style="width:70px;text-align:right"><span>% (건보료 대비)</span>
               </div>
+              <div class="cfg-edit-inline" style="margin-top:8px">
+                <span style="font-size:13px">최저보험료 월</span>
+                <input id="cfg_healthMinMonthly" type="text" inputmode="numeric" min="0" step="10" style="width:90px;text-align:right"><span>원</span>
+              </div>
             </div>
           </div>
         </div>
       </div>
-      <div class="cfg-note">인출 시작(은퇴) 해부터 지역가입자로 계산 — 부부 가구 합산.<br>· 소득분 = 공적연금(국민·공무원·사학) × 50% × 보험료율(2026년 7.19%)<br>· 재산분 = (재산 과세표준 + 보증금×30% − 1억 − 부채공제) → 60등급 점수 × 점수당 금액 (시행령 별표4), 이후 물가상승 반영<br>· 장기요양 = 건보료 × 13.14%<br>· 사적연금(연금저축·IRP·DC)·퇴직소득·주택연금은 부과 대상 아님<br>'공적연금포함'이면 보험료만큼 계좌에서 더 꺼내 실수령을 맞춥니다.</div>
+      <div class="cfg-note">인출 시작(은퇴) 해부터 지역가입자로 계산 — 부부 가구 합산.<br>· 소득분 = 공적연금(국민·공무원·사학) × 50% × 보험료율(2026년 7.19%), 단 최저보험료(2026년 월 20,160원) 이상 — 연금 받기 전에도 부과<br>· 재산분 = (재산 과세표준 + 보증금×30% − 1억 − 부채공제) → 60등급 점수 × 점수당 금액 (시행령 별표4), 이후 물가상승 반영<br>· 장기요양 = 건보료 × 13.14%<br>· 사적연금(연금저축·IRP·DC)·퇴직소득·주택연금은 부과 대상 아님<br>'공적연금포함'이면 보험료만큼 계좌에서 더 꺼내 실수령을 맞춥니다.</div>
     </div><!-- /cfgPaneBasic -->
 
     <!-- 본인 탭 -->
@@ -4391,7 +4395,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.782';
+const APP_VERSION = 'MyGP v0.783';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -16038,7 +16042,7 @@ function _refreshCfgSummaries() {
   set('cfgVal_housingMonthly', man('cfg_housingMonthly'));
   set('cfgVal_healthProperty', _hiPropText(_hiPropertyCalc(_hiPropFromForm())));
   _hiPropPreview();
-  set('cfgVal_healthRate', `${v('cfg_healthRate') || '-'}% / ${v('cfg_healthLtcRate') || '-'}%`);
+  set('cfgVal_healthRate', `${v('cfg_healthRate') || '-'}% / ${v('cfg_healthLtcRate') || '-'}% / ${(Number(v('cfg_healthMinMonthly')) || 0).toLocaleString()}원`);
   set('cfgVal_autoRefresh', `${v('autoRefreshMinutes') || '0'}분`);
   set('cfgVal_cellInfo',    `${v('cfg_cellInfoDuration') || '5'}초`);
 }
@@ -16158,6 +16162,7 @@ function _healthCfg(s) {
     use: h.use !== false, dependent: !!h.dependent, property: prop,
     propertyMonthlyManwon: pc.monthlyWon / 10000,
     rate: h.rate ?? 7.19, ltcRate: h.ltcRate ?? 13.14, pubIncomeRatio: h.pubIncomeRatio ?? 50,
+    minMonthlyWon: h.minMonthlyWon ?? 20160,
   };
 }
 function setCfgPersonToggle(key, val) {
@@ -16270,6 +16275,7 @@ function openSettingsModal() {
     sv('cfg_hiPointValue',  pr.pointValue || HI_POINT_VALUE_2026); }
   sv('cfg_healthRate',     hi.rate);
   sv('cfg_healthLtcRate',  hi.ltcRate);
+  sv('cfg_healthMinMonthly', hi.minMonthlyWon);
   sv('cfg_pensionTaxRateU70',  wp.pensionTaxRateU70  ?? 5.5);
   sv('cfg_pensionTaxRate7080', wp.pensionTaxRate7080 ?? 4.4);
   sv('cfg_pensionTaxRateO80',  wp.pensionTaxRateO80  ?? 3.3);
@@ -16662,6 +16668,7 @@ function _persistSettingsFromForm() {
       property:              _hiPropFromForm(),
       rate:                  nv('cfg_healthRate',    7.19),
       ltcRate:               nv('cfg_healthLtcRate', 13.14),
+      minMonthlyWon:         nv('cfg_healthMinMonthly', 20160),
       pubIncomeRatio:        50,
     },
   };
@@ -19432,10 +19439,15 @@ function buildCellInfoLines(type, yr, accId) {
       if (s.healthDep) return row('건강보험료', `피부양자 — 각자 공적연금 연 2,000만원 이하 (나 ${wr(s.myPublicInc||0)}, 배우자 ${wr(s.wifePublicInc||0)}) → <b>0원</b>`);
       const hc = _healthCfg();
       const pubTotal = (s.myPublicInc||0) + (s.wifePublicInc||0);
-      const incP = pubTotal * hc.pubIncomeRatio / 100 * hc.rate / 100;
+      const incRaw = pubTotal * hc.pubIncomeRatio / 100 * hc.rate / 100;
+      const _inf = (wp.inflation || 2.2) / 100, _today = new Date().getFullYear();
+      const incMin = hc.minMonthlyWon * 12 * Math.pow(1 + _inf, yr - _today);
+      const incP = Math.max(incRaw, incMin);
       const propP = (s.healthIns||0) / (1 + hc.ltcRate / 100) - incP;
       return row('건강보험료',
-        `소득분: 공적연금 ${wr(pubTotal)} × ${hc.pubIncomeRatio}% × ${hc.rate}% = ${wr(incP)}`
+        (incRaw >= incMin
+          ? `소득분: 공적연금 ${wr(pubTotal)} × ${hc.pubIncomeRatio}% × ${hc.rate}% = ${wr(incP)}`
+          : `소득분: 최저보험료 월 ${hc.minMonthlyWon.toLocaleString()}원(현재가치) × 12 × 물가 = ${wr(incP)} <span style="color:#64748b">(비례 ${wr(incRaw)} < 하한)</span>`)
         + `<br>재산분: ${_hiPropText(_hiPropertyCalc(hc.property))}(현재가치) × 12 × 물가 = ${wr(propP)}`
         + `<br>× (1 + 장기요양 ${hc.ltcRate}%) = <b>${wr(s.healthIns||0)}</b> <span style="color:#64748b">(월 ${wr((s.healthIns||0)/12)})</span>`);
     }

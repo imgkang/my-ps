@@ -63,6 +63,7 @@ export interface HealthInsCfg {
   rate?: number;                  // 건강보험료율(%) — 2026년 7.19
   ltcRate?: number;               // 장기요양보험료(건보료 대비 %) — 2026년 13.14
   pubIncomeRatio?: number;        // 공적연금 소득 반영률(%) — 50
+  minMonthlyWon?: number;         // 최저보험료(월, 원, 현재가치) — 2026년 20,160
 }
 export const HI_DEPENDENT_LIMIT_WON = 20_000_000;
 
@@ -313,7 +314,10 @@ export function simulateWithdrawal(input: WithdrawalInput): WithdrawalResult {
     if (hi?.use && yr >= startYear) {
       healthDep = !!hi.dependent && myPublicInc <= HI_DEPENDENT_LIMIT_WON && wifePublicInc <= HI_DEPENDENT_LIMIT_WON;
       if (!healthDep) {
-        const incPrem = (myPublicInc + wifePublicInc) * ((hi.pubIncomeRatio ?? 50) / 100) * ((hi.rate ?? 7.19) / 100);
+        // 소득분: 연소득 336만원 이하 세대는 최저보험료(하한) — 공적연금 개시 전(소득 0)에도 부과
+        const incRaw = (myPublicInc + wifePublicInc) * ((hi.pubIncomeRatio ?? 50) / 100) * ((hi.rate ?? 7.19) / 100);
+        const incMin = (hi.minMonthlyWon ?? 20160) * 12 * Math.pow(1 + inf, yr - todayYear);
+        const incPrem = Math.max(incRaw, incMin);
         const propPrem = (hi.propertyMonthlyManwon || 0) * 10000 * 12 * Math.pow(1 + inf, yr - todayYear);
         healthIns = (incPrem + propPrem) * (1 + (hi.ltcRate ?? 13.14) / 100);
       }
