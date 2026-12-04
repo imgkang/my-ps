@@ -2462,7 +2462,7 @@ registerMobileTooltipDismiss();
         </div>
         <div id="cfgHealthFields">
           <div class="cfg-row-static">
-            <span class="cfg-row-label" style="flex:1;min-width:0;padding-right:10px">피부양자 등록 가능<br><span style="font-size:11px;color:var(--muted);white-space:normal;line-height:1.35">자녀 직장보험 등 — 각자 공적연금 연 2,000만원 이하인 해는 0원</span></span>
+            <span class="cfg-row-label" style="flex:1;min-width:0;padding-right:10px">피부양자 등록 가능<br><span style="font-size:11px;color:var(--muted);white-space:normal;line-height:1.35">자녀 직장보험 등 — 요건 충족 해는 0원: 각자 공적연금 연 2,000만원 이하 + 재산 과표 5.4억 이하(9억 이하면 연소득 1,000만원 이하)</span></span>
             <button type="button" class="cfg-switch" id="cfgSwHealthDep" role="switch" aria-checked="false" onclick="cfgSwitchToggle(this)"></button>
           </div>
           <div class="cfg-item">
@@ -4395,7 +4395,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.783';
+const APP_VERSION = 'MyGP v0.784';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -16161,6 +16161,7 @@ function _healthCfg(s) {
   return {
     use: h.use !== false, dependent: !!h.dependent, property: prop,
     propertyMonthlyManwon: pc.monthlyWon / 10000,
+    propTaxBaseManwon: pc.houseBase + (Number(prop.otherBase) || 0), // 피부양자 재산요건(보증금 제외)
     rate: h.rate ?? 7.19, ltcRate: h.ltcRate ?? 13.14, pubIncomeRatio: h.pubIncomeRatio ?? 50,
     minMonthlyWon: h.minMonthlyWon ?? 20160,
   };
@@ -19436,15 +19437,20 @@ function buildCellInfoLines(type, yr, accId) {
         `공적연금 합계 ${wr(pubTotal)} × ${wp.npTaxRate||4}% = <b>${wr(s.npTax)}</b>`);
     }
     case 'health-ins': {
-      if (s.healthDep) return row('건강보험료', `피부양자 — 각자 공적연금 연 2,000만원 이하 (나 ${wr(s.myPublicInc||0)}, 배우자 ${wr(s.wifePublicInc||0)}) → <b>0원</b>`);
       const hc = _healthCfg();
+      const _pInf = Math.pow(1 + (wp.inflation || 2.2) / 100, yr - new Date().getFullYear());
+      const _propEok = (hc.propTaxBaseManwon * _pInf / 10000).toFixed(2);
+      if (s.healthDep) return row('건강보험료', `피부양자 — 각자 공적연금 연 2,000만원 이하 (나 ${wr(s.myPublicInc||0)}, 배우자 ${wr(s.wifePublicInc||0)}), 재산 과표 ${_propEok}억 → <b>0원</b>`);
+      const _failTxt = { income: '공적연금 연 2,000만원 초과', property: `재산 과표 ${_propEok}억 > 9억`,
+        'property-income': `재산 과표 ${_propEok}억(5.4~9억) + 본인 연소득 1,000만원 초과` }[s.healthDepFail];
+      const _failLine = _failTxt ? `<span style="color:#dc2626">피부양 탈락: ${_failTxt}</span><br>` : '';
       const pubTotal = (s.myPublicInc||0) + (s.wifePublicInc||0);
       const incRaw = pubTotal * hc.pubIncomeRatio / 100 * hc.rate / 100;
       const _inf = (wp.inflation || 2.2) / 100, _today = new Date().getFullYear();
       const incMin = hc.minMonthlyWon * 12 * Math.pow(1 + _inf, yr - _today);
       const incP = Math.max(incRaw, incMin);
       const propP = (s.healthIns||0) / (1 + hc.ltcRate / 100) - incP;
-      return row('건강보험료',
+      return row('건강보험료', _failLine +
         (incRaw >= incMin
           ? `소득분: 공적연금 ${wr(pubTotal)} × ${hc.pubIncomeRatio}% × ${hc.rate}% = ${wr(incP)}`
           : `소득분: 최저보험료 월 ${hc.minMonthlyWon.toLocaleString()}원(현재가치) × 12 × 물가 = ${wr(incP)} <span style="color:#64748b">(비례 ${wr(incRaw)} < 하한)</span>`)
