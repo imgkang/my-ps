@@ -325,7 +325,15 @@ export function simulateWithdrawal(input: WithdrawalInput): WithdrawalResult {
         const grossMult = estPrivRate < 1 ? 1 / (1 - estPrivRate) : 1;
         const pubNet = (myPublicInc + wifePublicInc) * (1 - npTR);
         const pubContrib = (activePeriod.publicPensionMode || 'include') === 'include' ? pubNet : 0;
-        if (hasWife && wifeContribMode === 'ratio' && wifeBasisAmt > 0) {
+        if (activePeriod.type === 'drain' && (activePeriod.publicPensionMode || 'include') === 'include') {
+          // 소진최대 + 공적연금포함: 사람별 (계좌 + 본인 공적연금) 세후 실수령을 매년 일정하게.
+          //   연금 개시 전에는 계좌에서 더, 개시 후에는 연금만큼 덜 인출한다.
+          const wifeT = hasWife && yr >= startYear
+            ? (activePeriod.wifeAmount || 0) * 120_000 * inflFactor : 0;
+          const myT = Math.max(0, totalNetTarget - wifeT);
+          myRemaining = Math.max(0, myT - myPublicInc * (1 - npTR)) * grossMult;
+          wifeRemaining = Math.max(0, wifeT - wifePublicInc * (1 - npTR)) * grossMult;
+        } else if (hasWife && wifeContribMode === 'ratio' && wifeBasisAmt > 0) {
           // 비율기여: 공적연금 차감(포함모드) 후 wifeRatio% 배우자, 나머지 본인
           const privateNetNeeded = Math.max(0, target - pubContrib);
           const pgNeeded = privateNetNeeded * grossMult;
@@ -567,10 +575,10 @@ export function simulateWithdrawalWithDrain(input: WithdrawalInput): WithdrawalR
     return v >= periods[i].startYear ? v : e;
   };
 
-  // 구간 타입이 '소진 최대'면 본인·배우자 모두 소진 최대로 풀고, 금액은 사적계좌 인출액만 구한다.
-  // 공적연금은 소진 대상이 아니므로 계산상 항상 계좌 인출액 위에 더해진다('공적연금포함'이면 화면에 합산 표시).
+  // 구간 타입이 '소진 최대'면 본인·배우자 모두 소진 최대로 푼다.
+  //   공적연금가산: 금액 = 계좌 인출액(일정), 공적연금은 위에 더해짐
+  //   공적연금포함: 금액 = 계좌 + 본인 공적연금(사람별로 매년 일정) — simulateWithdrawal 의 drain 분기
   for (const { p } of targets) if (p.type === 'drain') {
-    p.publicPensionMode = 'add';
     if (input.hasWife) { p.wifeContrib = 'drain'; if (!p.wifeDrainYear) p.wifeDrainYear = p.drainYear; }
   }
   // 초기값: 탐색 대상 총액은 크게 두고(배우자 해를 총액이 가로막지 않도록) 배우자부터 푼다.
