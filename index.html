@@ -3441,6 +3441,7 @@ registerMobileTooltipDismiss();
                  style="width:50px;padding:2px 5px;border:1px solid #cbd5e1;border-radius:4px;font-size:12px"
                  oninput="saveQuickWdPlan()">%
         </label>
+        <button type="button" id="qwd_pensionModeBt" onclick="toggleWdGlobalPensionMode()" title="모든 구간에 공통 적용"></button>
       </div>
       <div id="qwd_mainSection">
         <div id="qwd_periodsContainer"></div>
@@ -4308,7 +4309,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.777';
+const APP_VERSION = 'MyGP v0.778';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -16757,11 +16758,6 @@ function renderWdPeriodCard(idx, period, hasWife, endYr) {
     <button id="wdP${idx}_fixed"   class="toggle-btn" onclick="setWdPeriodType(${idx},'fixed')">고정가치</button>
     <button id="wdP${idx}_nominal" class="toggle-btn" onclick="setWdPeriodType(${idx},'nominal')">고정금액</button>
     <button id="wdP${idx}_pct"     class="toggle-btn" onclick="setWdPeriodType(${idx},'pct')">인출율%</button>
-    <button id="wdP${idx}_pensionMode" class="toggle-btn"
-            data-mode="${period.publicPensionMode || 'include'}"
-            onclick="toggleWdPensionMode(${idx})"
-            style="${(period.publicPensionMode||'include')==='include' ? 'background:#eff6ff;color:#1d4ed8;border-color:#93c5fd;' : 'background:#fffbeb;color:#b45309;border-color:#fcd34d;'}"
-    >${(period.publicPensionMode||'include')==='include' ? '공적연금 포함' : '공적연금 가산'}</button>
   </div>
   <div id="wdP${idx}_fixedCfg">
     <div class="cfg-grid">
@@ -16786,7 +16782,7 @@ function insertWdPeriod(insertIdx) {
   const prevP = periods[insertIdx - 1];
   const nextP = periods[insertIdx];
   const newStart = prevP ? prevP.startYear + 1 : Math.max(cy + 2, (nextP?.startYear || cy+3) - 1);
-  periods.splice(insertIdx, 0, { startYear: newStart, type: 'fixed', totalAmount: 1000, wifeAmount: 333, myAmount: 667, wifeContrib: 'fixed', wifeRatio: 50, pct: 4, publicPensionMode: 'include', _v2: true });
+  periods.splice(insertIdx, 0, { startYear: newStart, type: 'fixed', totalAmount: 1000, wifeAmount: 333, myAmount: 667, wifeContrib: 'fixed', wifeRatio: 50, pct: 4, publicPensionMode: _wdPensionMode(), _v2: true });
   wdPlan.periods = periods;
   renderWdPeriods();
   renderQuickPeriods();
@@ -16864,7 +16860,7 @@ function readWdPeriodsFromForm() {
       wifeContrib:       contrib,
       wifeRatio:         n(`wdP${i}_wifeRatio`)|| p.wifeRatio   || 50,
       pct:               n(`wdP${i}_pctVal`)   || p.pct         || 4,
-      publicPensionMode: document.getElementById(`wdP${i}_pensionMode`)?.dataset.mode || p.publicPensionMode || 'include',
+      publicPensionMode: _wdPensionMode(),
     };
   });
 }
@@ -17341,7 +17337,8 @@ async function computeWithdrawalSim() {
       m7080: (wp.pensionTaxRate7080 ?? 4.4) / 100,
       o80:   (wp.pensionTaxRateO80  ?? 3.3) / 100,
     },
-    periods: wp.periods || [],
+    // 공적연금 포함/가산은 전체 설정 하나 → 모든 구간에 동일 적용
+    periods: (wp.periods || []).map(p => ({ ...p, publicPensionMode: _wdPensionMode(wp) })),
     maxYear: _maxYear,
     allAccIds, myWithdrawIds,
     activeWifeIds: _noIsa(getActiveWifeAccIds()),
@@ -17376,6 +17373,7 @@ function loadQuickWdValues() {
   s('qwd_basicWithdraw', wp.basicWithdraw);
   s('qwd_returnRate',    wp.returnRate);
   s('qwd_inflation',     wp.inflation);
+  renderQwdPensionModeBtn();
   renderQuickPeriods();
   renderQwdPensions();
 }
@@ -17469,7 +17467,7 @@ function _qwdDrainSumText(p, hasWife) {
   const my = Math.max(0, total - wife);
   const cap = st.capped ? ' (상한)' : '';
   const note = t => `<div style="color:#94a3b8;font-size:10px">${t}</div>`;
-  if ((p.publicPensionMode || 'include') !== 'include') {
+  if (_wdPensionMode() !== 'include') {
     const body = hasWife ? `→ 내 계좌 ${f(my)} + 아내 계좌 ${f(wife)} = 합계 ${f(total)}만/월${cap}` : `→ 내 계좌 최대 ${f(total)}만/월${cap}`;
     return body + note('현재가치·세후 · 공적연금은 별도 가산');
   }
@@ -17565,9 +17563,6 @@ function renderQuickPeriodCard(idx, period, hasWife, endYr) {
   const wc = p.wifeContrib || 'fixed';
   const inStyle = 'padding:2px 4px;border:1px solid #cbd5e1;border-radius:3px;font-size:11px';
   const btnAct = 'padding:2px 7px;font-size:11px;border-radius:4px;border:1px solid #3b82f6;cursor:pointer;background:#3b82f6;color:#fff;';
-  const pnStyle = (p.publicPensionMode||'include')==='include'
-    ? 'padding:2px 7px;font-size:11px;border-radius:4px;border:1px solid #93c5fd;cursor:pointer;background:#eff6ff;color:#1d4ed8;'
-    : 'padding:2px 7px;font-size:11px;border-radius:4px;border:1px solid #fcd34d;cursor:pointer;background:#fffbeb;color:#b45309;';
   const wifeCfgHtml = wc === 'topup'
     ? `<span style="color:var(--muted);font-size:11px">본인 고정 <input id="qwdP${idx}_myAmt" type="text" inputmode="numeric" min="0" step="1" value="${p.myAmount||0}" style="width:46px;${inStyle}" oninput="saveQuickWdPlan()">만/월</span>`
     : wc === 'ratio'
@@ -17589,7 +17584,6 @@ function renderQuickPeriodCard(idx, period, hasWife, endYr) {
       <span id="qwdP${idx}_endYrLbl" style="color:var(--muted)">(~${endYr}년)</span>
       ${_qwdHint ? `<span style="font-size:10px;color:var(--muted)">· ${_qwdHint}</span>` : ''}
       <button id="qwdP${idx}_typeBt" data-type="${pType}" onclick="cycleQwdType(${idx})" style="${btnAct}">${typeLabel}</button>
-      <button id="qwdP${idx}_pensionMode" data-mode="${p.publicPensionMode||'include'}" onclick="toggleQwdPensionMode(${idx})" style="${pnStyle}">${(p.publicPensionMode||'include')==='include'?'공적연금포함':'공적연금가산'}</button>
       <span id="qwdP${idx}_totalAmtSpan" style="display:${isFix&&!isDrain?'inline-flex':'none'};align-items:center;gap:2px;color:var(--muted)">총인출 <input id="qwdP${idx}_totalAmt" type="text" inputmode="numeric" min="0" step="1" value="${p.totalAmount||0}" style="width:52px;${inStyle}" oninput="saveQuickWdPlan()">만/월</span>
       <span id="qwdP${idx}_pctSpan" style="display:${isFix?'none':'inline-flex'};align-items:center;gap:2px;color:var(--muted)">인출율 <input id="qwdP${idx}_pct" type="text" inputmode="decimal" min="0" max="20" step="0.1" value="${p.pct||4}" style="width:46px;${inStyle}" oninput="saveQuickWdPlan()">%</span>
       <button onclick="removeWdPeriod(${idx})" style="margin-left:auto;padding:2px 6px;font-size:11px;background:#fee2e2;border:1px solid #fca5a5;border-radius:4px;cursor:pointer;color:#dc2626">삭제</button>
@@ -17661,30 +17655,34 @@ function setQwdPeriodWifeContrib(i, mode, noSync) {
   }
   if (!noSync) saveQuickWdPlan();
 }
-function toggleWdPensionMode(idx) {
-  const btn = document.getElementById(`wdP${idx}_pensionMode`);
-  if (!btn) return;
-  const next = btn.dataset.mode === 'include' ? 'add' : 'include';
-  btn.dataset.mode = next;
-  btn.textContent = next === 'include' ? '공적연금 포함' : '공적연금 가산';
-  const isInc = next === 'include';
-  btn.style.background  = isInc ? '#eff6ff' : '#fffbeb';
-  btn.style.color       = isInc ? '#1d4ed8' : '#b45309';
-  btn.style.borderColor = isInc ? '#93c5fd' : '#fcd34d';
+// 공적연금 포함/가산 — 구간·사람과 무관한 인출계획 전체 설정 (wdPlan.publicPensionMode)
+//   예전 데이터(구간별 값)는 첫 구간 값을 기본으로 이어받는다.
+function _wdPensionMode(wp) {
+  wp = wp || wdPlan || {};
+  return wp.publicPensionMode || wp.periods?.[0]?.publicPensionMode || 'include';
 }
-function toggleQwdPensionMode(idx) {
-  const btn = document.getElementById(`qwdP${idx}_pensionMode`);
+function renderQwdPensionModeBtn() {
+  const btn = document.getElementById('qwd_pensionModeBt');
   if (!btn) return;
-  const next = btn.dataset.mode === 'include' ? 'add' : 'include';
-  btn.dataset.mode = next;
-  btn.textContent = next === 'include' ? '공적연금포함' : '공적연금가산';
-  const _p = (wdPlan.periods || [])[idx];
-  if (_p) { _p.publicPensionMode = next; const t = document.getElementById(`qwdP${idx}_drainRes`); if (t) t.innerHTML = _qwdDrainSumText(_p, !!appSettings.hasWife); }
-  const isInc = next === 'include';
-  btn.style.background  = isInc ? '#eff6ff' : '#fffbeb';
-  btn.style.color       = isInc ? '#1d4ed8' : '#b45309';
-  btn.style.borderColor = isInc ? '#93c5fd' : '#fcd34d';
-  saveQuickWdPlan();
+  const inc = _wdPensionMode() === 'include';
+  btn.textContent = inc ? '공적연금포함' : '공적연금가산';
+  btn.style.cssText = 'padding:2px 8px;font-size:11px;border-radius:4px;cursor:pointer;border:1px solid '
+    + (inc ? '#93c5fd;background:#eff6ff;color:#1d4ed8' : '#fcd34d;background:#fffbeb;color:#b45309');
+}
+function toggleWdGlobalPensionMode() {
+  const next = _wdPensionMode() === 'include' ? 'add' : 'include';
+  wdPlan.publicPensionMode = next;
+  for (const p of (wdPlan.periods || [])) p.publicPensionMode = next;  // 구간 값도 맞춰 둠(구버전 호환)
+  saveWdPlan();
+  renderQwdPensionModeBtn();
+  (wdPlan.periods || []).forEach((p, i) => {
+    const t = document.getElementById(`qwdP${i}_drainRes`);
+    if (t) t.innerHTML = _qwdDrainSumText(p, !!appSettings.hasWife);
+  });
+  if (document.getElementById('panel-withdrawal')?.classList.contains('active')) {
+    _wdSelectedScenIdx = null;
+    renderWithdrawalPlan();
+  }
 }
 function cycleQwdType(idx) {
   const btn = document.getElementById(`qwdP${idx}_typeBt`);
@@ -17783,7 +17781,7 @@ function readQuickPeriodsFromForm() {
     return { ...p, startYear, type, totalAmount, wifeAmount, myAmount, drainYear, wifeDrainYear,
              wifeContrib: contrib, wifeRatio: n(`qwdP${i}_wifeRatio`) || p.wifeRatio || 50,
              pct: n(`qwdP${i}_pct`) || p.pct || 4,
-             publicPensionMode: document.getElementById(`qwdP${i}_pensionMode`)?.dataset.mode || p.publicPensionMode || 'include' };
+             publicPensionMode: _wdPensionMode() };
   });
 }
 function saveQuickWdPlan() {
