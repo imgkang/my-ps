@@ -2452,7 +2452,7 @@ registerMobileTooltipDismiss();
           </div>
         </div>
       </div>
-      <div class="cfg-note">정액형 기준 — 가입 때 정한 월 지급액이 평생 같은 금액(명목)으로 나오며 비과세입니다. 부부 가구 소득으로 계산하고, 인출계획의 '공적연금포함/가산' 설정을 함께 따릅니다.</div>
+      <div class="cfg-note">정액형 기준 — 가입 때 정한 월 지급액이 평생 같은 금액(명목)으로 나오며 비과세입니다. 부부 가구 소득으로 계산하고, 인출계획의 '연금수입포함/가산' 설정을 함께 따릅니다.</div>
 
       <div class="cfg-section">🏥 건강보험료 (은퇴 후)</div>
       <div class="cfg-list">
@@ -2502,7 +2502,7 @@ registerMobileTooltipDismiss();
           </div>
         </div>
       </div>
-      <div class="cfg-note">인출 시작(은퇴) 해부터 지역가입자로 계산 — 부부 가구 합산.<br>· 소득분 = 공적연금(국민·공무원·사학) × 50% × 보험료율(2026년 7.19%), 단 최저보험료(2026년 월 20,160원) 이상 — 연금 받기 전에도 부과<br>· 재산분 = (재산 과세표준 + 보증금×30% − 1억 − 부채공제) → 60등급 점수 × 점수당 금액 (시행령 별표4), 이후 물가상승 반영<br>· 장기요양 = 건보료 × 13.14%<br>· 사적연금(연금저축·IRP·DC)·퇴직소득·주택연금은 부과 대상 아님<br>'공적연금포함'이면 보험료만큼 계좌에서 더 꺼내 실수령을 맞춥니다.</div>
+      <div class="cfg-note">인출 시작(은퇴) 해부터 지역가입자로 계산 — 부부 가구 합산.<br>· 소득분 = 공적연금(국민·공무원·사학) × 50% × 보험료율(2026년 7.19%), 단 최저보험료(2026년 월 20,160원) 이상 — 연금 받기 전에도 부과<br>· 재산분 = (재산 과세표준 + 보증금×30% − 1억 − 부채공제) → 60등급 점수 × 점수당 금액 (시행령 별표4), 이후 물가상승 반영<br>· 장기요양 = 건보료 × 13.14%<br>· 사적연금(연금저축·IRP·DC)·퇴직소득·주택연금은 부과 대상 아님<br>'연금수입포함'이면 보험료만큼 계좌에서 더 꺼내 실수령을 맞춥니다.</div>
     </div><!-- /cfgPaneBasic -->
 
     <!-- 본인 탭 -->
@@ -4026,6 +4026,31 @@ registerMobileTooltipDismiss();
 </div>
 
 <!-- 인출계획 설정 모달 -->
+<div class="modal-backdrop" id="wdScenSaveModal" onclick="if(event.target.id==='wdScenSaveModal')closeWdScenSave()">
+  <div class="modal" style="max-width:420px;max-height:85vh;display:flex;flex-direction:column">
+    <div class="modal-header" style="flex-shrink:0">
+      <div><h2>💾 시나리오 저장</h2></div>
+      <button class="close-btn" onclick="closeWdScenSave()" aria-label="닫기">×</button>
+    </div>
+    <div style="overflow-y:auto;flex:1;padding:0 2px 4px">
+      <div class="cfg-section">새 시나리오로 저장</div>
+      <div style="display:flex;gap:8px;align-items:center">
+        <input id="wdScenSaveName" type="text" style="flex:1;min-width:0;font-size:15px;padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px" onkeydown="if(event.key==='Enter')saveWdScenarioNew()">
+        <button class="btn-primary" style="padding:8px 14px;white-space:nowrap" onclick="saveWdScenarioNew()">저장</button>
+      </div>
+      <div class="cfg-section" style="margin-top:14px">기존 시나리오에 덮어쓰기</div>
+      <div id="wdScenSaveList" style="display:flex;flex-direction:column;gap:6px"></div>
+    </div>
+  </div>
+</div>
+<style>
+  .wd-scen-ow { display:grid; grid-template-columns:1fr auto; grid-template-areas:"nm go" "meta go"; gap:1px 10px; align-items:center;
+    text-align:left; padding:9px 12px; border:1px solid #e2e8f0; border-radius:10px; background:#fff; cursor:pointer; }
+  .wd-scen-ow.base { border-color:#93c5fd; background:#eff6ff; }
+  .wd-scen-ow .nm { grid-area:nm; font-size:14px; font-weight:600; color:#0f172a; }
+  .wd-scen-ow .meta { grid-area:meta; font-size:11px; color:#64748b; }
+  .wd-scen-ow .go { grid-area:go; font-size:12px; color:#b45309; border:1px solid #fcd34d; background:#fffbeb; border-radius:6px; padding:3px 8px; }
+</style>
 <div class="modal-backdrop" id="wdSettingsModal" onclick="handleWdSettingsBackdropClick(event)">
   <div class="modal" style="max-width:420px;max-height:90vh;display:flex;flex-direction:column">
     <div class="modal-header" style="flex-shrink:0">
@@ -4050,7 +4075,7 @@ registerMobileTooltipDismiss();
         <label>사적연금 기본인출액 (백만원/계좌/년)</label>
         <input id="wd_basicWithdraw" type="text" inputmode="numeric" min="0" step="1" oninput="liveKRWInput(this)">
       </div>
-      <div class="cfg-note">수익률·물가·공적연금포함·인출 구간은 인출계획 화면에서 바로 설정합니다.</div>
+      <div class="cfg-note">수익률·물가·연금수입포함·인출 구간은 인출계획 화면에서 바로 설정합니다.</div>
     </div>
     <div class="modal-actions" style="flex-shrink:0">
       <button class="btn-secondary" onclick="closeWdSettingsModal()">취소</button>
@@ -4359,7 +4384,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.785';
+const APP_VERSION = 'MyGP v0.789';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -16655,6 +16680,8 @@ function _persistSettingsFromForm() {
   wdPlan.pensionTaxRateO80    = nv('cfg_pensionTaxRateO80',  3.3);
   wdPlan.excessPensionTaxRate = nv('cfg_excessPensionTaxRate', 16.5);
   saveWdPlan();
+  // 인출계획 화면의 공적연금·주택연금 목록도 설정과 맞춘다(사용 끔/켬 즉시 반영)
+  if (typeof renderQwdPensions === 'function') renderQwdPensions();
 }
 
 // 설정 닫기(저장 후 전체화면 종료 + 메인 재렌더)
@@ -16731,7 +16758,7 @@ function setWdPctPublicMode(mode) {
   const desc = document.getElementById('wdPctPublicDesc');
   const pct = document.getElementById('wd_withdrawalPct')?.value || (wdPlan?.withdrawalPct ?? 4);
   if (desc) desc.textContent = isAdd
-    ? `잔액 ${pct}% = 사적연금 인출액. 공적연금은 별도 수령으로 가산됩니다.`
+    ? `잔액 ${pct}% = 사적연금 인출액. 연금수입(공적연금·주택연금)은 별도 수령으로 가산됩니다.`
     : `잔액 ${pct}% = 연간 총 수령 목표. 공적연금이 나오는 만큼 사적 인출 감소.`;
 }
 function onM1RatioChange() {
@@ -17576,7 +17603,7 @@ function renderQwdPensions() {
         <span style="color:#94a3b8;font-size:11px">${hs.startYear || '?'}년 ${hs.startMonth || 1}월~ · 정액</span>
       </div>`;
   }
-  el.innerHTML = rows ? `<div class="qwd-pen"><div class="qwd-pen-title">🏛️ 공적연금 <span style="font-weight:400;color:#94a3b8">(설정에서 사용으로 켠 연금)</span></div>${rows}</div>` : '';
+  el.innerHTML = rows ? `<div class="qwd-pen"><div class="qwd-pen-title">🏛️ 연금 수입 <span style="font-weight:400;color:#94a3b8">(공적연금·주택연금 — 설정에서 사용으로 켠 것)</span></div>${rows}</div>` : '';
 }
 function onQwdHousing(val) {
   const h = appSettings.housing || (appSettings.housing = { use: true });
@@ -17648,7 +17675,7 @@ function _qwdDrainSumText(p, hasWife) {
   if (_wdPensionMode() !== 'include') {
     const body = hasWife ? `→ 내 계좌 ${f(my)} + 아내 계좌 ${f(wife)} = 합계 ${f(total)}만/월${cap}` : `→ 내 계좌 최대 ${f(total)}만/월${cap}`;
     const hs = st.housing ? `<div>🏠 + 주택연금 월 ${f(st.housing)} <span style="color:#94a3b8">(${st.housingFrom}년~, 명목 고정)</span> 별도</div>` : '';
-    return body + hs + note('현재가치·세후 · 공적연금' + (st.housing ? '·주택연금' : '') + '은 별도 가산');
+    return body + hs + note('현재가치·세후 · 연금수입(공적연금' + (st.housing ? '·주택연금' : '') + ')은 별도 가산');
   }
   // 공적연금포함: 사람별 (계좌 + 공적연금) 실수령을 매년 같게 — 연금 개시 전엔 계좌에서 더, 후엔 덜 인출
   const mp = st.myPub || 0, wp = st.wifePub || 0;
@@ -17659,7 +17686,7 @@ function _qwdDrainSumText(p, hasWife) {
   if (hasWife) html += `<div>→ 아내: 매월 ${f(wife)}${part(wp, wife, st.wifePubFrom)}</div>`;
   if (st.housing) html += `<div>🏠 주택연금 월 ${f(st.housing)} <span style="color:#64748b;font-size:10px">(${st.housingFrom}년~, 명목 고정 — 나의 매월 금액에 포함, 그만큼 내 계좌 인출 감소)</span></div>`;
   html += `<div style="font-weight:600">= 합계 ${f(total)}만/월 · 매년 동일${cap}</div>`;
-  return html + note('현재가치·세후 · 공적연금 개시 전엔 계좌에서 더, 개시 후엔 연금만큼 덜 인출');
+  return html + note('현재가치·세후 · 연금수입 개시 전엔 계좌에서 더, 개시 후엔 연금만큼 덜 인출');
 }
 // 소진 시점 입력: 생년이 있으면 나이로 편집하고 옆에 (연도) 표시, 저장은 연도로
 function _qwdDrainBY(who) {
@@ -17846,7 +17873,7 @@ function renderQwdPensionModeBtn() {
   const btn = document.getElementById('qwd_pensionModeBt');
   if (!btn) return;
   const inc = _wdPensionMode() === 'include';
-  btn.textContent = inc ? '공적연금포함' : '공적연금가산';
+  btn.textContent = inc ? '연금수입포함' : '연금수입가산';
   btn.style.cssText = 'padding:2px 8px;font-size:11px;border-radius:4px;cursor:pointer;border:1px solid '
     + (inc ? '#93c5fd;background:#eff6ff;color:#1d4ed8' : '#fcd34d;background:#fffbeb;color:#b45309');
 }
@@ -18125,22 +18152,67 @@ function loadWdScenarios() {
   catch { return []; }
 }
 
+// 💾 현재 저장: 새 이름으로 저장하거나, 기존 시나리오 중 하나를 골라 덮어쓰기
+let _wdSaveSim = null;
 async function promptSaveWdScenario() {
   const sim = await computeWithdrawalSim();
   if (!sim) { alert('인출 계획을 먼저 설정하세요.'); return; }
-  const existing = loadWdScenarios();
-  const name = prompt('시나리오 이름을 입력하세요:', `시나리오 ${existing.length + 1}`);
-  if (!name) return;
+  _wdSaveSim = sim;
+  const list = loadWdScenarios();
+  const base = _wdBaseScenName();
+  const baseIdx = list.findIndex(sc => sc.name === base);
+  const order = list.map((_, i) => i);
+  if (baseIdx > 0) { order.splice(baseIdx, 1); order.unshift(baseIdx); } // 마지막으로 쓴 시나리오를 맨 위로
+  const inp = document.getElementById('wdScenSaveName');
+  if (inp) inp.value = `시나리오 ${list.length + 1}`;
+  const box = document.getElementById('wdScenSaveList');
+  if (box) {
+    box.innerHTML = list.length
+      ? order.map(i => {
+          const sc = list[i], m = sc.metrics || {};
+          const extra = m.monthlyNetManwon != null ? ` · ${(m.monthlyNetManwon).toLocaleString('ko-KR')}만/월` : '';
+          return `<button type="button" class="wd-scen-ow${i === baseIdx ? ' base' : ''}" onclick="saveWdScenarioOver(${i})">
+            <span class="nm">${escapeHtml(sc.name)}</span><span class="meta">${sc.savedAt || ''} 저장${extra}${i === baseIdx ? ' · 최근 불러옴' : ''}</span><span class="go">덮어쓰기</span></button>`;
+        }).join('')
+      : '<div style="font-size:12px;color:var(--muted);padding:6px 0">저장된 시나리오가 없습니다.</div>';
+  }
+  document.getElementById('wdScenSaveModal')?.classList.add('open');
+}
+function closeWdScenSave() { document.getElementById('wdScenSaveModal')?.classList.remove('open'); }
+function saveWdScenarioNew() {
+  const name = (document.getElementById('wdScenSaveName')?.value || '').trim();
+  if (!name) { alert('이름을 입력하세요.'); return; }
+  const list = loadWdScenarios();
+  const dup = list.findIndex(sc => sc.name === name);
+  if (dup >= 0) { saveWdScenarioOver(dup); return; }
+  _wdWriteScenario(name, -1);
+}
+function saveWdScenarioOver(idx) {
+  const list = loadWdScenarios();
+  if (!list[idx]) return;
+  if (!confirm(`'${list[idx].name}' 시나리오를 현재 설정으로 덮어쓸까요?`)) return;
+  _wdWriteScenario(list[idx].name, idx);
+}
+function _wdWriteScenario(name, overIdx) {
+  const sim = _wdSaveSim;
+  if (!sim) return;
+  const list = loadWdScenarios();
   const now = new Date();
-  existing.push({
-    name: name.trim(),
+  const entry = {
+    name,
     savedAt: `${now.getMonth() + 1}/${now.getDate()}`,
     wdPlan: { ...wdPlan },
     appSettings: JSON.parse(JSON.stringify(appSettings)),
     metrics: computeWdMetrics(sim),
-  });
-  localStorage.setItem(WD_SCENARIO_KEY, JSON.stringify(existing));
+  };
+  let idx;
+  if (overIdx >= 0 && list[overIdx]) { list[overIdx] = entry; idx = overIdx; }
+  else { list.push(entry); idx = list.length - 1; }
+  _wdSetBaseScenName(name);
+  _wdSelectedScenIdx = idx;
+  localStorage.setItem(WD_SCENARIO_KEY, JSON.stringify(list));
   scheduleBackendAutoSave();
+  closeWdScenSave();
   renderWdScenarioTable();
 }
 
@@ -18149,6 +18221,7 @@ function renameWdScenario(idx) {
   if (!list[idx]) return;
   const newName = prompt('시나리오 이름을 입력하세요:', list[idx].name);
   if (!newName || !newName.trim()) return;
+  if (list[idx].name === _wdBaseScenName()) _wdSetBaseScenName(newName.trim());
   list[idx].name = newName.trim();
   localStorage.setItem(WD_SCENARIO_KEY, JSON.stringify(list));
   scheduleBackendAutoSave();
@@ -18169,10 +18242,15 @@ let _lastWdSim = null;
 let _wdSimOffline = false;
 let _lastEvalSnapshot = null;
 let _wdDismissTimer = null;
+// 마지막으로 불러온/저장한 시나리오 이름 — 설정을 고친 뒤 같은 이름으로 덮어쓰기 위해 기억
+const WD_BASE_SCEN_KEY = 'mypm_wd_base_scen_v1';
+function _wdBaseScenName() { try { return localStorage.getItem(WD_BASE_SCEN_KEY) || ''; } catch (_) { return ''; } }
+function _wdSetBaseScenName(n) { try { if (n) localStorage.setItem(WD_BASE_SCEN_KEY, n); else localStorage.removeItem(WD_BASE_SCEN_KEY); } catch (_) {} }
 function loadWdScenario(idx) {
   const list = loadWdScenarios();
   const sc = list[idx];
   if (!sc) return;
+  _wdSetBaseScenName(sc.name);
   if (sc.wdPlan) {
     wdPlan = { ...getWdDefaults(), ...sc.wdPlan };
     saveWdPlan();
@@ -18211,7 +18289,7 @@ function _wdScenBarHtml(list) {
     return `<option value="${i}"${i === sel ? ' selected' : ''}>${escapeHtml(sc.name)}${extra}</option>`;
   }).join('');
   const dd = view === 'dd' && list.length
-    ? `<select onchange="onWdScenSelect(this.value)"><option value=""${sel == null ? ' selected' : ''}>${sel == null ? '— 현재 설정 (저장 안 됨) —' : '— 선택 —'}</option>${opts}</select>`
+    ? `<select onchange="onWdScenSelect(this.value)"><option value=""${sel == null ? ' selected' : ''}>${sel == null ? (_wdBaseScenName() && list.some(sc => sc.name === _wdBaseScenName()) ? `— '${escapeHtml(_wdBaseScenName())}' 수정됨 (저장 안 됨) —` : '— 현재 설정 (저장 안 됨) —') : '— 선택 —'}</option>${opts}</select>`
       + (sel != null ? `<button class="wd-scen-btn" onclick="renameWdScenario(${sel})" title="이름 변경">✏️</button><button class="wd-scen-btn" onclick="deleteWdScenario(${sel})" title="삭제">🗑️</button>` : '')
     : `<span style="flex:1"></span>`;
   return `<div class="wd-scen-bar"><span class="wd-scen-title">🗂️ 시나리오</span>${dd}`
