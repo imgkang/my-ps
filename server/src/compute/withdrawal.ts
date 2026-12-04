@@ -17,11 +17,13 @@ export interface AccState {
 
 export interface Period {
   startYear: number;
-  type?: string;            // 'fixed' | 'nominal' | 'pct'
+  type?: string;            // 'fixed' | 'nominal' | 'pct' | 'drain'(고정가치로 계산, 금액은 solveDrain이 결정)
   totalAmount?: number;     // 만/월 (×120,000 = 연 원)
   myAmount?: number;
   wifeAmount?: number;
-  wifeContrib?: string;     // 'fixed' | 'topup' | 'ratio'
+  wifeContrib?: string;     // 'fixed' | 'topup' | 'ratio' | 'drain'
+  drainYear?: number;       // type='drain': 이 연도 말까지 사적자산 소진
+  wifeDrainYear?: number;   // wifeContrib='drain': 배우자 계좌 소진 연도
   wifeRatio?: number;       // %
   pct?: number;             // 인출율 %
   publicPensionMode?: string; // 'include' | 'add'
@@ -106,6 +108,7 @@ export interface YearSummary {
   retireTax: number; pensionTax: number; npTax: number; totalTax: number;
   retireTaxRateEff?: number;
   shortfall: number; inflFactor: number;
+  myUnmet?: number; wifeUnmet?: number; // 잔고 부족으로 못 꺼낸 세전 금액(원)
 }
 
 export interface WithdrawalResult {
@@ -118,6 +121,15 @@ export interface WithdrawalResult {
   startYear: number;
   wifeExtraIds: string[];
   debug?: string[];
+  drainSolved?: DrainSolved[];
+}
+
+export interface DrainSolved {
+  idx: number;            // periods 배열 인덱스(입력 순서)
+  total?: number;         // type='drain' 해: 총인출 만/월(현재가치)
+  wife?: number;          // wifeContrib='drain' 해: 배우자 만/월(현재가치)
+  capped?: boolean;       // 탐색 상한 도달
+  infeasible?: boolean;   // 0원이어도 부족 발생(다른 구간 설정 탓)
 }
 
 export function simulateWithdrawal(input: WithdrawalInput): WithdrawalResult {
@@ -392,6 +404,7 @@ export function simulateWithdrawal(input: WithdrawalInput): WithdrawalResult {
           }
         }
       }
+      return Math.max(0, rem);
     };
 
     // 1500만원 개인별 임계치 체크: 초과 시 해당 사람의 전체 regularOut을 epTR로 재계산
@@ -410,9 +423,9 @@ export function simulateWithdrawal(input: WithdrawalInput): WithdrawalResult {
     const _snap: Record<string, AccState> = {};
     for (const id of allAccIds) _snap[id] = { ...state[id] };
 
-    doWithdraw(myWithdrawIds, myRemaining, basic);
+    let myUnmet = doWithdraw(myWithdrawIds, myRemaining, basic);
     applyPensionTaxThreshold(myWithdrawIds);
-    doWithdraw(getActiveWifeAccIds(), wifeRemaining, wifeBasic);
+    let wifeUnmet = doWithdraw(getActiveWifeAccIds(), wifeRemaining, wifeBasic);
     applyPensionTaxThreshold(getActiveWifeAccIds());
 
     // 고정금액 구간에서 세후 실수령액 = target 2차 보정 (pct 모드는 gross 직접 계산이므로 불필요)
@@ -449,9 +462,9 @@ export function simulateWithdrawal(input: WithdrawalInput): WithdrawalResult {
             myRemaining = Math.max(0, myRemaining + _corrGross);
           }
         }
-        doWithdraw(myWithdrawIds, myRemaining, basic);
+        myUnmet = doWithdraw(myWithdrawIds, myRemaining, basic);
         applyPensionTaxThreshold(myWithdrawIds);
-        doWithdraw(getActiveWifeAccIds(), wifeRemaining, wifeBasic);
+        wifeUnmet = doWithdraw(getActiveWifeAccIds(), wifeRemaining, wifeBasic);
         applyPensionTaxThreshold(getActiveWifeAccIds());
       }
     }
@@ -469,10 +482,101 @@ export function simulateWithdrawal(input: WithdrawalInput): WithdrawalResult {
         ? Math.max(0, target - (totalPriv + myPublicInc + wifePublicInc - totalRT - totalPT - npTax))
         : Math.max(0, target - myPublicInc - wifePublicInc - totalPriv),
       inflFactor: Math.pow(1 + inf, yr - startYear),
+      myUnmet, wifeUnmet,
     };
     balances[yr] = {};
     for (const accId of allAccIds) balances[yr]![accId] = { ...state[accId] };
   }
 
   return { years, withdrawals, balances, summary, initState, allAccIds, startYear, wifeExtraIds, debug };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 'XX년까지 소진' 최대 인출액 탐색
+//   - type='drain'        : 총인출(만/월, 현재가치)을 최대화 — drainYear 말까지 인출 부족(unmet) 없이
+//   - wifeContrib='drain' : 배우자 고정액(만/월, 현재가치)을 최대화 — wifeDrainYear 말까지 배우자 계좌 부족 없이
+// 공적연금은 소진 대상이 아니다(사적 계좌 잔고만 소진). 공적연금포함 모드면 필요액에서 차감되는 기존 규칙 그대로.
+// 금액이 클수록 잔고가 빨리 줄어드는 단조성을 이용해 정수(만원) 이분탐색한다.
+// ─────────────────────────────────────────────────────────────────────────────
+const DRAIN_TOL_WON = 10_000;      // 기간 내 누적 미충족 허용치(반올림 오차)
+const DRAIN_MAX_MANWON = 1 << 20;  // 탐색 상한(만/월)
+
+function _unmetIn(res: WithdrawalResult, from: number, to: number, who: 'my' | 'wife' | 'both'): number {
+  let s = 0;
+  for (const yr of res.years) {
+    if (yr < from || yr > to) continue;
+    const sm = res.summary[yr];
+    if (!sm) continue;
+    if (who !== 'wife') s += sm.myUnmet || 0;
+    if (who !== 'my') s += sm.wifeUnmet || 0;
+  }
+  return s;
+}
+
+function _maxFeasible(ok: (v: number) => boolean): { v: number; capped: boolean; infeasible: boolean } {
+  if (!ok(0)) return { v: 0, capped: false, infeasible: true };
+  let lo = 0, hi = 100;
+  while (hi < DRAIN_MAX_MANWON && ok(hi)) { lo = hi; hi *= 2; }
+  if (hi >= DRAIN_MAX_MANWON && ok(DRAIN_MAX_MANWON)) return { v: DRAIN_MAX_MANWON, capped: true, infeasible: false };
+  while (hi - lo > 1) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (ok(mid)) lo = mid; else hi = mid;
+  }
+  return { v: lo, capped: false, infeasible: false };
+}
+
+export function simulateWithdrawalWithDrain(input: WithdrawalInput): WithdrawalResult {
+  const periods = (input.periods || []).map((p) => ({ ...p }));
+  const sorted = [...periods].map((p, i) => ({ p, i })).sort((a, b) => a.p.startYear - b.p.startYear);
+  const endOf = new Map<number, number>();
+  sorted.forEach(({ i }, k) => {
+    endOf.set(i, k < sorted.length - 1 ? sorted[k + 1].p.startYear - 1 : input.maxYear);
+  });
+  const targets = periods
+    .map((p, i) => ({ p, i }))
+    .filter(({ p }) => p.type === 'drain' || (input.hasWife && p.wifeContrib === 'drain'));
+  if (!targets.length) return simulateWithdrawal(input);
+
+  const run = () => simulateWithdrawal({ ...input, periods });
+  const solved = new Map<number, DrainSolved>();
+  const winEnd = (y: number | undefined, i: number) => {
+    const e = endOf.get(i)!;
+    const v = Number(y) || 0;
+    return v >= periods[i].startYear ? v : e;
+  };
+
+  // 초기값: 탐색 대상 총액은 크게 두고(배우자 해를 총액이 가로막지 않도록) 배우자부터 푼다.
+  for (const { p } of targets) if (p.type === 'drain') p.totalAmount = DRAIN_MAX_MANWON;
+
+  for (let round = 0; round < 2; round++) {
+    for (const { p, i } of targets) {
+      const s: DrainSolved = solved.get(i) || { idx: i };
+      const st = p.startYear;
+      if (input.hasWife && p.wifeContrib === 'drain') {
+        const dw = winEnd(p.wifeDrainYear, i);
+        const r = _maxFeasible((v) => { p.wifeAmount = v; return _unmetIn(run(), st, dw, 'wife') <= DRAIN_TOL_WON; });
+        p.wifeAmount = r.v; s.wife = r.v;
+        if (r.capped) s.capped = true;
+        if (r.infeasible) s.infeasible = true;
+      }
+      if (p.type === 'drain') {
+        const d = winEnd(p.drainYear, i);
+        const wd = input.hasWife && p.wifeContrib === 'drain' ? winEnd(p.wifeDrainYear, i) : d;
+        const r = _maxFeasible((v) => {
+          p.totalAmount = v;
+          const res = run();
+          return _unmetIn(res, st, d, 'my') <= DRAIN_TOL_WON && _unmetIn(res, st, wd, 'wife') <= DRAIN_TOL_WON;
+        });
+        p.totalAmount = r.v; s.total = r.v;
+        if (r.capped) s.capped = true;
+        if (r.infeasible) s.infeasible = true;
+      }
+      solved.set(i, s);
+    }
+    if (targets.length === 1 && !(targets[0].p.type === 'drain' && targets[0].p.wifeContrib === 'drain')) break;
+  }
+
+  const res = run();
+  res.drainSolved = [...solved.values()];
+  return res;
 }
