@@ -484,14 +484,20 @@ export function simulateWithdrawal(input: WithdrawalInput): WithdrawalResult {
     const totalPriv = allAccIds.reduce((s, id) =>
       s + withdrawals[yr][id].anseOut + withdrawals[yr][id].dcOut + withdrawals[yr][id].regularOut, 0);
     const npTax = (myPublicInc + wifePublicInc) * npTR;
+    const _addMode = !!_activePeriod2p && _activePeriod2p.type !== 'pct'
+      && (_activePeriod2p.publicPensionMode || 'include') !== 'include';
     summary[yr] = {
       myNP, wifeNP, myGP, mySP, wifeGP, wifeSP, myPublicInc, wifePublicInc, target,
       totalPriv, totalInc: totalPriv + myPublicInc + wifePublicInc,
       retireTax: totalRT, pensionTax: totalPT, npTax,
       totalTax: totalRT + totalPT + npTax,
       retireTaxRateEff: rTR,
+      // 공적연금가산(고정·소진 구간): 목표는 '계좌 세후 실수령'이므로 공적연금을 빼고 비교한다.
+      //   (연금까지 더해 비교하면 계좌가 바닥나도 연금만큼의 부족이 가려진다)
       shortfall: yr >= startYear
-        ? Math.max(0, target - (totalPriv + myPublicInc + wifePublicInc - totalRT - totalPT - npTax))
+        ? (_addMode
+          ? Math.max(0, target - (totalPriv - totalRT - totalPT))
+          : Math.max(0, target - (totalPriv + myPublicInc + wifePublicInc - totalRT - totalPT - npTax)))
         : Math.max(0, target - myPublicInc - wifePublicInc - totalPriv),
       inflFactor: Math.pow(1 + inf, yr - startYear),
       myUnmet, wifeUnmet,
