@@ -2417,6 +2417,42 @@ registerMobileTooltipDismiss();
         </div>
       </div>
       <div class="cfg-note">연금소득세율은 수령액 1,500만원 이하 기준 (지방소득세 포함)<br>· 70세 미만 5.5% · 70~80세 4.4% · 80세 이상 3.3% · 종신계약 4.4%</div>
+
+      <div class="cfg-section">🏠 주택연금</div>
+      <div class="cfg-list">
+        <div class="cfg-row-static">
+          <span class="cfg-row-label">사용</span>
+          <button type="button" class="cfg-switch" id="cfgSwHousing" role="switch" aria-checked="false" onclick="setCfgPersonToggle('housing', cfgSwitchToggle(this))"></button>
+        </div>
+        <div id="cfgHousingFields">
+          <div class="cfg-item">
+            <button type="button" class="cfg-row" onclick="cfgOpenEdit(this)">
+              <span class="cfg-row-label">수령 시작월</span>
+              <span class="cfg-row-value" id="cfgVal_housingStart">—</span>
+              <span class="cfg-row-chev">›</span>
+            </button>
+            <div class="cfg-row-edit">
+              <div class="cfg-edit-inline">
+                <input id="cfg_housingStartYear" type="number" data-iux-ym-month="cfg_housingStartMonth" min="2020" max="2090" step="1" style="width:80px"><span>년</span>
+                <input id="cfg_housingStartMonth" type="number" data-iux-ym-year="cfg_housingStartYear" min="1" max="12" step="1" style="width:64px"><span>월</span>
+              </div>
+            </div>
+          </div>
+          <div class="cfg-item">
+            <button type="button" class="cfg-row" onclick="cfgOpenEdit(this)">
+              <span class="cfg-row-label">월 지급액</span>
+              <span class="cfg-row-value" id="cfgVal_housingMonthly">—</span>
+              <span class="cfg-row-chev">›</span>
+            </button>
+            <div class="cfg-row-edit">
+              <div class="cfg-edit-inline">
+                <input id="cfg_housingMonthly" type="text" inputmode="numeric" min="0" step="1" style="width:120px;text-align:right" oninput="liveKRWInput(this)"><span>만원</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="cfg-note">정액형 기준 — 가입 때 정한 월 지급액이 평생 같은 금액(명목)으로 나오며 비과세입니다. 부부 가구 소득으로 계산하고, 인출계획의 '공적연금포함/가산' 설정을 함께 따릅니다.</div>
     </div><!-- /cfgPaneBasic -->
 
     <!-- 본인 탭 -->
@@ -4309,7 +4345,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.778';
+const APP_VERSION = 'MyGP v0.779';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -15795,7 +15831,7 @@ function doReset(andOnboard) {
 
 let _cfgActiveAccIds  = { my: [], wife: [] };
 let _cfgExtraAccounts = { my: [], wife: [] };
-let _cfgToggles = { myNP: true, myGP: false, mySP: false, wifeNP: true, wifeGP: false, wifeSP: false };
+let _cfgToggles = { myNP: true, myGP: false, mySP: false, wifeNP: true, wifeGP: false, wifeSP: false, housing: false };
 let _cfgPensionAdj = {};
 function setCfgPensionAdj(key, mode) {
   _cfgPensionAdj[key] = mode;
@@ -15952,6 +15988,8 @@ function _refreshCfgSummaries() {
     });
     set(`cfgVal_${p}RetireTax`, pct(`cfg_${p}RetireTaxRate`));
   });
+  set('cfgVal_housingStart',   ym('cfg_housingStartYear', 'cfg_housingStartMonth'));
+  set('cfgVal_housingMonthly', man('cfg_housingMonthly'));
   set('cfgVal_autoRefresh', `${v('autoRefreshMinutes') || '0'}분`);
   set('cfgVal_cellInfo',    `${v('cfg_cellInfoDuration') || '5'}초`);
 }
@@ -16095,6 +16133,13 @@ function openSettingsModal() {
   setCfgZoom(s.allowZoom !== false);
   sv('cfg_cellInfoDuration', s.cellInfoDuration ?? 5);
   sv('cfg_npTaxRate',            wp.npTaxRate            ?? 4);
+  // 주택연금 (가구)
+  const hs = s.housing || {};
+  _cfgToggles.housing = !!hs.use;
+  setCfgPersonToggle('housing', _cfgToggles.housing);
+  sv('cfg_housingStartYear',  hs.startYear || '');
+  sv('cfg_housingStartMonth', hs.startMonth || 1);
+  sv('cfg_housingMonthly',    hs.monthlyManwon || '');
   sv('cfg_pensionTaxRateU70',  wp.pensionTaxRateU70  ?? 5.5);
   sv('cfg_pensionTaxRate7080', wp.pensionTaxRate7080 ?? 4.4);
   sv('cfg_pensionTaxRateO80',  wp.pensionTaxRateO80  ?? 3.3);
@@ -16475,6 +16520,12 @@ function _persistSettingsFromForm() {
     cellInfoDuration: nv('cfg_cellInfoDuration', 5),
     my:   buildPersonCfg('my'),
     wife: hasWife ? buildPersonCfg('wife') : appSettings.wife,
+    housing: {
+      use:           !!_cfgToggles.housing,
+      startYear:     n('cfg_housingStartYear')  || 0,
+      startMonth:    n('cfg_housingStartMonth') || 1,
+      monthlyManwon: n('cfg_housingMonthly'),
+    },
   };
   if (window._syncLog) window._syncLog('_persistSettingsFromForm: myBirthYear=' + appSettings.myBirthYear + ' hasWife=' + appSettings.hasWife);
   saveAppSettings();
@@ -17347,6 +17398,7 @@ async function computeWithdrawalSim() {
     dcAccIds: [...DC_ACC_IDS],
     initState,
     depositPlan,
+    housing:     appSettings.housing?.use ? { ...appSettings.housing } : undefined,
     myPension:   _pcfg(myPersonCfg),
     wifePension: _pcfg(wifePersonCfg),
   };
@@ -17406,7 +17458,23 @@ function renderQwdPensions() {
       </div>`;
     }
   }
+  const hs = appSettings.housing;
+  if (hs?.use) {
+    rows += `<div class="qwd-pen-row">
+        <span class="qp-name">🏠 주택연금</span>
+        <label>월 <input type="text" inputmode="numeric" value="${Number(hs.monthlyManwon) || 0}" onchange="onQwdHousing(this.value)"> 만원</label>
+        <span style="color:#94a3b8;font-size:11px">${hs.startYear || '?'}년 ${hs.startMonth || 1}월~ · 정액</span>
+      </div>`;
+  }
   el.innerHTML = rows ? `<div class="qwd-pen"><div class="qwd-pen-title">🏛️ 공적연금 <span style="font-weight:400;color:#94a3b8">(설정에서 사용으로 켠 연금)</span></div>${rows}</div>` : '';
+}
+function onQwdHousing(val) {
+  const h = appSettings.housing || (appSettings.housing = { use: true });
+  h.monthlyManwon = Math.max(0, Number(String(val).replace(/[^\d.]/g, '')) || 0);
+  saveAppSettings();
+  renderQwdPensions();
+  _wdSelectedScenIdx = null;
+  if (document.getElementById('panel-withdrawal')?.classList.contains('active')) renderWithdrawalPlan();
 }
 function onQwdPension(who, k, field, val) {
   const cfg = appSettings[who] || (appSettings[who] = {});
@@ -17469,7 +17537,8 @@ function _qwdDrainSumText(p, hasWife) {
   const note = t => `<div style="color:#94a3b8;font-size:10px">${t}</div>`;
   if (_wdPensionMode() !== 'include') {
     const body = hasWife ? `→ 내 계좌 ${f(my)} + 아내 계좌 ${f(wife)} = 합계 ${f(total)}만/월${cap}` : `→ 내 계좌 최대 ${f(total)}만/월${cap}`;
-    return body + note('현재가치·세후 · 공적연금은 별도 가산');
+    const hs = st.housing ? `<div>🏠 + 주택연금 월 ${f(st.housing)} <span style="color:#94a3b8">(${st.housingFrom}년~, 명목 고정)</span> 별도</div>` : '';
+    return body + hs + note('현재가치·세후 · 공적연금' + (st.housing ? '·주택연금' : '') + '은 별도 가산');
   }
   // 공적연금포함: 사람별 (계좌 + 공적연금) 실수령을 매년 같게 — 연금 개시 전엔 계좌에서 더, 후엔 덜 인출
   const mp = st.myPub || 0, wp = st.wifePub || 0;
@@ -17478,6 +17547,7 @@ function _qwdDrainSumText(p, hasWife) {
     : ` <span style="color:#64748b;font-size:10px">(계좌)</span>`;
   let html = `<div>→ 나: 매월 ${f(my)}${part(mp, my, st.myPubFrom)}</div>`;
   if (hasWife) html += `<div>→ 아내: 매월 ${f(wife)}${part(wp, wife, st.wifePubFrom)}</div>`;
+  if (st.housing) html += `<div>🏠 주택연금 월 ${f(st.housing)} <span style="color:#64748b;font-size:10px">(${st.housingFrom}년~, 명목 고정 — 나의 매월 금액에 포함, 그만큼 내 계좌 인출 감소)</span></div>`;
   html += `<div style="font-weight:600">= 합계 ${f(total)}만/월 · 매년 동일${cap}</div>`;
   return html + note('현재가치·세후 · 공적연금 개시 전엔 계좌에서 더, 개시 후엔 연금만큼 덜 인출');
 }
@@ -17540,7 +17610,8 @@ function applyWdDrainSolved(sim) {
       if (p.myAmount !== my) { p.myAmount = my; changed = true; }
     }
     p._drainState = { solved: true, capped: !!d.capped, infeasible: !!d.infeasible,
-                      myPub: d.myPub || 0, wifePub: d.wifePub || 0, myPubFrom: d.myPubFrom, wifePubFrom: d.wifePubFrom };
+                      myPub: d.myPub || 0, wifePub: d.wifePub || 0, myPubFrom: d.myPubFrom, wifePubFrom: d.wifePubFrom,
+                      housing: d.housing || 0, housingFrom: d.housingFrom };
   }
   periods.forEach((p, i) => {
     const t = document.getElementById(`qwdP${i}_drainRes`);
@@ -18316,6 +18387,10 @@ function renderWdCharts(sim) {
   if (wifePubData.some(v => v > 0))
     chart4Datasets.push({ label: '공적연금(아내)', data: wifePubData,
       backgroundColor: 'rgba(20,184,166,0.55)', borderColor: '#14b8a6', borderWidth: 1 });
+  const houseData = years.map(yr => round(summary[yr].housingInc || 0));
+  if (houseData.some(v => v > 0))
+    chart4Datasets.push({ label: '주택연금', data: houseData,
+      backgroundColor: 'rgba(249,115,22,0.6)', borderColor: '#f97316', borderWidth: 1 });
   // 인출액 합계 라인 (스택 막대 위에 overlay)
   chart4Datasets.push({
     type: 'line',
@@ -18549,6 +18624,11 @@ function renderWdWithdrawTable(sim) {
   if (appSettings.hasWife) {
     h += `<tr class="wd-np-row"><td>${getWifeTitle()} 공적연금</td><td></td><td></td>`;
     for (const yr of years) h += tapCell(yr, (summary[yr].wifePublicInc||0) > 0 ? mv(summary[yr].wifePublicInc) : '', 'pub-wife');
+    h += '</tr>';
+  }
+  if (years.some(yr => (summary[yr].housingInc || 0) > 0)) {
+    h += `<tr class="wd-np-row"><td>주택연금</td><td></td><td></td>`;
+    for (const yr of years) h += tapCell(yr, (summary[yr].housingInc||0) > 0 ? mv(summary[yr].housingInc) : '', 'housing');
     h += '</tr>';
   }
 
@@ -19141,9 +19221,13 @@ function buildCellInfoLines(type, yr, accId) {
       return row('사적연금 소계',
         `안세공 ${wr(anseT)} + 퇴직 ${wr(dcT)} + 연금세 ${wr(regT)} = <b>${wr(s.totalPriv)}</b>`);
     }
+    case 'housing': {
+      const hc = appSettings.housing || {};
+      return row('주택연금', `월 ${hc.monthlyManwon || 0}만원 × ${Math.round((s.housingInc||0) / ((hc.monthlyManwon || 1) * 10000))}개월 (정액·비과세) = <b>${wr(s.housingInc||0)}</b>`);
+    }
     case 'total-inc': {
       return row('인출 합계',
-        `사적 ${wr(s.totalPriv)} + 나 공적 ${wr(s.myPublicInc||0)} + 배우자 공적 ${wr(s.wifePublicInc||0)} = <b>${wr(s.totalInc)}</b>`);
+        `사적 ${wr(s.totalPriv)} + 나 공적 ${wr(s.myPublicInc||0)} + 배우자 공적 ${wr(s.wifePublicInc||0)}${s.housingInc ? ` + 주택연금 ${wr(s.housingInc)}` : ''} = <b>${wr(s.totalInc)}</b>`);
     }
     case 'target': {
       const base = (wp.annualTarget || 0) * 1_000_000;

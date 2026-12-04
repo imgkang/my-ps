@@ -44,6 +44,14 @@ export interface PersonPension {
   sp?: PensionCfg; // 사학연금
 }
 
+// 주택연금(가구 단위, 정액형): 명목 고정 월액, 비과세. 공적연금처럼 포함/가산 설정을 따른다.
+export interface HousingPensionCfg {
+  use?: boolean;
+  startYear?: number;
+  startMonth?: number;
+  monthlyManwon?: number;
+}
+
 export interface DepositPlanEntry {
   depositWon: number;     // getMonthlyPlanYearEndValueWon(accId, yr, r)
   totalSimpleMw: number;  // getMonthlyPlanIncrManwon(accId, yr)
@@ -91,6 +99,7 @@ export interface WithdrawalInput {
 
   myPension: PersonPension;
   wifePension: PersonPension;
+  housing?: HousingPensionCfg;
 }
 
 export interface YearWithdrawal {
@@ -104,6 +113,7 @@ export interface YearSummary {
   myNP: number; wifeNP: number;
   myGP?: number; mySP?: number; wifeGP?: number; wifeSP?: number;
   myPublicInc: number; wifePublicInc: number;
+  housingInc?: number;  // 주택연금(명목·비과세)
   target: number; totalPriv: number; totalInc: number;
   retireTax: number; pensionTax: number; npTax: number; totalTax: number;
   retireTaxRateEff?: number;
@@ -133,6 +143,8 @@ export interface DrainSolved {
   wifePub?: number;
   myPubFrom?: number;     // 공적연금 개시 연도(가장 이른 것)
   wifePubFrom?: number;
+  housing?: number;       // 주택연금 월액(만원, 명목 고정)
+  housingFrom?: number;
   infeasible?: boolean;   // 0원이어도 부족 발생(다른 구간 설정 탓)
 }
 
@@ -273,6 +285,11 @@ export function simulateWithdrawal(input: WithdrawalInput): WithdrawalResult {
       : 0;
     const myPublicInc = myNP + myGP + mySP;
     const wifePublicInc = wifeNP + wifeGP + wifeSP;
+    // 주택연금: 정액형(명목 고정, 물가 미반영), 비과세, 가구 소득 — 계산상 본인 몫에서 차감
+    const hCfg = input.housing || {};
+    const hMonths = hCfg.use && (hCfg.startYear || 0) > 0
+      ? (yr > hCfg.startYear! ? 12 : yr === hCfg.startYear ? 13 - (hCfg.startMonth || 1) : 0) : 0;
+    const housingInc = (hCfg.monthlyManwon || 0) * 10000 * hMonths;
 
     // 3. 인출 목표 및 계좌별 배분
     const basic = (basicWithdraw || 0) * 1_000_000;
@@ -299,7 +316,7 @@ export function simulateWithdrawal(input: WithdrawalInput): WithdrawalResult {
         const pctRawMy = myBal * (activePeriod.pct || 4) / 100;
         const pctRawWife = hasWife && yr >= startYear ? wifeBal * (activePeriod.pct || 4) / 100 : 0;
         if ((activePeriod.publicPensionMode || 'include') === 'include') {
-          myRemaining = Math.max(0, pctRawMy - myPublicInc * (1 - npTR));
+          myRemaining = Math.max(0, pctRawMy - myPublicInc * (1 - npTR) - housingInc);
           wifeRemaining = Math.max(0, pctRawWife - wifePublicInc * (1 - npTR));
         } else {
           myRemaining = pctRawMy;
@@ -323,7 +340,7 @@ export function simulateWithdrawal(input: WithdrawalInput): WithdrawalResult {
           ? (anseTotalBal * _pTRnow + dcTotalBal * _rTR + regularTotalBal * epTR) / privTotalBal
           : _pTRnow;
         const grossMult = estPrivRate < 1 ? 1 / (1 - estPrivRate) : 1;
-        const pubNet = (myPublicInc + wifePublicInc) * (1 - npTR);
+        const pubNet = (myPublicInc + wifePublicInc) * (1 - npTR) + housingInc;
         const pubContrib = (activePeriod.publicPensionMode || 'include') === 'include' ? pubNet : 0;
         if (activePeriod.type === 'drain' && (activePeriod.publicPensionMode || 'include') === 'include') {
           // 소진최대 + 공적연금포함: 사람별 (계좌 + 본인 공적연금) 세후 실수령을 매년 일정하게.
@@ -331,7 +348,7 @@ export function simulateWithdrawal(input: WithdrawalInput): WithdrawalResult {
           const wifeT = hasWife && yr >= startYear
             ? (activePeriod.wifeAmount || 0) * 120_000 * inflFactor : 0;
           const myT = Math.max(0, totalNetTarget - wifeT);
-          myRemaining = Math.max(0, myT - myPublicInc * (1 - npTR)) * grossMult;
+          myRemaining = Math.max(0, myT - myPublicInc * (1 - npTR) - housingInc) * grossMult;
           wifeRemaining = Math.max(0, wifeT - wifePublicInc * (1 - npTR)) * grossMult;
         } else if (hasWife && wifeContribMode === 'ratio' && wifeBasisAmt > 0) {
           // 비율기여: 공적연금 차감(포함모드) 후 wifeRatio% 배우자, 나머지 본인
@@ -447,7 +464,7 @@ export function simulateWithdrawal(input: WithdrawalInput): WithdrawalResult {
       const _priv1 = allAccIds.reduce((s, id) =>
         s + withdrawals[yr][id].anseOut + withdrawals[yr][id].dcOut + withdrawals[yr][id].regularOut, 0);
       const _pubContrib2p = (_activePeriod2p?.publicPensionMode || 'include') === 'include'
-        ? (myPublicInc + wifePublicInc) * (1 - npTR) : 0;
+        ? (myPublicInc + wifePublicInc) * (1 - npTR) + housingInc : 0;
       const _actualNet1 = _priv1 - totalRT - totalPT + _pubContrib2p;
       const _deficit = target - _actualNet1;
       if (Math.abs(_deficit) > 10000) {
@@ -488,7 +505,8 @@ export function simulateWithdrawal(input: WithdrawalInput): WithdrawalResult {
       && (_activePeriod2p.publicPensionMode || 'include') !== 'include';
     summary[yr] = {
       myNP, wifeNP, myGP, mySP, wifeGP, wifeSP, myPublicInc, wifePublicInc, target,
-      totalPriv, totalInc: totalPriv + myPublicInc + wifePublicInc,
+      housingInc,
+      totalPriv, totalInc: totalPriv + myPublicInc + wifePublicInc + housingInc,
       retireTax: totalRT, pensionTax: totalPT, npTax,
       totalTax: totalRT + totalPT + npTax,
       retireTaxRateEff: rTR,
@@ -497,8 +515,8 @@ export function simulateWithdrawal(input: WithdrawalInput): WithdrawalResult {
       shortfall: yr >= startYear
         ? (_addMode
           ? Math.max(0, target - (totalPriv - totalRT - totalPT))
-          : Math.max(0, target - (totalPriv + myPublicInc + wifePublicInc - totalRT - totalPT - npTax)))
-        : Math.max(0, target - myPublicInc - wifePublicInc - totalPriv),
+          : Math.max(0, target - (totalPriv + myPublicInc + wifePublicInc + housingInc - totalRT - totalPT - npTax)))
+        : Math.max(0, target - myPublicInc - wifePublicInc - housingInc - totalPriv),
       inflFactor: Math.pow(1 + inf, yr - startYear),
       myUnmet, wifeUnmet,
     };
@@ -624,6 +642,8 @@ export function simulateWithdrawalWithDrain(input: WithdrawalInput): WithdrawalR
   for (const s of solved.values()) {
     s.myPub = mp.amt; s.myPubFrom = mp.from;
     if (input.hasWife) { s.wifePub = wp.amt; s.wifePubFrom = wp.from; }
+    const h = input.housing;
+    if (h?.use && (h.startYear || 0) > 0 && (h.monthlyManwon || 0) > 0) { s.housing = h.monthlyManwon; s.housingFrom = h.startYear; }
   }
   res.drainSolved = [...solved.values()];
   return res;
