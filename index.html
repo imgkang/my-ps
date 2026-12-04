@@ -1312,7 +1312,10 @@ registerMobileTooltipDismiss();
   .wd-table th:first-child { text-align: left; position: sticky; left: 0; z-index: 2; background: #f1f5f9; box-shadow: 2px 0 0 0 #e2e8f0; }
   .wd-table td:first-child { text-align: left; background: #fff; }
   .wd-table td:first-child:not(.wd-sub) { position: sticky; left: 0; z-index: 1; box-shadow: 2px 0 0 0 #e2e8f0; }
-  .wd-table .wd-sub  { background: #fafafa; color: #64748b; font-size: 9.5px; text-align: center; }
+  /* '구분' 열 고정: 계좌 열(110px) 바로 오른쪽에 붙임 */
+  .wd-table .wd-c2 { position: sticky; left: 110px; z-index: 1; background: #fff; box-shadow: 2px 0 0 0 #e2e8f0; }
+  .wd-table th.wd-c2 { z-index: 2; background: #f1f5f9; }
+  .wd-table td.wd-sub  { background: #f8fafc; color: #334155; font-size: 11px; font-weight: 600; text-align: center !important; vertical-align: middle; }
   .wd-table .wd-init { background: #fffbeb; font-weight: 600; color: #92400e; }
   .wd-table .wd-np-row td  { background: #f0fdf4; color: #166534; font-weight: 500; }
   .wd-table .wd-dc td      { background: #fff; }
@@ -1325,7 +1328,7 @@ registerMobileTooltipDismiss();
   /* 함께 보기: 윗줄 인출, 아랫줄 (잔액) */
   .wd-table td.wd-dual { padding: 0; vertical-align: top; }
   .wd-table td.wd-dual > div { padding: 1px 4px; line-height: 1.3; }
-  .wd-table td.wd-dual .wdc-w { min-height: 12px; }
+  .wd-table td.wd-dual .wdc-w { min-height: 12px; font-weight: 600; }
   .wd-table td.wd-dual .wdc-b { color: #92400e; }
   .wd-table .wd-sub { padding-left: 1px; padding-right: 1px; }
   .wd-table td.wd-dual [onclick] { cursor: pointer; }
@@ -4380,7 +4383,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.798';
+const APP_VERSION = 'MyGP v0.799';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -18880,7 +18883,7 @@ function renderWdWithdrawTable(sim) {
     <col style="width:110px"><col style="width:46px"><col style="width:58px">`;
   for (const yr of years) h += `<col style="width:${yr < startYear ? '22px' : '50px'}">`;
   h = h.replace('<table class="wd-table">', `<table class="wd-table" style="width:${_wdTblWidth(years.map(y => y < startYear))}px">`);
-  h += `</colgroup><thead><tr><th>계좌</th><th>구분</th><th>초기잔액</th>`;
+  h += `</colgroup><thead><tr><th>계좌</th><th class="wd-c2">구분</th><th>초기잔액</th>`;
   h += buildWdTableHead(years, summary);
   // 함께 보기: 윗줄 인출(탭→인출 설명), 아랫줄 (연말 잔액)(탭→잔액 설명)
   const dualCell = (yr, wdContent, wdType, balType, accId, balWon, prevWon) => {
@@ -18901,23 +18904,23 @@ function renderWdWithdrawTable(sim) {
   h += '</tr>';
   const _myBY1 = appSettings.myBirthYear || wp.myBirthYear || 0;
   if (_myBY1) {
-    h += `<tr class="wd-age-row"><td style="font-size:11px;color:#6b7280">나이</td><td></td><td></td>`;
+    h += `<tr class="wd-age-row"><td style="font-size:11px;color:#6b7280">나이</td><td class="wd-c2"></td><td></td>`;
     for (const yr of years) h += `<td style="font-size:11px;color:#6b7280">${yr - _myBY1}</td>`;
     h += '</tr>';
   }
   h += '</thead><tbody>';
 
   // 나/아내 공적연금 행
-  h += `<tr class="wd-np-row"><td>나 공적연금</td><td></td><td></td>`;
+  h += `<tr class="wd-np-row"><td>나 공적연금</td><td class="wd-c2"></td><td></td>`;
   for (const yr of years) h += tapCell(yr, (summary[yr].myPublicInc||0) > 0 ? mv(summary[yr].myPublicInc) : '', 'pub-my');
   h += '</tr>';
   if (appSettings.hasWife) {
-    h += `<tr class="wd-np-row"><td>${getWifeTitle()} 공적연금</td><td></td><td></td>`;
+    h += `<tr class="wd-np-row"><td>${getWifeTitle()} 공적연금</td><td class="wd-c2"></td><td></td>`;
     for (const yr of years) h += tapCell(yr, (summary[yr].wifePublicInc||0) > 0 ? mv(summary[yr].wifePublicInc) : '', 'pub-wife');
     h += '</tr>';
   }
   if (years.some(yr => (summary[yr].housingInc || 0) > 0)) {
-    h += `<tr class="wd-np-row"><td>주택연금</td><td></td><td></td>`;
+    h += `<tr class="wd-np-row"><td>주택연금</td><td class="wd-c2"></td><td></td>`;
     for (const yr of years) h += tapCell(yr, (summary[yr].housingInc||0) > 0 ? mv(summary[yr].housingInc) : '', 'housing');
     h += '</tr>';
   }
@@ -18929,27 +18932,27 @@ function renderWdWithdrawTable(sim) {
 
     if (DC_ACC_IDS.has(accId)) {
       h += `<tr class="wd-acc-row wd-dc"><td rowspan="2">${nm}</td>
-        <td class="wd-sub">퇴직세</td><td class="wd-init">${mv(init.dcPrincipal)}</td>`;
+        <td class="wd-sub wd-c2">퇴직세</td><td class="wd-init">${mv(init.dcPrincipal)}</td>`;
       for (const yr of years) h += accCell(yr, withdrawals[yr][accId].dcOut, 'dc', 'bal-dc', accId, 'dcPrincipal');
       h += '</tr>';
     } else {
       h += `<tr class="wd-acc-row"><td rowspan="2">${nm}</td>
-        <td class="wd-sub">안세공</td><td class="wd-init">${mv(init.anse)}</td>`;
+        <td class="wd-sub wd-c2">안세공</td><td class="wd-init">${mv(init.anse)}</td>`;
       for (const yr of years) h += accCell(yr, withdrawals[yr][accId].anseOut, 'anse', 'bal-anse', accId, 'anse');
       h += '</tr>';
     }
-    h += `<tr class="wd-acc-row wd-pension-row"><td class="wd-sub">연금세</td><td class="wd-init">${mv(init.regular)}</td>`;
+    h += `<tr class="wd-acc-row wd-pension-row"><td class="wd-sub wd-c2">연금세</td><td class="wd-init">${mv(init.regular)}</td>`;
     for (const yr of years) h += accCell(yr, withdrawals[yr][accId].regularOut, 'pension', 'bal-regular', accId, 'regular');
     h += '</tr>';
   }
 
   // 합계·요약행
   const totalInit = dispAccIds.reduce((s, id) => s + initState[id].total, 0);
-  h += `<tr class="wd-total-row"><td>사적연금 소계</td><td></td><td class="wd-init">${mv(totalInit)}</td>`;
+  h += `<tr class="wd-total-row"><td>사적연금 소계</td><td class="wd-c2"></td><td class="wd-init">${mv(totalInit)}</td>`;
   for (const yr of years) h += tapCell(yr, mv(summary[yr].totalPriv), 'total-priv');
   h += '</tr>';
   if (both) {
-    h += `<tr class="wd-bal-row"><td>총 잔액 <span style="font-weight:400">(연말)</span></td><td></td><td class="wd-init">${mv(totalInit)}</td>`;
+    h += `<tr class="wd-bal-row"><td>총 잔액 <span style="font-weight:400">(연말)</span></td><td class="wd-c2"></td><td class="wd-init">${mv(totalInit)}</td>`;
     for (const yr of years) {
       if (yr < startYear || !balances || balances[yr] == null) { h += blankTd; continue; }
       const totAt = y => balances?.[y] ? dispAccIds.reduce((s2, id) => s2 + (balances[y][id]?.total || 0), 0) : totalInit;
@@ -18978,7 +18981,7 @@ function renderWdWithdrawTable(sim) {
     }, 'pv'],
   ];
   for (const [cls, label, fn, type] of rows) {
-    h += `<tr class="${cls}"><td style="font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${label}</td><td colspan="2"></td>`;
+    h += `<tr class="${cls}"><td style="font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${label}</td><td class="wd-c2"></td><td></td>`;
     for (const yr of years) h += tapCell(yr, fn(yr), type);
     h += '</tr>';
   }
@@ -19028,12 +19031,12 @@ function renderWdBalanceTable(sim) {
     <col style="width:110px"><col style="width:46px"><col style="width:58px">`;
   for (const yr of years) h += `<col style="width:${balances[yr] === null ? '22px' : '50px'}">`;
   h = h.replace('<table class="wd-table">', `<table class="wd-table" style="width:${_wdTblWidth(years.map(y => balances[y] === null))}px">`);
-  h += `</colgroup><thead><tr><th>계좌</th><th>구분</th><th>초기잔액</th>`;
+  h += `</colgroup><thead><tr><th>계좌</th><th class="wd-c2">구분</th><th>초기잔액</th>`;
   for (const yr of years) h += `<th${yr === currYrBal ? ' style="background:#fef3c7;color:#92400e;font-weight:800"' : ''}>${yr}</th>`;
   h += '</tr>';
   const _myBY2 = appSettings.myBirthYear || wp.myBirthYear || 0;
   if (_myBY2) {
-    h += `<tr class="wd-age-row"><td style="font-size:11px;color:#6b7280">나이</td><td></td><td></td>`;
+    h += `<tr class="wd-age-row"><td style="font-size:11px;color:#6b7280">나이</td><td class="wd-c2"></td><td></td>`;
     for (const yr of years) h += `<td style="font-size:11px;color:#6b7280">${yr - _myBY2}</td>`;
     h += '</tr>';
   }
@@ -19046,23 +19049,23 @@ function renderWdBalanceTable(sim) {
 
     if (DC_ACC_IDS.has(accId)) {
       h += `<tr class="wd-acc-row wd-dc"><td rowspan="2">${nm}</td>
-        <td class="wd-sub">퇴직세</td><td class="wd-init">${mv(init.dcPrincipal)}</td>`;
+        <td class="wd-sub wd-c2">퇴직세</td><td class="wd-init">${mv(init.dcPrincipal)}</td>`;
       for (const yr of years) h += tapBalCell(yr, 'bal-dc', accId, mc(balances[yr]?.[accId]?.dcPrincipal ?? 0, prevBal(yr, accId, 'dcPrincipal')), isWife);
       h += '</tr>';
     } else {
       h += `<tr class="wd-acc-row"><td rowspan="2">${nm}</td>
-        <td class="wd-sub">안세공</td><td class="wd-init">${mv(init.anse)}</td>`;
+        <td class="wd-sub wd-c2">안세공</td><td class="wd-init">${mv(init.anse)}</td>`;
       for (const yr of years) h += tapBalCell(yr, 'bal-anse', accId, mc(balances[yr]?.[accId]?.anse ?? 0, prevBal(yr, accId, 'anse')), isWife);
       h += '</tr>';
     }
-    h += `<tr class="wd-acc-row wd-pension-row"><td class="wd-sub">연금세</td><td class="wd-init">${mv(init.regular)}</td>`;
+    h += `<tr class="wd-acc-row wd-pension-row"><td class="wd-sub wd-c2">연금세</td><td class="wd-init">${mv(init.regular)}</td>`;
     for (const yr of years) h += tapBalCell(yr, 'bal-regular', accId, mc(balances[yr]?.[accId]?.regular ?? 0, prevBal(yr, accId, 'regular')), isWife);
     h += '</tr>';
   }
 
   const myAccIds   = dispAccIds.filter(id => !WIFE_ACC_IDS.includes(id) && !wifeExtraSet.has(id));
   const totalInit  = dispAccIds.reduce((s, id) => s + initState[id].total, 0);
-  h += `<tr class="wd-total-row"><td>총 잔액</td><td></td><td class="wd-init">${mv(totalInit)}</td>`;
+  h += `<tr class="wd-total-row"><td>총 잔액</td><td class="wd-c2"></td><td class="wd-init">${mv(totalInit)}</td>`;
   for (const yr of years) {
     if (balances[yr] === null) { h += blankTd; continue; }
     const myTotal   = myAccIds.reduce((s, id) => s + balances[yr][id].total, 0);
