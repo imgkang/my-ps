@@ -140,6 +140,20 @@ registerMobileTooltipDismiss();
   .tab-panel { display: none; max-width: 1200px; margin: 0 auto; padding: 0 16px 130px; }
   .tab-panel.active { display: block; }
   #panel-portfolio { max-width: none; margin: 0; padding: 0 0 130px; }
+  /* 인출계획: 시나리오 드롭다운 / 공적연금 빠른 편집 */
+  .wd-scen-bar { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+  .wd-scen-bar .wd-scen-title { font-size:13px; font-weight:700; color:#374151; margin-right:2px; }
+  .wd-scen-bar select { flex:1; min-width:160px; padding:6px 8px; font-size:13px; border:1px solid #cbd5e1; border-radius:8px; background:#fff; color:var(--text); }
+  .wd-scen-bar .wd-scen-btn { font-size:11.5px; padding:5px 9px; border:1px solid #cbd5e1; border-radius:6px; background:#f8fafc; color:#475569; cursor:pointer; white-space:nowrap; }
+  .wd-scen-bar .wd-scen-btn.on { background:#eff6ff; border-color:#93c5fd; color:#1d4ed8; }
+  .wd-scen-sum { font-size:11.5px; color:var(--muted); margin-top:4px; }
+  .qwd-pen { margin-top:10px; padding-top:8px; border-top:1px dashed #cbd5e1; }
+  .qwd-pen-title { font-weight:700; color:#475569; margin-bottom:4px; }
+  .qwd-pen-row { display:flex; align-items:center; gap:6px; flex-wrap:wrap; padding:3px 0; color:#334155; }
+  .qwd-pen-row .qp-name { min-width:96px; font-weight:600; }
+  .qwd-pen-row input { width:56px !important; height:auto !important; min-height:0 !important; padding:2px 5px !important; border:1px solid #cbd5e1 !important; border-radius:4px !important; font-size:12px !important; text-align:right; }
+  .qwd-pen-row input.qp-yr { width:32px !important; }
+  .qwd-pen-row select { width:auto !important; height:auto !important; min-height:0 !important; padding:2px 4px !important; border:1px solid #cbd5e1 !important; border-radius:4px !important; font-size:12px !important; background:#fff; }
   /* PC·태블릿: 화면 전체로 퍼지지 않게 내용 폭 제한(가운데 정렬).
      연도별 표가 긴 연간계획·인출계획·인출기록 탭만 넓게 유지. 상단바·하단 탭바도 같은 폭 안으로. */
   :root { --page-max: 900px; }
@@ -3398,6 +3412,9 @@ registerMobileTooltipDismiss();
     </div>
   </div>
 
+    <!-- 시나리오 (기본: 드롭다운 / 전환: 비교 표) -->
+    <div id="wdScenarioWrap" style="margin-bottom:10px"></div>
+
     <!-- 인터랙티브 시나리오 카드 -->
     <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:10px 14px;margin-bottom:10px;font-size:12px">
       <div style="display:flex;gap:16px;margin-bottom:8px;flex-wrap:wrap;color:var(--muted)">
@@ -3416,6 +3433,7 @@ registerMobileTooltipDismiss();
         <div id="qwd_periodsContainer"></div>
         <button onclick="addWdPeriod()" style="margin-top:6px;padding:3px 10px;font-size:11px;background:#f1f5f9;border:1px solid #cbd5e1;border-radius:5px;cursor:pointer;color:#475569">+ 구간 추가</button>
       </div>
+      <div id="qwd_pensionSection"></div>
     </div>
 
     <!-- 인출 우선순위 도움말 -->
@@ -3552,15 +3570,6 @@ registerMobileTooltipDismiss();
         <span id="wdBalanceIcon">▶</span> 💰 연도별 잔액 상세 테이블
       </button>
       <div id="wdBalanceWrap" style="display:none;margin-top:4px"></div>
-    </div>
-
-    <!-- 시나리오 비교 -->
-    <div style="margin-bottom:8px;flex-shrink:0">
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
-        <h3 style="margin:0;font-size:13px;color:#374151">🗂️ 시나리오 비교</h3>
-        <button class="btn-secondary" onclick="promptSaveWdScenario()" style="font-size:11px;padding:4px 10px">💾 현재 저장</button>
-      </div>
-      <div id="wdScenarioWrap"></div>
     </div>
 
 </div><!-- /panel-withdrawal -->
@@ -4288,7 +4297,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.764';
+const APP_VERSION = 'MyGP v0.765';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -17339,6 +17348,56 @@ function loadQuickWdValues() {
   s('qwd_returnRate',    wp.returnRate);
   s('qwd_inflation',     wp.inflation);
   renderQuickPeriods();
+  renderQwdPensions();
+}
+// ── 인출계획 카드: 메인설정에서 사용하기로 한 공적연금의 월 수령액·연기/조기 빠른 편집 ──
+const _QP_TYPES = [
+  { k: 'np', label: '국민연금',   modes: ['none', 'delay', 'early'] },
+  { k: 'gp', label: '공무원연금', modes: ['none', 'early'] },
+  { k: 'sp', label: '사학연금',   modes: ['none', 'delay', 'early'] },
+];
+function _qpUsed(cfg, k) { const c = cfg?.[k]; return k === 'np' ? (c ? c.use !== false : false) : !!c?.use; }
+function renderQwdPensions() {
+  const el = document.getElementById('qwd_pensionSection');
+  if (!el) return;
+  const people = [['my', '나']];
+  if (appSettings.hasWife) people.push(['wife', getWifeTitle()]);
+  const modeLabel = { none: '정상', delay: '연기', early: '조기' };
+  let rows = '';
+  for (const [who, wl] of people) {
+    const cfg = appSettings[who] || {};
+    for (const t of _QP_TYPES) {
+      if (!_qpUsed(cfg, t.k)) continue;
+      const c = cfg[t.k] || {};
+      const mode = (c.delayYears > 0 && t.modes.includes('delay')) ? 'delay' : (c.earlyYears > 0 ? 'early' : 'none');
+      const yrs = mode === 'delay' ? c.delayYears : mode === 'early' ? c.earlyYears : 0;
+      rows += `<div class="qwd-pen-row">
+        <span class="qp-name">${people.length > 1 ? wl + ' · ' : ''}${t.label}</span>
+        <label>월 <input type="text" inputmode="numeric" value="${Number(c.monthlyManwon) || 0}" onchange="onQwdPension('${who}','${t.k}','amt',this.value)"> 만원</label>
+        <select onchange="onQwdPension('${who}','${t.k}','mode',this.value)">${t.modes.map(m => `<option value="${m}"${m === mode ? ' selected' : ''}>${modeLabel[m]}</option>`).join('')}</select>
+        ${mode !== 'none' ? `<input class="qp-yr" type="text" inputmode="numeric" value="${yrs || 0}" onchange="onQwdPension('${who}','${t.k}','yrs',this.value)">년` : ''}
+      </div>`;
+    }
+  }
+  el.innerHTML = rows ? `<div class="qwd-pen"><div class="qwd-pen-title">🏛️ 공적연금 <span style="font-weight:400;color:#94a3b8">(설정에서 사용으로 켠 연금)</span></div>${rows}</div>` : '';
+}
+function onQwdPension(who, k, field, val) {
+  const cfg = appSettings[who] || (appSettings[who] = {});
+  const c = cfg[k] || (cfg[k] = {});
+  const num = Math.max(0, Number(String(val).replace(/[^\d.]/g, '')) || 0);
+  if (field === 'amt') c.monthlyManwon = num;
+  else if (field === 'mode') {
+    const cur = Math.max(c.delayYears || 0, c.earlyYears || 0) || 1;
+    c.delayYears = val === 'delay' ? cur : 0;
+    c.earlyYears = val === 'early' ? cur : 0;
+  } else if (field === 'yrs') {
+    const y = Math.min(5, Math.round(num));
+    if ((c.delayYears || 0) > 0) c.delayYears = y; else c.earlyYears = y;
+  }
+  saveAppSettings();
+  renderQwdPensions();
+  _wdSelectedScenIdx = null;
+  if (document.getElementById('panel-withdrawal')?.classList.contains('active')) renderWithdrawalPlan();
 }
 function renderQuickPeriods() {
   const container = document.getElementById('qwd_periodsContainer');
@@ -17767,19 +17826,59 @@ function loadWdScenario(idx) {
   renderWithdrawalPlan();
 }
 
+const WD_SCEN_VIEW_KEY = 'mypm_wd_scen_view_v1';
+function _wdScenView() { try { return localStorage.getItem(WD_SCEN_VIEW_KEY) === 'table' ? 'table' : 'dd'; } catch (_) { return 'dd'; } }
+function toggleWdScenView() {
+  try { localStorage.setItem(WD_SCEN_VIEW_KEY, _wdScenView() === 'table' ? 'dd' : 'table'); } catch (_) {}
+  renderWdScenarioTable();
+}
+function onWdScenSelect(v) { if (v !== '') loadWdScenario(Number(v)); }
+function _wdScenBarHtml(list) {
+  const view = _wdScenView();
+  const sel = _wdSelectedScenIdx;
+  const fmt = v => (v || 0).toLocaleString('ko-KR');
+  const opts = list.map((sc, i) => {
+    const m = sc.metrics || {};
+    const extra = m.monthlyNetManwon != null ? ` · ${fmt(m.monthlyNetManwon)}만/월` : '';
+    return `<option value="${i}"${i === sel ? ' selected' : ''}>${escapeHtml(sc.name)}${extra}</option>`;
+  }).join('');
+  const dd = view === 'dd' && list.length
+    ? `<select onchange="onWdScenSelect(this.value)"><option value=""${sel == null ? ' selected' : ''}>${sel == null ? '— 현재 설정 (저장 안 됨) —' : '— 선택 —'}</option>${opts}</select>`
+      + (sel != null ? `<button class="wd-scen-btn" onclick="renameWdScenario(${sel})" title="이름 변경">✏️</button><button class="wd-scen-btn" onclick="deleteWdScenario(${sel})" title="삭제">🗑️</button>` : '')
+    : `<span style="flex:1"></span>`;
+  return `<div class="wd-scen-bar"><span class="wd-scen-title">🗂️ 시나리오</span>${dd}`
+    + `<button class="wd-scen-btn" onclick="promptSaveWdScenario()">💾 현재 저장</button>`
+    + (list.length ? `<button class="wd-scen-btn${view === 'table' ? ' on' : ''}" onclick="toggleWdScenView()" title="시나리오별 지표를 표로 비교">${view === 'table' ? '▾ 드롭다운' : '📋 비교 표'}</button>` : '')
+    + `</div>`;
+}
 function renderWdScenarioTable() {
   const wrap = document.getElementById('wdScenarioWrap');
   if (!wrap) return;
   const prevScroll = wrap.querySelector('div') ? wrap.querySelector('div').scrollLeft : 0;
   const list = loadWdScenarios();
   if (!list.length) {
-    wrap.innerHTML = `<div style="font-size:11.5px;color:#9ca3af;padding:4px 0">저장된 시나리오가 없습니다. 설정 변경 후 "현재 저장"으로 비교 목록을 만드세요.</div>`;
+    wrap.innerHTML = _wdScenBarHtml(list)
+      + `<div style="font-size:11.5px;color:#9ca3af;padding:4px 0">저장된 시나리오가 없습니다. 설정 변경 후 "현재 저장"으로 시나리오를 만드세요.</div>`;
+    return;
+  }
+  if (_wdScenView() === 'dd') {
+    const sc = _wdSelectedScenIdx != null ? list[_wdSelectedScenIdx] : null;
+    let sum = '';
+    if (sc && sc.metrics) {
+      const m = sc.metrics, cfg = sc.wdPlan || sc.settings || {};
+      const f = v => (v || 0).toLocaleString('ko-KR');
+      const yr = cfg.periods?.[0]?.startYear || cfg.startYear;
+      sum = `<div class="wd-scen-sum">${sc.savedAt} 저장 · ${yr || '-'}년 시작 · 수익률 ${cfg.returnRate ?? '-'}%`
+        + (m.survivabilityScore != null ? ` · 생존점수 ${f(m.survivabilityScore)} · 최저 ${f(m.minMonthlyNetManwon)}만/월 · 실효세율 ${m.effectiveTaxRate || 0}%` : '')
+        + `</div>`;
+    }
+    wrap.innerHTML = _wdScenBarHtml(list) + sum;
     return;
   }
   const hasNew = list.some(s => s.metrics.survivabilityScore != null);
   const maxSurv = hasNew ? Math.max(...list.map(s => s.metrics.survivabilityScore ?? s.metrics.score)) : 0;
   const fmt = v => (v || 0).toLocaleString('ko-KR');
-  let h = `<div style="overflow-x:auto"><table class="wd-scenario-table"><thead><tr>
+  let h = _wdScenBarHtml(list) + `<div style="overflow-x:auto;margin-top:6px"><table class="wd-scenario-table"><thead><tr>
     <th style="text-align:left">이름</th><th>저장일</th><th>인출시작</th><th>시작나이</th>
     <th>수익률</th><th>생존점수</th><th>세후 실수령</th><th>최저수령</th><th>실효세율</th><th></th>
   </tr></thead><tbody>`;
