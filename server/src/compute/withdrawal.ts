@@ -129,6 +129,10 @@ export interface DrainSolved {
   total?: number;         // type='drain' 해: 총인출 만/월(현재가치)
   wife?: number;          // wifeContrib='drain' 해: 배우자 만/월(현재가치)
   capped?: boolean;       // 탐색 상한 도달
+  myPub?: number;         // 본인 공적연금 월액(만원, 현재가치·세후, 개시 후 기준)
+  wifePub?: number;
+  myPubFrom?: number;     // 공적연금 개시 연도(가장 이른 것)
+  wifePubFrom?: number;
   infeasible?: boolean;   // 0원이어도 부족 발생(다른 구간 설정 탓)
 }
 
@@ -525,6 +529,24 @@ function _maxFeasible(ok: (v: number) => boolean): { v: number; capped: boolean;
   return { v: lo, capped: false, infeasible: false };
 }
 
+// 표시용: 사람별 공적연금 월액(만원, 현재가치·세후). 시뮬레이션과 같은 연기/조기 배수.
+function _pubMonthly(pp: PersonPension, input: WithdrawalInput): { amt: number; from?: number } {
+  const real = Math.pow(1 + input.inf, input.todayYear - input.npCurrentYear) * (1 - input.npTR);
+  let amt = 0; let from: number | undefined;
+  const add = (c: PensionCfg | undefined, used: boolean, hasDelay: boolean) => {
+    if (!c || !used || !((c.startYear || 0) > 0)) return;
+    const d = hasDelay ? (c.delayYears || 0) : 0;
+    const mult = (1 + 0.072 * d) * (1 - 0.06 * (c.earlyYears || 0));
+    amt += (c.monthlyManwon || 0) * mult * real;
+    const y = (c.startYear || 0) + d;
+    from = from == null ? y : Math.min(from, y);
+  };
+  add(pp?.np, pp?.np?.use !== false, true);
+  add(pp?.gp, !!pp?.gp?.use, false);
+  add(pp?.sp, !!pp?.sp?.use, true);
+  return { amt: Math.round(amt), from };
+}
+
 export function simulateWithdrawalWithDrain(input: WithdrawalInput): WithdrawalResult {
   const periods = (input.periods || []).map((p) => ({ ...p }));
   const sorted = [...periods].map((p, i) => ({ p, i })).sort((a, b) => a.p.startYear - b.p.startYear);
@@ -545,6 +567,12 @@ export function simulateWithdrawalWithDrain(input: WithdrawalInput): WithdrawalR
     return v >= periods[i].startYear ? v : e;
   };
 
+  // 구간 타입이 '소진 최대'면 본인·배우자 모두 소진 최대로 풀고, 금액은 사적계좌 인출액만 구한다.
+  // 공적연금은 소진 대상이 아니므로 계산상 항상 계좌 인출액 위에 더해진다('공적연금포함'이면 화면에 합산 표시).
+  for (const { p } of targets) if (p.type === 'drain') {
+    p.publicPensionMode = 'add';
+    if (input.hasWife) { p.wifeContrib = 'drain'; if (!p.wifeDrainYear) p.wifeDrainYear = p.drainYear; }
+  }
   // 초기값: 탐색 대상 총액은 크게 두고(배우자 해를 총액이 가로막지 않도록) 배우자부터 푼다.
   for (const { p } of targets) if (p.type === 'drain') p.totalAmount = DRAIN_MAX_MANWON;
 
@@ -561,11 +589,11 @@ export function simulateWithdrawalWithDrain(input: WithdrawalInput): WithdrawalR
       }
       if (p.type === 'drain') {
         const d = winEnd(p.drainYear, i);
-        const wd = input.hasWife && p.wifeContrib === 'drain' ? winEnd(p.wifeDrainYear, i) : d;
+        // 배우자 몫은 위에서 따로 풀었으므로 여기선 본인 계좌만 본다(세율 추정의 미세한 상호영향으로
+        // 배우자 마지막 해에 수만원 부족이 생겨 탐색이 막히는 것을 방지).
         const r = _maxFeasible((v) => {
           p.totalAmount = v;
-          const res = run();
-          return _unmetIn(res, st, d, 'my') <= DRAIN_TOL_WON && _unmetIn(res, st, wd, 'wife') <= DRAIN_TOL_WON;
+          return _unmetIn(run(), st, d, 'my') <= DRAIN_TOL_WON;
         });
         p.totalAmount = r.v; s.total = r.v;
         if (r.capped) s.capped = true;
@@ -577,6 +605,12 @@ export function simulateWithdrawalWithDrain(input: WithdrawalInput): WithdrawalR
   }
 
   const res = run();
+  const mp = _pubMonthly(input.myPension, input);
+  const wp = input.hasWife ? _pubMonthly(input.wifePension, input) : { amt: 0, from: undefined };
+  for (const s of solved.values()) {
+    s.myPub = mp.amt; s.myPubFrom = mp.from;
+    if (input.hasWife) { s.wifePub = wp.amt; s.wifePubFrom = wp.from; }
+  }
   res.drainSolved = [...solved.values()];
   return res;
 }

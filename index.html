@@ -152,6 +152,9 @@ registerMobileTooltipDismiss();
   .qwd-pen-row { display:flex; align-items:center; gap:6px; flex-wrap:wrap; padding:3px 0; color:#334155; }
   .qwd-pen-row .qp-name { min-width:96px; font-weight:600; }
   .qwd-drain-res { color:#047857; margin-left:4px; }
+  .qwd-drain-row { margin-top:4px; padding:4px 6px; background:#f0fdf4; border:1px solid #bbf7d0; border-radius:4px; color:var(--muted); }
+  .qwd-drain-in { display:flex; align-items:center; gap:4px; flex-wrap:wrap; }
+  .qwd-drain-row .qwd-drain-res { margin:3px 0 0 0; }
   .qwd-drain-res b { font-size:12px; }
   .qwd-pen-row input { width:56px !important; height:auto !important; min-height:0 !important; padding:2px 5px !important; border:1px solid #cbd5e1 !important; border-radius:4px !important; font-size:12px !important; text-align:right; }
   .qwd-pen-row input.qp-yr { width:32px !important; }
@@ -3434,7 +3437,6 @@ registerMobileTooltipDismiss();
       </div>
       <div id="qwd_mainSection">
         <div id="qwd_periodsContainer"></div>
-        <button onclick="addWdPeriod()" style="margin-top:6px;padding:3px 10px;font-size:11px;background:#f1f5f9;border:1px solid #cbd5e1;border-radius:5px;cursor:pointer;color:#475569">+ 구간 추가</button>
       </div>
     </div>
 
@@ -4299,7 +4301,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.768';
+const APP_VERSION = 'MyGP v0.772';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -16645,7 +16647,9 @@ function updateWdYearTimeline() {
       } else {
         const typeLabel = p.type === 'nominal' ? '고정금액' : p.type === 'drain' ? `소진 최대(${p.drainYear||endYr}년)` : '고정가치';
         detail = `${typeLabel} ${p.totalAmount||0}만/월`;
-        if (wt) {
+        if (wt && p.type === 'drain') {
+          detail += ` · 나 ${Math.max(0, (p.totalAmount||0) - (p.wifeAmount||0))} + 아내 ${p.wifeAmount||0}(~${p.wifeDrainYear||endYr}년)`;
+        } else if (wt) {
           const mode = p.wifeContrib || 'fixed';
           if (mode === 'drain') detail += ` · 아내 소진 최대(${p.wifeDrainYear||endYr}년) ${p.wifeAmount||0}만/월`;
           else if (mode === 'fixed') detail += ` · 아내고정 ${p.wifeAmount||0}만/월`;
@@ -17410,7 +17414,7 @@ function renderQuickPeriods() {
   const hasWife = !!appSettings.hasWife;
   const myBY = appSettings.myBirthYear || 0;
   const maxYear = myBY > 0 ? myBY + 95 : 2100;
-  const insertBtnHtml = i => `<div style="text-align:center;margin:2px 0"><button onclick="insertWdPeriod(${i})" style="font-size:10px;padding:1px 8px;border:1px dashed #94a3b8;border-radius:3px;background:transparent;color:#64748b;cursor:pointer">+ 여기에 삽입</button></div>`;
+  const insertBtnHtml = i => `<div style="text-align:center;margin:2px 0"><button onclick="insertWdPeriod(${i})" style="font-size:10px;padding:1px 8px;border:1px dashed #94a3b8;border-radius:3px;background:transparent;color:#64748b;cursor:pointer">+ 여기에 구간삽입</button></div>`;
   let html = insertBtnHtml(0);
   periods.forEach((p, i) => {
     const nextStart = periods[i + 1]?.startYear;
@@ -17433,6 +17437,29 @@ function _qwdDrainResText(p, which) {
   if (!st.solved) return '→ 계산 중…';
   return `→ 최대 <b>${Number(v || 0).toLocaleString()}</b>만/월${st.capped ? ' (상한)' : ''} <span style="color:#94a3b8">(현재가치)</span>`;
 }
+// 소진최대(구간 타입) 결과: 내 계좌 · 아내 계좌 · 합계 (사적계좌 인출, 공적연금은 별도)
+function _qwdDrainSumText(p, hasWife) {
+  const st = p._drainState || {};
+  if (st.infeasible) return '⚠️ 다른 구간 설정 때문에 계산 불가';
+  if (!st.solved) return '→ 계산 중…';
+  const f = v => `<b>${Number(v || 0).toLocaleString()}</b>`;
+  const total = Number(p.totalAmount) || 0;
+  const wife = hasWife ? (Number(p.wifeAmount) || 0) : 0;
+  const my = Math.max(0, total - wife);
+  const cap = st.capped ? ' (상한)' : '';
+  const note = t => `<div style="color:#94a3b8;font-size:10px">${t}</div>`;
+  if ((p.publicPensionMode || 'include') !== 'include') {
+    const body = hasWife ? `→ 내 계좌 ${f(my)} + 아내 계좌 ${f(wife)} = 합계 ${f(total)}만/월${cap}` : `→ 내 계좌 최대 ${f(total)}만/월${cap}`;
+    return body + note('현재가치·세후 · 공적연금은 별도 가산');
+  }
+  const mp = st.myPub || 0, wp = st.wifePub || 0;
+  const from = y => y ? `<span style="color:#94a3b8">(${y}년~)</span>` : '';
+  const line = (who, acc, pub, y) => `<div>${who}: 계좌 ${f(acc)}${pub ? ` + 공적연금 ${f(pub)}${from(y)}` : ''} = ${f(acc + pub)}</div>`;
+  let html = line('→ 나', my, mp, st.myPubFrom);
+  if (hasWife) html += line('→ 아내', wife, wp, st.wifePubFrom);
+  html += `<div style="font-weight:600">= 합계 ${f(my + wife + mp + wp)}만/월${cap}</div>`;
+  return html + note('현재가치·세후 · 공적연금은 개시 이후 금액(연기/조기 반영)');
+}
 // 소진 시점 입력: 생년이 있으면 나이로 편집하고 옆에 (연도) 표시, 저장은 연도로
 function _qwdDrainBY(who) {
   return Number(who === 'wife' ? appSettings.wifeBirthYear : appSettings.myBirthYear) || 0;
@@ -17441,9 +17468,10 @@ function _qwdDrainAgeInput(id, who, year) {
   const is = 'width:38px;padding:2px 4px;border:1px solid #cbd5e1;border-radius:3px;font-size:11px';
   const by = _qwdDrainBY(who);
   if (!(by > 0)) {
-    return `<input id="${id}" data-by="0" type="text" inputmode="numeric" value="${year}" style="${is};width:46px" onchange="saveQuickWdPlan()">년`;
+    return `<input id="${id}" data-by="0" data-iux-year min="2025" max="2100" type="text" inputmode="numeric" value="${year}" style="${is};width:46px" onchange="saveQuickWdPlan()">년`;
   }
-  return `<input id="${id}" data-by="${by}" type="text" inputmode="numeric" value="${year - by}" style="${is}" oninput="_qwdDrainAgeLbl('${id}')" onchange="saveQuickWdPlan()">세 <span id="${id}_lbl" style="color:#94a3b8">(${year}년)</span>`;
+  // 구간 시작연도처럼 휠 피커(나이·연도 동시 표시)로 선택
+  return `<input id="${id}" data-by="${by}" data-iux-age data-iux-age-base="${by}" min="55" max="105" type="text" inputmode="numeric" value="${year - by}" style="${is}" oninput="_qwdDrainAgeLbl('${id}')" onchange="saveQuickWdPlan()">세 <span id="${id}_lbl" style="color:#94a3b8">(${year}년)</span>`;
 }
 function _qwdDrainYearFromInput(id) {
   const el = document.getElementById(id);
@@ -17472,16 +17500,17 @@ function applyWdDrainSolved(sim) {
     const p = periods[d.idx];
     if (!p) continue;
     if (d.total != null && p.type === 'drain' && p.totalAmount !== d.total) { p.totalAmount = d.total; changed = true; }
-    if (d.wife != null && p.wifeContrib === 'drain' && p.wifeAmount !== d.wife) { p.wifeAmount = d.wife; changed = true; }
-    if (p.type === 'drain' && p.wifeContrib === 'drain' && d.total != null && d.wife != null) {
-      const my = Math.max(0, d.total - d.wife);
+    if (d.wife != null && (p.wifeContrib === 'drain' || p.type === 'drain') && p.wifeAmount !== d.wife) { p.wifeAmount = d.wife; changed = true; }
+    if (p.type === 'drain' && d.total != null) {
+      const my = Math.max(0, d.total - (d.wife || 0));
       if (p.myAmount !== my) { p.myAmount = my; changed = true; }
     }
-    p._drainState = { solved: true, capped: !!d.capped, infeasible: !!d.infeasible };
+    p._drainState = { solved: true, capped: !!d.capped, infeasible: !!d.infeasible,
+                      myPub: d.myPub || 0, wifePub: d.wifePub || 0, myPubFrom: d.myPubFrom, wifePubFrom: d.wifePubFrom };
   }
   periods.forEach((p, i) => {
     const t = document.getElementById(`qwdP${i}_drainRes`);
-    if (t) t.innerHTML = _qwdDrainResText(p, 'total');
+    if (t) t.innerHTML = _qwdDrainSumText(p, !!appSettings.hasWife);
     const w = document.getElementById(`qwdP${i}_wifeDrainRes`);
     if (w) w.innerHTML = _qwdDrainResText(p, 'wife');
   });
@@ -17525,13 +17554,21 @@ function renderQuickPeriodCard(idx, period, hasWife, endYr) {
       ${_qwdHint ? `<span style="font-size:10px;color:var(--muted)">· ${_qwdHint}</span>` : ''}
       <button id="qwdP${idx}_typeBt" data-type="${pType}" onclick="cycleQwdType(${idx})" style="${btnAct}">${typeLabel}</button>
       <button id="qwdP${idx}_pensionMode" data-mode="${p.publicPensionMode||'include'}" onclick="toggleQwdPensionMode(${idx})" style="${pnStyle}">${(p.publicPensionMode||'include')==='include'?'공적연금포함':'공적연금가산'}</button>
-      <span id="qwdP${idx}_drainSpan" style="display:${isDrain?'inline-flex':'none'};align-items:center;gap:2px;color:var(--muted)">${_qwdDrainAgeInput(`qwdP${idx}_drainYr`, 'my', p.drainYear || endYr)}까지 소진 <span id="qwdP${idx}_drainRes" class="qwd-drain-res">${_qwdDrainResText(p, 'total')}</span></span>
       <span id="qwdP${idx}_totalAmtSpan" style="display:${isFix&&!isDrain?'inline-flex':'none'};align-items:center;gap:2px;color:var(--muted)">총인출 <input id="qwdP${idx}_totalAmt" type="text" inputmode="numeric" min="0" step="1" value="${p.totalAmount||0}" style="width:52px;${inStyle}" oninput="saveQuickWdPlan()">만/월</span>
       <span id="qwdP${idx}_pctSpan" style="display:${isFix?'none':'inline-flex'};align-items:center;gap:2px;color:var(--muted)">인출율 <input id="qwdP${idx}_pct" type="text" inputmode="decimal" min="0" max="20" step="0.1" value="${p.pct||4}" style="width:46px;${inStyle}" oninput="saveQuickWdPlan()">%</span>
       <button onclick="removeWdPeriod(${idx})" style="margin-left:auto;padding:2px 6px;font-size:11px;background:#fee2e2;border:1px solid #fca5a5;border-radius:4px;cursor:pointer;color:#dc2626">삭제</button>
     </div>
-    <!-- 행2: 배우자 기여방식 (고정 모드 + 배우자 있음) -->
-    ${hasWife ? `<div id="qwdP${idx}_wifeRow" style="display:${isFix?'flex':'none'};align-items:center;gap:4px;flex-wrap:wrap;margin-top:4px">
+    <!-- 행1-b: 소진 최대 (본인·배우자 공통 적용, 공적연금은 별도 가산) -->
+    <div id="qwdP${idx}_drainRow" class="qwd-drain-row" style="display:${isDrain?'block':'none'}">
+      <div class="qwd-drain-in">
+        <span>나 ${_qwdDrainAgeInput(`qwdP${idx}_drainYr`, 'my', p.drainYear || endYr)}</span>
+        ${hasWife ? `<span>· 아내 ${_qwdDrainAgeInput(`qwdP${idx}_dWifeDrainYr`, 'wife', p.wifeDrainYear || endYr)}</span>` : ''}
+        <span>까지 계좌 소진</span>
+      </div>
+      <div id="qwdP${idx}_drainRes" class="qwd-drain-res">${_qwdDrainSumText(p, hasWife)}</div>
+    </div>
+    <!-- 행2: 배우자 기여방식 (고정 모드 + 배우자 있음, 소진최대 제외) -->
+    ${hasWife ? `<div id="qwdP${idx}_wifeRow" style="display:${isFix&&!isDrain?'flex':'none'};align-items:center;gap:4px;flex-wrap:wrap;margin-top:4px">
       <span style="color:var(--muted);font-size:11px">배우자 기여방식</span>
       <button id="qwdP${idx}_wifeContribBt" data-contrib="${wc}" onclick="cycleQwdWifeContrib(${idx})" style="${btnAct}">${wcLabel}</button>
       <div id="qwdP${idx}_wifeCfg" style="display:inline-flex;align-items:center">${wifeCfgHtml}</div>
@@ -17602,6 +17639,8 @@ function toggleQwdPensionMode(idx) {
   const next = btn.dataset.mode === 'include' ? 'add' : 'include';
   btn.dataset.mode = next;
   btn.textContent = next === 'include' ? '공적연금포함' : '공적연금가산';
+  const _p = (wdPlan.periods || [])[idx];
+  if (_p) { _p.publicPensionMode = next; const t = document.getElementById(`qwdP${idx}_drainRes`); if (t) t.innerHTML = _qwdDrainSumText(_p, !!appSettings.hasWife); }
   const isInc = next === 'include';
   btn.style.background  = isInc ? '#eff6ff' : '#fffbeb';
   btn.style.color       = isInc ? '#1d4ed8' : '#b45309';
@@ -17618,11 +17657,11 @@ function cycleQwdType(idx) {
   const totalSpan = document.getElementById(`qwdP${idx}_totalAmtSpan`);
   const pctSpan   = document.getElementById(`qwdP${idx}_pctSpan`);
   const wifeRow   = document.getElementById(`qwdP${idx}_wifeRow`);
-  const drainSpan = document.getElementById(`qwdP${idx}_drainSpan`);
-  if (drainSpan) drainSpan.style.display = next === 'drain' ? 'inline-flex' : 'none';
+  const drainRow  = document.getElementById(`qwdP${idx}_drainRow`);
+  if (drainRow) drainRow.style.display = next === 'drain' ? 'block' : 'none';
   if (totalSpan) totalSpan.style.display = (next === 'pct' || next === 'drain') ? 'none' : 'inline-flex';
   if (pctSpan)   pctSpan.style.display   = next === 'pct' ? 'inline-flex' : 'none';
-  if (wifeRow)   wifeRow.style.display   = next === 'pct' ? 'none' : 'flex';
+  if (wifeRow)   wifeRow.style.display   = (next === 'pct' || next === 'drain') ? 'none' : 'flex';
   saveQuickWdPlan();
 }
 function cycleQwdWifeContrib(idx) {
@@ -17694,11 +17733,13 @@ function readQuickPeriodsFromForm() {
     const startYear   = n(`qwdP${i}_start`)    || p.startYear;
     const totalAmount = type === 'drain' ? (p.totalAmount || 0) : (n(`qwdP${i}_totalAmt`) || p.totalAmount || 0);
     const wifeAmtEl   = document.getElementById(`qwdP${i}_wifeAmt`);
-    const wifeAmount  = wifeAmtEl ? (parseFloat(wifeAmtEl.value) || 0) : ((contrib === 'fixed' || contrib === 'drain') ? (p.wifeAmount ?? 0) : 0);
+    const wifeAmount  = type === 'drain' ? (p.wifeAmount ?? 0)
+      : wifeAmtEl ? (parseFloat(wifeAmtEl.value) || 0) : ((contrib === 'fixed' || contrib === 'drain') ? (p.wifeAmount ?? 0) : 0);
     const drainYear     = _qwdDrainYearFromInput(`qwdP${i}_drainYr`)     || p.drainYear     || undefined;
-    const wifeDrainYear = _qwdDrainYearFromInput(`qwdP${i}_wifeDrainYr`) || p.wifeDrainYear || undefined;
+    const wifeDrainYear = _qwdDrainYearFromInput(type === 'drain' ? `qwdP${i}_dWifeDrainYr` : `qwdP${i}_wifeDrainYr`) || p.wifeDrainYear || undefined;
     const myAmtEl     = document.getElementById(`qwdP${i}_myAmt`);
-    const myAmount    = myAmtEl   ? (parseFloat(myAmtEl.value)   || 0) : (contrib === 'topup' ? (p.myAmount   ?? 0) : totalAmount - wifeAmount);
+    const myAmount    = type === 'drain' ? (p.myAmount ?? 0)
+      : myAmtEl   ? (parseFloat(myAmtEl.value)   || 0) : (contrib === 'topup' ? (p.myAmount   ?? 0) : totalAmount - wifeAmount);
     return { ...p, startYear, type, totalAmount, wifeAmount, myAmount, drainYear, wifeDrainYear,
              wifeContrib: contrib, wifeRatio: n(`qwdP${i}_wifeRatio`) || p.wifeRatio || 50,
              pct: n(`qwdP${i}_pct`) || p.pct || 4,
