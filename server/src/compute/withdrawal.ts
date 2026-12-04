@@ -64,8 +64,12 @@ export interface HealthInsCfg {
   ltcRate?: number;               // 장기요양보험료(건보료 대비 %) — 2026년 13.14
   pubIncomeRatio?: number;        // 공적연금 소득 반영률(%) — 50
   minMonthlyWon?: number;         // 최저보험료(월, 원, 현재가치) — 2026년 20,160
+  propTaxBaseManwon?: number;     // 피부양자 재산요건용 재산세 과세표준 합계(만원, 현재가치, 본인 명의 가정)
 }
-export const HI_DEPENDENT_LIMIT_WON = 20_000_000;
+export const HI_DEPENDENT_LIMIT_WON = 20_000_000;      // 피부양자 소득요건(각자 연 2,000만원)
+export const HI_DEP_PROP_LOW_WON = 540_000_000;        // 재산 과표 5.4억 이하 → 충족
+export const HI_DEP_PROP_HIGH_WON = 900_000_000;       // 5.4억 초과~9억 이하 → 연소득 1,000만원 이하일 때만
+export const HI_DEP_PROP_INC_WON = 10_000_000;
 
 export interface DepositPlanEntry {
   depositWon: number;     // getMonthlyPlanYearEndValueWon(accId, yr, r)
@@ -132,6 +136,7 @@ export interface YearSummary {
   housingInc?: number;  // 주택연금(명목·비과세)
   healthIns?: number;   // 건강보험료(장기요양 포함, 연간)
   healthDep?: boolean;  // 피부양자 적용(0원)
+  healthDepFail?: 'income' | 'property' | 'property-income'; // 피부양 가능 설정인데 탈락한 사유
   target: number; totalPriv: number; totalInc: number;
   retireTax: number; pensionTax: number; npTax: number; totalTax: number;
   retireTaxRateEff?: number;
@@ -311,8 +316,16 @@ export function simulateWithdrawal(input: WithdrawalInput): WithdrawalResult {
     // 건강보험료(은퇴 = 인출 시작 이후 지역가입자): 공적연금·재산 기준. 사적연금 인출액과 무관.
     const hi = input.health;
     let healthIns = 0, healthDep = false;
+    let healthDepFail: YearSummary['healthDepFail'];
     if (hi?.use && yr >= startYear) {
-      healthDep = !!hi.dependent && myPublicInc <= HI_DEPENDENT_LIMIT_WON && wifePublicInc <= HI_DEPENDENT_LIMIT_WON;
+      if (hi.dependent) {
+        // 피부양자: 부부 각자 소득 2,000만원 이하 + 재산 과표(물가 상승 가정) 요건. 한 명이라도 탈락하면 부부 모두 탈락.
+        const propWon = (hi.propTaxBaseManwon || 0) * 10000 * Math.pow(1 + inf, yr - todayYear);
+        if (myPublicInc > HI_DEPENDENT_LIMIT_WON || wifePublicInc > HI_DEPENDENT_LIMIT_WON) healthDepFail = 'income';
+        else if (propWon > HI_DEP_PROP_HIGH_WON) healthDepFail = 'property';
+        else if (propWon > HI_DEP_PROP_LOW_WON && myPublicInc > HI_DEP_PROP_INC_WON) healthDepFail = 'property-income';
+        healthDep = !healthDepFail;
+      }
       if (!healthDep) {
         // 소득분: 연소득 336만원 이하 세대는 최저보험료(하한) — 공적연금 개시 전(소득 0)에도 부과
         const incRaw = (myPublicInc + wifePublicInc) * ((hi.pubIncomeRatio ?? 50) / 100) * ((hi.rate ?? 7.19) / 100);
@@ -538,7 +551,7 @@ export function simulateWithdrawal(input: WithdrawalInput): WithdrawalResult {
       && (_activePeriod2p.publicPensionMode || 'include') !== 'include';
     summary[yr] = {
       myNP, wifeNP, myGP, mySP, wifeGP, wifeSP, myPublicInc, wifePublicInc, target,
-      housingInc, healthIns, healthDep,
+      housingInc, healthIns, healthDep, healthDepFail,
       totalPriv, totalInc: totalPriv + myPublicInc + wifePublicInc + housingInc,
       retireTax: totalRT, pensionTax: totalPT, npTax,
       totalTax: totalRT + totalPT + npTax + healthIns,
