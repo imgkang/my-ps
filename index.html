@@ -4384,7 +4384,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.790';
+const APP_VERSION = 'MyGP v0.791';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -17094,6 +17094,10 @@ function applyWdSettings() {
     wifeAutoConsolidate: document.getElementById('wd_wifeAutoConsolidate_yes')?.classList.contains('active'),
     periods,
   };
+  // 통합 사용을 끄면 계좌통합 화면의 '가상 적용'도 해제 (토글이 통합 여부의 기준)
+  if (wdConsolidated && (!wdPlan.myAutoConsolidate || (appSettings.hasWife && !wdPlan.wifeAutoConsolidate))) {
+    wdConsolidated = null;
+  }
   saveWdPlan();
   loadQuickWdValues();
   closeWdSettingsModal();
@@ -20446,6 +20450,10 @@ function wdPrepApplyConsolidate(myPP1AnseMv, wifePP1AnseMv) {
   const pp1R = Math.max(0, myPP1TotalWon - pp1A);
   const wp1A = Math.min(Math.max(0, wifePP1AnseMv), wp1MaxAnse) * M;
   const wp1R = Math.max(0, wifePP1TotalWon - wp1A);
+  // 가상 적용 = 통합 사용 (인출설정의 연금계좌통합 토글도 켬 → 끄면 해제)
+  wdPlan.myAutoConsolidate = true;
+  if (appSettings.hasWife) wdPlan.wifeAutoConsolidate = true;
+  saveWdPlan();
   wdConsolidated = {
     startYear:        wdPlan.startYear,
     myDCPrincipal:    (comps['dc']      || _zero).dcPrincipal,
