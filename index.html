@@ -1344,6 +1344,15 @@ registerMobileTooltipDismiss();
   .qwd-vb { display:inline-block; margin-left:3px; padding:0 5px; border-radius:8px; font-size:10px; font-weight:600; line-height:16px; cursor:help; white-space:nowrap; }
   .qwd-vb.pv { background:#ecfdf5; color:#047857; border:1px solid #a7f3d0; }
   .qwd-vb.nm { background:#f1f5f9; color:#475569; border:1px solid #cbd5e1; }
+  .pf-card { border:1px solid #bbf7d0; background:#f0fdf4; border-radius:10px; padding:10px 12px; margin-bottom:10px; }
+  .pf-card:empty { display:none; }
+  .pf-head { display:flex; align-items:baseline; justify-content:space-between; gap:6px; flex-wrap:wrap; }
+  .pf-title { font-size:13px; font-weight:700; color:#166534; }
+  .pf-total { font-size:18px; font-weight:800; color:#14532d; }
+  .pf-sub { font-size:11.5px; color:#475569; margin-top:2px; line-height:1.6; }
+  .pf-chips { display:flex; flex-wrap:wrap; gap:4px 6px; margin-top:6px; }
+  .pf-chip { font-size:11px; background:#fff; border:1px solid #d1fae5; border-radius:10px; padding:1px 8px; color:#334155; }
+  .pf-chip i { display:inline-block; width:8px; height:8px; border-radius:2px; margin-right:4px; font-style:normal; }
   .wd-tbl-head { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin:0 0 6px; }
   .wd-tbl-seg { display:inline-flex; border:1px solid #cbd5e1; border-radius:8px; overflow:hidden; }
   .wd-tbl-seg button { border:0; background:#fff; color:#475569; font-size:11.5px; font-weight:600; padding:4px 11px; cursor:pointer; }
@@ -3448,6 +3457,9 @@ registerMobileTooltipDismiss();
       </label>
     </div>
 
+    <!-- 앞으로 적립할 금액 요약 -->
+    <div id="planFutureCard" class="pf-card"></div>
+
     <div class="annual-plan-combined">
       <!-- 통합 차트 -->
       <div class="apt-section-hdr eval-hdr">📊 원금·평가금액·이익률 추이</div>
@@ -4394,7 +4406,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.803';
+const APP_VERSION = 'MyGP v0.804';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -10936,7 +10948,71 @@ function confirmDeletePlan(withRecords) {
 let _annualCombinedChart = null;
 let _annualRateChart = null;
 
+// ===== 앞으로 적립할 금액: 올해 남은 입금 + 내년부터 계획 (만원). ISA 만기 이전은 계좌 간 이동이라 제외 =====
+let _planFutureChart = null;
+function renderPlanFutureSummary() {
+  const card = document.getElementById('planFutureCard');
+  if (!card) return;
+  const cy = new Date().getFullYear();
+  const today = new Date();
+  const plans = (annualPlan.monthlyPlans || []).filter(p => (p.monthlyAmt || 0) > 0);
+  const lastYr = plans.reduce((m, p) => Math.max(m, Math.min(p.endYear || cy, planCutoffFor(p) - 1)), cy);
+  const years = []; for (let y = cy; y <= lastYr; y++) years.push(y);
+  const accIds = [...new Set(plans.map(p => p.accId))];
+  const amt = (p, y) => (y === cy ? _planPeriodsAfter(p, y, today) : _planPeriodsInYear(p, y)) * (p.monthlyAmt || 0);
+  const anseAmt = (p, y) => isIsaAccount(p.accId) ? 0 : (y === cy ? _planPeriodsAfter(p, y, today) : _planPeriodsInYear(p, y)) * (p.monthlyAnse || 0);
+  const byAcc = {};
+  for (const id of accIds) byAcc[id] = years.map(y => plans.filter(p => p.accId === id).reduce((s, p) => s + amt(p, y), 0));
+  const yearTot = years.map((_, i) => accIds.reduce((s, id) => s + byAcc[id][i], 0));
+  const total = yearTot.reduce((a, b) => a + b, 0);
+  if (_planFutureChart) { try { _planFutureChart.destroy(); } catch {} _planFutureChart = null; }
+  if (total <= 0) {
+    card.innerHTML = `<div class="pf-head"><span class="pf-title">💰 앞으로 적립할 금액</span></div><div class="pf-sub">남은 적립 계획이 없습니다. 위 '계좌 적립 계획'에서 추가하세요.</div>`;
+    return;
+  }
+  const anseTot = years.reduce((s, y) => s + plans.reduce((a, p) => a + anseAmt(p, y), 0), 0);
+  const thisYr = yearTot[0] || 0;
+  const activeYrs = years.filter((_, i) => yearTot[i] > 0);
+  const firstY = activeYrs[0], endY = activeYrs[activeYrs.length - 1];
+  const fullYrs = yearTot.slice(1).filter(v => v > 0);
+  const avgFull = fullYrs.length ? fullYrs.reduce((a, b) => a + b, 0) / fullYrs.length : 0;
+  const f = v => Math.round(v).toLocaleString();
+  const fe = v => v >= 10000 ? `${(v / 10000).toFixed(v >= 100000 ? 1 : 2).replace(/\.?0+$/, '')}억` : `${f(v)}만`;
+  const COLORS = ['#3b82f6','#10b981','#f59e0b','#ef4444','#8b5cf6','#ec4899','#14b8a6','#6366f1','#f97316','#06b6d4'];
+  const accTot = accIds.map(id => ({ id, v: byAcc[id].reduce((a, b) => a + b, 0) })).filter(a => a.v > 0).sort((a, b) => b.v - a.v);
+  const colorOf = id => COLORS[accIds.indexOf(id) % COLORS.length];
+  card.innerHTML = `
+    <div class="pf-head"><span class="pf-title">💰 앞으로 적립할 금액</span>
+      <span class="pf-total">${fe(total)}원</span></div>
+    <div class="pf-sub">${firstY === endY ? `${firstY}년` : `${firstY}~${endY}년`}
+      ${thisYr > 0 ? ` · 올해 남은 <b>${f(thisYr)}만</b>` : ''}${avgFull > 0 ? ` · 내년부터 연평균 <b>${f(avgFull)}만</b>` : ''}
+      ${anseTot > 0 ? ` · 그중 안세공 <b>${f(anseTot)}만</b>` : ''}
+      ${plans.some(p => (p.endYear || 0) >= planCutoffFor(p)) ? `<br><span style="color:#94a3b8">※ 인출 시작(${planDepositCutoffYear()}년)부터는 적립하지 않는 것으로 계산</span>` : ''}</div>
+    <div class="pf-chips">${accTot.map(a => `<span class="pf-chip"><i style="background:${colorOf(a.id)}"></i>${getAccName(a.id)} <b>${fe(a.v)}</b></span>`).join('')}</div>
+    <div style="position:relative;height:170px;margin-top:8px"><canvas id="planFutureChart"></canvas></div>`;
+  if (typeof Chart === 'undefined') return;
+  // 그래프: 첫 적립 연도부터, 막대 = 연도별 계좌별 적립액, 선 = 누적 합계
+  const i0 = years.indexOf(firstY), gYears = years.slice(i0);
+  let run = 0; const cum = yearTot.slice(i0).map(v => (run += v));
+  _planFutureChart = new Chart(document.getElementById('planFutureChart'), {
+    type: 'bar',
+    data: { labels: gYears.map(y => y === cy ? `${y}(남은)` : String(y)),
+      datasets: [
+        { type: 'line', label: '누적', data: cum, yAxisID: 'y1', borderColor: '#166534', backgroundColor: '#166534', borderWidth: 2, pointRadius: 2.5, tension: 0.2, order: 0 },
+        ...accIds.map(id => ({ label: getAccName(id), data: byAcc[id].slice(i0), backgroundColor: colorOf(id), stack: 's', borderRadius: 2, order: 1 })) ] },
+    options: { responsive: true, maintainAspectRatio: false, animation: false,
+      plugins: { legend: { display: false },
+        tooltip: { callbacks: {
+          label: c => c.raw > 0 ? `${c.dataset.label}: ${f(c.raw)}만원` : null,
+          footer: items => `그해 합계 ${f(yearTot[i0 + items[0].dataIndex])}만원` } } },
+      scales: { x: { stacked: true, ticks: { font: { size: 10 }, maxRotation: 0, autoSkip: true } },
+        y: { stacked: true, ticks: { font: { size: 10 }, callback: v => `${v.toLocaleString()}` }, title: { display: true, text: '연간(만원)', font: { size: 10 } } },
+        y1: { position: 'right', beginAtZero: true, grid: { drawOnChartArea: false }, ticks: { font: { size: 10 }, color: '#166534', callback: v => fe(v) }, title: { display: true, text: '누적', font: { size: 10 }, color: '#166534' } } } }
+  });
+}
+
 function renderAnnualCharts() {
+  try { renderPlanFutureSummary(); } catch (e) { console.warn('planFuture', e); }
   const ctx = document.getElementById('annualCombinedChart');
   if (!ctx) return;
   const years = getPlanYearRange();
