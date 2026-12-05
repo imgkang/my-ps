@@ -1348,7 +1348,8 @@ registerMobileTooltipDismiss();
   .pf-card:empty { display:none; }
   .pf-head { display:flex; align-items:baseline; justify-content:space-between; gap:6px; flex-wrap:wrap; }
   .pf-title { font-size:13px; font-weight:700; color:#166534; }
-  .pf-total { font-size:18px; font-weight:800; color:#14532d; }
+  .pf-total { font-size:18px; font-weight:800; color:#14532d; text-align:right; }
+  .pf-total small { display:block; font-size:11.5px; font-weight:600; color:#15803d; }
   .pf-sub { font-size:11.5px; color:#475569; margin-top:2px; line-height:1.6; }
   .pf-chips { display:flex; flex-wrap:wrap; gap:4px 6px; margin-top:6px; }
   .pf-chip { font-size:11px; background:#fff; border:1px solid #d1fae5; border-radius:10px; padding:1px 8px; color:#334155; }
@@ -3439,6 +3440,8 @@ registerMobileTooltipDismiss();
       <i class="apt-chevron">▶</i> 📆 계좌 적립 계획 <span style="font-size:11px;font-weight:400;color:var(--muted)">(단위: 만원)</span><span id="mplanCountBadge" style="font-size:11px;font-weight:400;color:#4ade80;margin-left:4px"></span>
     </button>
     <div id="mplanBody" style="display:none">
+      <!-- 앞으로 적립할 금액 요약 -->
+      <div id="planFutureCard" class="pf-card"></div>
       <div id="monthlyPlanList" style="margin-bottom:8px"></div>
       <button class="mplan-card-add-btn" onclick="openMplanForm(null,'annual')">+ 적립 계획 추가</button>
     </div>
@@ -3456,9 +3459,6 @@ registerMobileTooltipDismiss();
                oninput="annualPlan.projRate=Number(this.value)||7; saveAnnualPlan(); renderEvalTable(); renderAnnualCharts(); renderAccSummary()">%/년
       </label>
     </div>
-
-    <!-- 앞으로 적립할 금액 요약 -->
-    <div id="planFutureCard" class="pf-card"></div>
 
     <div class="annual-plan-combined">
       <!-- 통합 차트 -->
@@ -4406,7 +4406,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.804';
+const APP_VERSION = 'MyGP v0.805';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -10970,6 +10970,7 @@ function renderPlanFutureSummary() {
     card.innerHTML = `<div class="pf-head"><span class="pf-title">💰 앞으로 적립할 금액</span></div><div class="pf-sub">남은 적립 계획이 없습니다. 위 '계좌 적립 계획'에서 추가하세요.</div>`;
     return;
   }
+  const dcTot = accIds.filter(id => DC_ACC_IDS.has(id)).reduce((s, id) => s + byAcc[id].reduce((a, b) => a + b, 0), 0);
   const anseTot = years.reduce((s, y) => s + plans.reduce((a, p) => a + anseAmt(p, y), 0), 0);
   const thisYr = yearTot[0] || 0;
   const activeYrs = years.filter((_, i) => yearTot[i] > 0);
@@ -10983,7 +10984,7 @@ function renderPlanFutureSummary() {
   const colorOf = id => COLORS[accIds.indexOf(id) % COLORS.length];
   card.innerHTML = `
     <div class="pf-head"><span class="pf-title">💰 앞으로 적립할 금액</span>
-      <span class="pf-total">${fe(total)}원</span></div>
+      <span class="pf-total">${fe(total)}원${dcTot > 0 ? `<small>퇴직금 제외 ${fe(total - dcTot)}원</small>` : ''}</span></div>
     <div class="pf-sub">${firstY === endY ? `${firstY}년` : `${firstY}~${endY}년`}
       ${thisYr > 0 ? ` · 올해 남은 <b>${f(thisYr)}만</b>` : ''}${avgFull > 0 ? ` · 내년부터 연평균 <b>${f(avgFull)}만</b>` : ''}
       ${anseTot > 0 ? ` · 그중 안세공 <b>${f(anseTot)}만</b>` : ''}
