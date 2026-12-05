@@ -4406,7 +4406,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.806';
+const APP_VERSION = 'MyGP v0.807';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -18248,26 +18248,22 @@ function renderWdBriefing(sim) {
     `<span>🏦 95세 잔액(현재가치) <b>${(m.pvBalance / 100).toFixed(1)}억원</b></span>` +
     _wdHealthBriefHtml(sim) + _wdTaxBriefHtml(sim);
 }
-// 상단 요약: 인출 기간 총 세금(연금소득세·퇴직소득세·공적연금세, 건강보험료 제외) — 명목 합계 + 현재가치
+// 상단 요약: 세금(연금소득세·퇴직소득세·공적연금세, 건강보험료 제외) — 건강보험료와 같은 방식의 현재가치 월평균
 function _wdTaxBriefHtml(sim) {
   const { years, balances, summary } = sim;
   const ys = years.filter(yr => balances[yr] !== null && summary[yr]);
   if (!ys.length) return '';
   const inf = (wdPlan.inflation || 2.2) / 100;
   const todayYear = new Date().getFullYear();
-  let pt = 0, rt = 0, nt = 0, pv = 0;
-  for (const yr of ys) {
-    const s = summary[yr];
-    const t = (s.pensionTax || 0) + (s.retireTax || 0) + (s.npTax || 0);
-    pt += s.pensionTax || 0; rt += s.retireTax || 0; nt += s.npTax || 0;
-    pv += t / Math.pow(1 + inf, yr - todayYear);
-  }
-  const tot = pt + rt + nt;
-  if (tot <= 0) return '';
-  const fe = won => { const man = won / 10000; return man >= 10000 ? `${(man / 10000).toFixed(1)}억` : `${Math.round(man).toLocaleString('ko-KR')}만`; };
-  const parts = [['연금소득세', pt], ['퇴직소득세', rt], ['공적연금세', nt]].filter(([, v]) => v > 0)
-    .map(([k, v]) => `${k} ${fe(v)}`).join(' · ');
-  return `<span title="인출 기간 합계 · 건강보험료 제외">🧾 총 세금 <b style="color:#dc2626">${fe(tot)}원</b> <span style="font-size:11px;color:#64748b">(현재가치 ${fe(pv)})</span><br><span style="font-size:11px;color:#64748b">${parts} · 명목 합계</span></span>`;
+  const tax = yr => (summary[yr].pensionTax || 0) + (summary[yr].retireTax || 0) + (summary[yr].npTax || 0);
+  const pvM = yr => tax(yr) / Math.pow(1 + inf, yr - todayYear) / 12 / 10000;
+  const vals = ys.map(pvM);
+  if (!vals.some(v => v > 0)) return '';
+  const f = v => v > 0 && v < 10 ? v.toFixed(1) : Math.round(v).toLocaleString('ko-KR');
+  const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
+  const maxI = vals.indexOf(Math.max(...vals));
+  const sub = `${ys[0]}년 ${f(vals[0])}만 → 최대 ${f(vals[maxI])}만 (${ys[maxI]}년) · 현재가치`;
+  return `<span title="연금소득세·퇴직소득세·공적연금세 · 건강보험료 제외 · 현재가치">🧾 예상 세금 <b style="color:#dc2626">평균 ${f(avg)}만원/월</b><br><span style="font-size:11px;color:#64748b">${sub}</span></span>`;
 }
 // 상단 요약: 예상 건강보험료(장기요양 포함, 현재가치 월액)
 function _wdHealthBriefHtml(sim) {
