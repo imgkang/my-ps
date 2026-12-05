@@ -36,6 +36,15 @@ export interface PensionCfg {
   delayYears?: number;
   earlyYears?: number;
   monthlyManwon?: number;
+  // 국민연금 과세 조정 (np 만 사용)
+  taxRatio?: number;        // 과세 비율(%) — 2002년 이후 납입분 비중. 미설정=100
+  taxExemptManwon?: number; // 과세제외기여금(만원) — 소득공제 못 받은 납입 누계. 수령 첫해부터 과세분에서 먼저 차감
+}
+
+/** 국민연금 과세 비율(0~1) */
+function npTaxRatio(c: PensionCfg | undefined): number {
+  const v = Number(c?.taxRatio);
+  return Number.isFinite(v) && c?.taxRatio != null ? Math.min(1, Math.max(0, v / 100)) : 1;
 }
 
 export interface PersonPension {
@@ -133,6 +142,7 @@ export interface YearSummary {
   myNP: number; wifeNP: number;
   myGP?: number; mySP?: number; wifeGP?: number; wifeSP?: number;
   myPublicInc: number; wifePublicInc: number;
+  myNpTaxable?: number; wifeNpTaxable?: number; // 국민연금 과세분(과세비율·과세제외기여금 반영 후)
   housingInc?: number;  // 주택연금(명목·비과세)
   healthIns?: number;   // 건강보험료(장기요양 포함, 연간)
   healthDep?: boolean;  // 피부양자 적용(0원)
@@ -217,6 +227,11 @@ export function simulateWithdrawal(input: WithdrawalInput): WithdrawalResult {
 
   const dep = (accId: string, yr: number): DepositPlanEntry | undefined =>
     depositPlan[accId]?.[String(yr)];
+
+  // 국민연금 과세제외기여금 잔액(원, 명목) — 수령하는 해마다 과세분에서 먼저 차감해 소진
+  const myNpRatio = npTaxRatio(myPension.np), wifeNpRatio = npTaxRatio(wifePension.np);
+  let myNpExemptRem = Math.max(0, Number(myPension.np?.taxExemptManwon) || 0) * 10000;
+  let wifeNpExemptRem = Math.max(0, Number(wifePension.np?.taxExemptManwon) || 0) * 10000;
 
   for (const yr of years) {
     withdrawals[yr] = {};
@@ -308,6 +323,15 @@ export function simulateWithdrawal(input: WithdrawalInput): WithdrawalResult {
       : 0;
     const myPublicInc = myNP + myGP + mySP;
     const wifePublicInc = wifeNP + wifeGP + wifeSP;
+    // 공적연금 세금: 국민연금은 과세비율 적용 후 과세제외기여금을 먼저 차감, 공무원·사학연금은 전액 과세
+    const _npTaxable = (np: number, ratio: number, rem: number) => {
+      const base = np * ratio; const used = Math.min(rem, base); return { taxable: base - used, used };
+    };
+    const _myNpT = _npTaxable(myNP, myNpRatio, myNpExemptRem); myNpExemptRem -= _myNpT.used;
+    const _wifeNpT = _npTaxable(wifeNP, wifeNpRatio, wifeNpExemptRem); wifeNpExemptRem -= _wifeNpT.used;
+    const myPubTax = (_myNpT.taxable + myGP + mySP) * npTR;
+    const wifePubTax = (_wifeNpT.taxable + wifeGP + wifeSP) * npTR;
+    const myNpTaxable = _myNpT.taxable, wifeNpTaxable = _wifeNpT.taxable;
     // 주택연금: 정액형(명목 고정, 물가 미반영), 비과세, 가구 소득 — 계산상 본인 몫에서 차감
     const hCfg = input.housing || {};
     const hMonths = hCfg.use && (hCfg.startYear || 0) > 0
@@ -365,8 +389,8 @@ export function simulateWithdrawal(input: WithdrawalInput): WithdrawalResult {
         const pctRawMy = myBal * (activePeriod.pct || 4) / 100;
         const pctRawWife = hasWife && yr >= startYear ? wifeBal * (activePeriod.pct || 4) / 100 : 0;
         if ((activePeriod.publicPensionMode || 'include') === 'include') {
-          myRemaining = Math.max(0, pctRawMy - myPublicInc * (1 - npTR) - housingInc);
-          wifeRemaining = Math.max(0, pctRawWife - wifePublicInc * (1 - npTR));
+          myRemaining = Math.max(0, pctRawMy - (myPublicInc - myPubTax) - housingInc);
+          wifeRemaining = Math.max(0, pctRawWife - (wifePublicInc - wifePubTax));
         } else {
           myRemaining = pctRawMy;
           wifeRemaining = pctRawWife;
@@ -389,7 +413,7 @@ export function simulateWithdrawal(input: WithdrawalInput): WithdrawalResult {
           : _pTRnow;
         const grossMult = estPrivRate < 1 ? 1 / (1 - estPrivRate) : 1;
         // 포함 모드: 공적연금 세후 + 주택연금 − 건강보험료 (보험료만큼 계좌에서 더 인출)
-        const pubNet = (myPublicInc + wifePublicInc) * (1 - npTR) + housingInc - healthIns;
+        const pubNet = (myPublicInc - myPubTax + wifePublicInc - wifePubTax) + housingInc - healthIns;
         const pubContrib = (activePeriod.publicPensionMode || 'include') === 'include' ? pubNet : 0;
         if (activePeriod.type === 'drain' && (activePeriod.publicPensionMode || 'include') === 'include') {
           // 소진최대 + 공적연금포함: 사람별 (계좌 + 본인 공적연금) 세후 실수령을 매년 일정하게.
@@ -397,9 +421,9 @@ export function simulateWithdrawal(input: WithdrawalInput): WithdrawalResult {
           const wifeT = hasWife && yr >= startYear
             ? (activePeriod.wifeAmount || 0) * 120_000 * inflFactor : 0;
           const myT = Math.max(0, totalNetTarget - wifeT);
-          myRemaining = Math.max(0, myT - myPublicInc * (1 - npTR) - housingInc + healthIns) * grossMult;
-          wifeRemaining = Math.max(0, wifeT - wifePublicInc * (1 - npTR)) * grossMult;
-          if (hasWife && yr >= startYear) { _fixedSide = 'wife'; _fixedNet = Math.max(0, wifeT - wifePublicInc * (1 - npTR)); }
+          myRemaining = Math.max(0, myT - (myPublicInc - myPubTax) - housingInc + healthIns) * grossMult;
+          wifeRemaining = Math.max(0, wifeT - (wifePublicInc - wifePubTax)) * grossMult;
+          if (hasWife && yr >= startYear) { _fixedSide = 'wife'; _fixedNet = Math.max(0, wifeT - (wifePublicInc - wifePubTax)); }
         } else if (hasWife && yr >= startYear && wifeContribMode === 'ratio') {
           // 비율기여: 공적연금 차감(포함모드) 후 wifeRatio% 배우자, 나머지 본인
           const privateNetNeeded = Math.max(0, target - pubContrib);
@@ -517,7 +541,7 @@ export function simulateWithdrawal(input: WithdrawalInput): WithdrawalResult {
       const _priv1 = allAccIds.reduce((s, id) =>
         s + withdrawals[yr][id].anseOut + withdrawals[yr][id].dcOut + withdrawals[yr][id].regularOut, 0);
       const _pubContrib2p = (_activePeriod2p?.publicPensionMode || 'include') === 'include'
-        ? (myPublicInc + wifePublicInc) * (1 - npTR) + housingInc - healthIns : 0;
+        ? (myPublicInc - myPubTax + wifePublicInc - wifePubTax) + housingInc - healthIns : 0;
       const _actualNet1 = _priv1 - totalRT - totalPT + _pubContrib2p;
       const _deficit = target - _actualNet1;
       // 사람별 세후(인출 − 연금소득세 − 퇴직소득세)와 한계세율
@@ -584,11 +608,11 @@ export function simulateWithdrawal(input: WithdrawalInput): WithdrawalResult {
 
     const totalPriv = allAccIds.reduce((s, id) =>
       s + withdrawals[yr][id].anseOut + withdrawals[yr][id].dcOut + withdrawals[yr][id].regularOut, 0);
-    const npTax = (myPublicInc + wifePublicInc) * npTR;
+    const npTax = myPubTax + wifePubTax;
     const _addMode = !!_activePeriod2p && _activePeriod2p.type !== 'pct'
       && (_activePeriod2p.publicPensionMode || 'include') !== 'include';
     summary[yr] = {
-      myNP, wifeNP, myGP, mySP, wifeGP, wifeSP, myPublicInc, wifePublicInc, target,
+      myNP, wifeNP, myGP, mySP, wifeGP, wifeSP, myPublicInc, wifePublicInc, myNpTaxable, wifeNpTaxable, target,
       housingInc, healthIns, healthDep, healthDepFail,
       totalPriv, totalInc: totalPriv + myPublicInc + wifePublicInc + housingInc,
       retireTax: totalRT, pensionTax: totalPT, npTax,
@@ -647,13 +671,15 @@ function _maxFeasible(ok: (v: number) => boolean): { v: number; capped: boolean;
 
 // 표시용: 사람별 공적연금 월액(만원, 현재가치·세후). 시뮬레이션과 같은 연기/조기 배수.
 function _pubMonthly(pp: PersonPension, input: WithdrawalInput): { amt: number; from?: number } {
-  const real = Math.pow(1 + input.inf, input.todayYear - input.npCurrentYear) * (1 - input.npTR);
+  const real = Math.pow(1 + input.inf, input.todayYear - input.npCurrentYear);
   let amt = 0; let from: number | undefined;
   const add = (c: PensionCfg | undefined, used: boolean, hasDelay: boolean) => {
     if (!c || !used || !((c.startYear || 0) > 0)) return;
     const d = hasDelay ? (c.delayYears || 0) : 0;
     const mult = (1 + 0.072 * d) * (1 - 0.06 * (c.earlyYears || 0));
-    amt += (c.monthlyManwon || 0) * mult * real;
+    // np 는 과세비율만 반영(과세제외기여금은 초기 몇 해만이라 표시 월액에선 제외)
+    const tr = c === pp?.np ? npTaxRatio(c) : 1;
+    amt += (c.monthlyManwon || 0) * mult * real * (1 - input.npTR * tr);
     const y = (c.startYear || 0) + d;
     from = from == null ? y : Math.min(from, y);
   };
