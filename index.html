@@ -2605,6 +2605,25 @@ registerMobileTooltipDismiss();
               <div class="cfg-note" style="margin:6px 0 0">연기 +7.2%/년 · 조기 -6%/년</div>
             </div>
           </div>
+          <div class="cfg-item">
+            <button type="button" class="cfg-row" onclick="cfgOpenEdit(this)">
+              <span class="cfg-row-label">세금 계산 반영</span>
+              <span class="cfg-row-value" id="cfgVal_myNPTax">—</span>
+              <span class="cfg-row-chev">›</span>
+            </button>
+            <div class="cfg-row-edit">
+              <div class="cfg-edit-inline" style="flex-wrap:wrap;row-gap:6px">
+                <span style="min-width:96px">과세 비율</span>
+                <input id="cfg_myNPTaxRatio" type="text" inputmode="decimal" min="0" max="100" step="1" placeholder="100" style="width:64px;text-align:right"><span>%</span>
+              </div>
+              <div class="cfg-note" style="margin:4px 0 8px">2002년 이전 납입분은 과세 대상이 아닙니다. 공단의 과세 비율을 넣으세요. 모르면 <b>2002년 이후 가입기간 ÷ 전체 가입기간</b>으로 대략 입력(실제는 소득 기준이라 차이 날 수 있음).</div>
+              <div class="cfg-edit-inline">
+                <span style="min-width:96px">과세제외기여금</span>
+                <input id="cfg_myNPTaxExempt" type="text" inputmode="numeric" min="0" step="1" placeholder="0" style="width:90px;text-align:right" oninput="liveKRWInput(this)"><span>만원</span>
+              </div>
+              <div class="cfg-note" style="margin:4px 0 0">2002년 이후 납입했지만 소득공제를 받지 못한 금액 합계(예: 임의가입). 연금 수령 첫해부터 이 금액만큼 먼저 비과세되고 다 쓰면 과세됩니다. 국민연금공단에 과세제외기여금이 등록돼 있는지 확인하세요.</div>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -2781,6 +2800,25 @@ registerMobileTooltipDismiss();
                 <input id="cfg_wifeNPAdjYears" type="text" inputmode="numeric" min="0" max="5" step="1" style="width:56px" value="0" disabled><span>년</span>
               </div>
               <div class="cfg-note" style="margin:6px 0 0">연기 +7.2%/년 · 조기 -6%/년</div>
+            </div>
+          </div>
+          <div class="cfg-item">
+            <button type="button" class="cfg-row" onclick="cfgOpenEdit(this)">
+              <span class="cfg-row-label">세금 계산 반영</span>
+              <span class="cfg-row-value" id="cfgVal_wifeNPTax">—</span>
+              <span class="cfg-row-chev">›</span>
+            </button>
+            <div class="cfg-row-edit">
+              <div class="cfg-edit-inline" style="flex-wrap:wrap;row-gap:6px">
+                <span style="min-width:96px">과세 비율</span>
+                <input id="cfg_wifeNPTaxRatio" type="text" inputmode="decimal" min="0" max="100" step="1" placeholder="100" style="width:64px;text-align:right"><span>%</span>
+              </div>
+              <div class="cfg-note" style="margin:4px 0 8px">2002년 이전 납입분은 과세 대상이 아닙니다. 공단의 과세 비율을 넣으세요. 모르면 <b>2002년 이후 가입기간 ÷ 전체 가입기간</b>으로 대략 입력(실제는 소득 기준이라 차이 날 수 있음).</div>
+              <div class="cfg-edit-inline">
+                <span style="min-width:96px">과세제외기여금</span>
+                <input id="cfg_wifeNPTaxExempt" type="text" inputmode="numeric" min="0" step="1" placeholder="0" style="width:90px;text-align:right" oninput="liveKRWInput(this)"><span>만원</span>
+              </div>
+              <div class="cfg-note" style="margin:4px 0 0">2002년 이후 납입했지만 소득공제를 받지 못한 금액 합계(예: 임의가입). 연금 수령 첫해부터 이 금액만큼 먼저 비과세되고 다 쓰면 과세됩니다. 국민연금공단에 과세제외기여금이 등록돼 있는지 확인하세요.</div>
             </div>
           </div>
         </div>
@@ -4407,7 +4445,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.808';
+const APP_VERSION = 'MyGP v0.809';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -16125,6 +16163,8 @@ function _refreshCfgSummaries() {
       set(`cfgVal_${p}${k}Adj`,     adj(`${p}${k}`));
     });
     set(`cfgVal_${p}RetireTax`, pct(`cfg_${p}RetireTaxRate`));
+    const _tr = v(`cfg_${p}NPTaxRatio`), _te = Number(String(v(`cfg_${p}NPTaxExempt`)).replace(/[^\d.]/g, '')) || 0;
+    set(`cfgVal_${p}NPTax`, `과세 ${_tr !== '' ? _tr : 100}%` + (_te > 0 ? ` · 제외 ${_te.toLocaleString()}만원` : ''));
   });
   set('cfgVal_housingStart',   ym('cfg_housingStartYear', 'cfg_housingStartMonth'));
   set('cfgVal_housingMonthly', man('cfg_housingMonthly'));
@@ -16389,6 +16429,8 @@ function openSettingsModal() {
   sv('cfg_myNPMonthly',     mnp.monthlyManwon || '');
   setCfgPensionAdj('myNP', mnp.delayYears > 0 ? 'delay' : mnp.earlyYears > 0 ? 'early' : 'none');
   sv('cfg_myNPAdjYears', mnp.delayYears || mnp.earlyYears || 0);
+  sv('cfg_myNPTaxRatio',  mnp.taxRatio ?? 100);
+  sv('cfg_myNPTaxExempt', mnp.taxExemptManwon || '');
   sv('cfg_myGPStartYear',   mgp.startYear    || '');
   sv('cfg_myGPStartMonth',  mgp.startMonth   || 1);
   sv('cfg_myGPMonthly',     mgp.monthlyManwon || '');
@@ -16421,6 +16463,8 @@ function openSettingsModal() {
   sv('cfg_wifeNPMonthly',     wnp.monthlyManwon || '');
   setCfgPensionAdj('wifeNP', wnp.delayYears > 0 ? 'delay' : wnp.earlyYears > 0 ? 'early' : 'none');
   sv('cfg_wifeNPAdjYears', wnp.delayYears || wnp.earlyYears || 0);
+  sv('cfg_wifeNPTaxRatio',  wnp.taxRatio ?? 100);
+  sv('cfg_wifeNPTaxExempt', wnp.taxExemptManwon || '');
   sv('cfg_wifeGPStartYear',   wgp.startYear    || '');
   sv('cfg_wifeGPStartMonth',  wgp.startMonth   || 1);
   sv('cfg_wifeGPMonthly',     wgp.monthlyManwon || '');
@@ -16704,6 +16748,12 @@ function _persistSettingsFromForm() {
       monthlyManwon: n(`cfg_${prefix}NPMonthly`),
       delayYears:    _cfgPensionAdj[`${prefix}NP`] === 'delay' ? (n(`cfg_${prefix}NPAdjYears`)||0) : 0,
       earlyYears:    _cfgPensionAdj[`${prefix}NP`] === 'early' ? (n(`cfg_${prefix}NPAdjYears`)||0) : 0,
+      taxRatio: (() => {
+        const raw = String(document.getElementById(`cfg_${prefix}NPTaxRatio`)?.value ?? '').trim();
+        const r = Number(raw);
+        return raw !== '' && Number.isFinite(r) ? Math.min(100, Math.max(0, r)) : 100;
+      })(),
+      taxExemptManwon: Math.max(0, Number(String(document.getElementById(`cfg_${prefix}NPTaxExempt`)?.value ?? '').replace(/[^\d.]/g, '')) || 0),
     },
     gp: {
       use:           !!_cfgToggles[`${prefix}GP`],
@@ -19720,8 +19770,15 @@ function buildCellInfoLines(type, yr, accId) {
     }
     case 'np-tax': {
       const pubTotal = (s.myPublicInc||0) + (s.wifePublicInc||0);
+      const _myNT = s.myNpTaxable ?? (s.myNP||0), _wNT = s.wifeNpTaxable ?? (s.wifeNP||0);
+      const taxable = pubTotal - (s.myNP||0) - (s.wifeNP||0) + _myNT + _wNT;
+      const _adj = Math.round(taxable) !== Math.round(pubTotal);
+      const _np = (lbl, np, tx) => np > 0 && Math.round(tx) !== Math.round(np) ? `${lbl} 국민연금 ${wr(np)} 중 과세 ${wr(tx)}` : '';
+      const _det = [_np('나', s.myNP||0, _myNT), _np('배우자', s.wifeNP||0, _wNT)].filter(Boolean).join(' · ');
       return row('국민연금세',
-        `공적연금 합계 ${wr(pubTotal)} × ${wp.npTaxRate||4}% = <b>${wr(s.npTax)}</b>`);
+        (_adj ? `과세분 ${wr(taxable)} (공적연금 ${wr(pubTotal)} 중)` : `공적연금 합계 ${wr(pubTotal)}`)
+        + ` × ${wp.npTaxRate||4}% = <b>${wr(s.npTax)}</b>`
+        + (_det ? `<br><span style="font-size:11px;color:#64748b">${_det} — 2002년 이전 납입분·과세제외기여금 제외</span>` : ''));
     }
     case 'health-ins': {
       const hc = _healthCfg();
