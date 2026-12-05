@@ -313,6 +313,16 @@ registerMobileTooltipDismiss();
     z-index: 1000; padding: 16px;
   }
   .modal-backdrop.open { display: flex; }
+  .np-tax-q { display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;
+    border:1px solid #cbd5e1;background:#f8fafc;color:#64748b;font-size:11px;font-weight:700;cursor:pointer;
+    vertical-align:middle;margin-left:4px;line-height:1; }
+  .np-help h4 { margin:0 0 6px;font-size:13px;color:#0f172a; }
+  .np-help .box { border-radius:8px;padding:10px 12px;margin-bottom:10px; }
+  .np-help .f { background:#fff;border-radius:6px;padding:6px 8px;font-family:monospace;font-size:11.5px;margin:4px 0; }
+  .np-help ul { margin:4px 0 0;padding-left:16px; }
+  .np-help table { width:100%;border-collapse:collapse;font-size:11.5px;margin-top:4px;background:#fff;border-radius:6px; }
+  .np-help td, .np-help th { padding:3px 6px;border-bottom:1px solid #e2e8f0;text-align:right; }
+  .np-help td:first-child, .np-help th:first-child { text-align:left; }
   .modal {
     background: #fff; border-radius: 12px;
     width: 100%; max-width: 780px; max-height: 92vh;
@@ -2607,7 +2617,7 @@ registerMobileTooltipDismiss();
           </div>
           <div class="cfg-item">
             <button type="button" class="cfg-row" onclick="cfgOpenEdit(this)">
-              <span class="cfg-row-label">세금 계산 반영</span>
+              <span class="cfg-row-label">세금 계산 반영 <span role="button" tabindex="0" class="np-tax-q" title="도움말" onclick="event.stopPropagation();openNpTaxHelp()">?</span></span>
               <span class="cfg-row-value" id="cfgVal_myNPTax">—</span>
               <span class="cfg-row-chev">›</span>
             </button>
@@ -2804,7 +2814,7 @@ registerMobileTooltipDismiss();
           </div>
           <div class="cfg-item">
             <button type="button" class="cfg-row" onclick="cfgOpenEdit(this)">
-              <span class="cfg-row-label">세금 계산 반영</span>
+              <span class="cfg-row-label">세금 계산 반영 <span role="button" tabindex="0" class="np-tax-q" title="도움말" onclick="event.stopPropagation();openNpTaxHelp()">?</span></span>
               <span class="cfg-row-value" id="cfgVal_wifeNPTax">—</span>
               <span class="cfg-row-chev">›</span>
             </button>
@@ -3035,6 +3045,54 @@ registerMobileTooltipDismiss();
   </div>
 </div>
 
+<div class="modal-backdrop" id="npTaxHelpModal" style="z-index:1200" onclick="if(event.target.id==='npTaxHelpModal')closeNpTaxHelp()">
+  <div class="modal" style="max-width:380px;max-height:85vh;display:flex;flex-direction:column">
+    <div class="modal-header" style="flex-shrink:0">
+      <div><h2>🧾 국민연금 세금 계산 반영</h2></div>
+      <button class="close-btn" onclick="closeNpTaxHelp()" aria-label="닫기">×</button>
+    </div>
+    <div class="np-help" style="overflow-y:auto;flex:1;padding:2px 2px 8px;font-size:12px;color:#334155;line-height:1.7">
+      <div class="box" style="background:#f8fafc;border:1px solid #e2e8f0">
+        <h4>계산 순서 (매년)</h4>
+        <div class="f">① 과세분 = 수령액 × 과세 비율</div>
+        <div class="f">② 과세분 − 남은 과세제외기여금</div>
+        <div class="f">③ 세금 = 과세분 × 공적연금세율(기본 4%)</div>
+        <ul>
+          <li><b>과세 비율</b>: 2002년 이전 납입분은 비과세 → 2002년 이후 납입분 비중</li>
+          <li><b>과세제외기여금</b>: 소득공제를 못 받은 납입액(예: 임의가입). 수령 첫해부터 먼저 비과세, 다 쓰면 과세</li>
+        </ul>
+      </div>
+      <div class="box" style="background:#eff6ff;border:1px solid #bfdbfe">
+        <h4>예시 1 · 월 150만원, 과세 비율 97%, 제외 0</h4>
+        <div class="f">1,800만 × 97% = 1,746만 → × 4% = 69.8만원/년</div>
+        <div>전액 과세(72만원)보다 연 2.2만원 적음</div>
+      </div>
+      <div class="box" style="background:#f0fdf4;border:1px solid #bbf7d0">
+        <h4>예시 2 · 월 60만원, 과세 비율 100%, 제외 2,000만원</h4>
+        <table>
+          <tr><th>수령</th><th>과세분</th><th>세금</th><th>남은 제외액</th></tr>
+          <tr><td>1년차</td><td>0</td><td>0</td><td>1,280만</td></tr>
+          <tr><td>2년차</td><td>0</td><td>0</td><td>560만</td></tr>
+          <tr><td>3년차</td><td>160만</td><td>6.4만</td><td>0</td></tr>
+          <tr><td>4년차~</td><td>720만</td><td>28.8만</td><td>—</td></tr>
+        </table>
+        <div style="font-size:11px;color:#64748b;margin-top:4px">물가상승 미반영 단순 예시</div>
+      </div>
+      <div class="box" style="background:#fffbeb;border:1px solid #fde68a;margin-bottom:0">
+        <h4>값 확인 · 참고</h4>
+        <ul>
+          <li>정확한 값: 국민연금공단 <b>1355</b>에 과세대상 비율·과세제외기여금 문의</li>
+          <li>어림값: 앱 가입내역에서 2002년 이후 가입기간 ÷ 전체 가입기간</li>
+          <li>공무원·사학연금은 전액 과세</li>
+          <li>건강보험료는 이 설정과 무관(공적연금 전액 기준)</li>
+        </ul>
+      </div>
+    </div>
+    <div class="modal-actions" style="flex-shrink:0">
+      <button class="btn-primary" style="width:100%" onclick="closeNpTaxHelp()">확인</button>
+    </div>
+  </div>
+</div>
 <div class="modal-backdrop" id="cfgEditModal" style="z-index:1100" onclick="if(event.target.id==='cfgEditModal') closeCfgEdit()">
   <div class="modal" style="max-width:340px">
     <div class="modal-header">
@@ -4445,7 +4503,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.809';
+const APP_VERSION = 'MyGP v0.810';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -16114,7 +16172,7 @@ function cfgOpenEdit(rowBtn) {
     return;
   }
   const titleEl = document.getElementById('cfgEditTitle');
-  if (titleEl) titleEl.textContent = item.querySelector('.cfg-row-label')?.textContent || '편집';
+  if (titleEl) titleEl.textContent = (item.querySelector('.cfg-row-label')?.textContent || '편집').replace(/\s*\?\s*$/, '');
   _cfgEditReturn = { item, node: edit };
   host.appendChild(edit);
   document.getElementById('cfgEditModal').classList.add('open');
@@ -16879,6 +16937,8 @@ function openScoreHelp() {
     .map(a => `<li>${a}세 고갈 → <b>-${(ea - a) * 3}점</b></li>`).join('');
   document.getElementById('scoreHelpModal').classList.add('open');
 }
+function openNpTaxHelp()  { document.getElementById('npTaxHelpModal').classList.add('open'); }
+function closeNpTaxHelp() { document.getElementById('npTaxHelpModal').classList.remove('open'); }
 function closeScoreHelp()    { document.getElementById('scoreHelpModal').classList.remove('open'); }
 function switchWdCfgTab() {}
 function setWdMethod(m) {
