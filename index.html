@@ -3579,6 +3579,11 @@ registerMobileTooltipDismiss();
                  style="width:50px;padding:2px 5px;border:1px solid #cbd5e1;border-radius:4px;font-size:12px"
                  oninput="saveQuickWdPlan()">%
         </label>
+        <label style="display:flex;align-items:center;gap:4px" title="인출 시뮬레이션을 본인 몇 세까지 계산할지 (70~120, 기본 95)">계산종료
+          <input id="qwd_endAge" type="text" inputmode="numeric" min="70" max="120" step="1"
+                 style="width:40px;padding:2px 5px;border:1px solid #cbd5e1;border-radius:4px;font-size:12px"
+                 onchange="setWdEndAge(this.value)">세
+        </label>
         <button type="button" id="qwd_pensionModeBt" onclick="toggleWdGlobalPensionMode()" title="모든 구간에 공통 적용"></button>
       </div>
       <div id="qwd_mainSection">
@@ -4150,9 +4155,9 @@ registerMobileTooltipDismiss();
     </div>
     <div style="overflow-y:auto;flex:1;padding:4px 2px 8px;font-size:12px;color:#334155;line-height:1.8">
       <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:12px 14px;margin-bottom:12px">
-        <div style="font-weight:700;color:#15803d;margin-bottom:6px">✅ 95세까지 생존 (양수)</div>
+        <div style="font-weight:700;color:#15803d;margin-bottom:6px">✅ <span class="sh-ea">95</span>세까지 생존 (양수)</div>
         <div style="background:#fff;border-radius:6px;padding:8px 10px;font-family:monospace;font-size:11.5px;margin-bottom:6px">
-          점수 = 95세 잔액(현재가치) ÷ (연간목표 × 25) × 100
+          점수 = <span class="sh-ea">95</span>세 잔액(현재가치) ÷ (연간목표 × 25) × 100
         </div>
         <ul style="margin:0;padding-left:16px">
           <li>4% 룰 기준 — 잔액이 연간목표의 25배면 <b>100점</b></li>
@@ -4161,15 +4166,11 @@ registerMobileTooltipDismiss();
         </ul>
       </div>
       <div style="background:#fff1f2;border:1px solid #fecdd3;border-radius:8px;padding:12px 14px">
-        <div style="font-weight:700;color:#be123c;margin-bottom:6px">❌ 95세 이전 고갈 (음수)</div>
+        <div style="font-weight:700;color:#be123c;margin-bottom:6px">❌ <span class="sh-ea">95</span>세 이전 고갈 (음수)</div>
         <div style="background:#fff;border-radius:6px;padding:8px 10px;font-family:monospace;font-size:11.5px;margin-bottom:6px">
-          점수 = -(95 - 고갈나이) × 3
+          점수 = -(<span class="sh-ea">95</span> - 고갈나이) × 3
         </div>
-        <ul style="margin:0;padding-left:16px">
-          <li>94세 고갈 → <b>-3점</b></li>
-          <li>85세 고갈 → <b>-30점</b></li>
-          <li>75세 고갈 → <b>-60점</b></li>
-          <li>60세 고갈 → <b>-105점</b></li>
+        <ul id="shExList" style="margin:0;padding-left:16px">
         </ul>
       </div>
     </div>
@@ -4406,7 +4407,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.807';
+const APP_VERSION = 'MyGP v0.808';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -13696,7 +13697,7 @@ function getWdDefaults() {
     basicWithdraw: 15,
     targetStartYear: cy + 7, wifeFixWithdraw: 0,
     myBirthYear: 0, myBirthMonth: 1, wifeBirthYear: 0, wifeBirthMonth: 1,
-    method: 0, method1StartYear: 0, method1MyRatio: 50,
+    method: 0, method1StartYear: 0, method1MyRatio: 50, endAge: 95,
     annualTargetType: 'fixed', withdrawalPct: 4, pctPublicMode: 'deduct',
     periods: [
       { startYear: cy+2, endYear: cy+20, type: 'fixed', totalAmount: 1000, wifeAmount: 333, myAmount: 667, wifeContrib: 'fixed', wifeRatio: 50, pct: 4, _v2: true }
@@ -13723,6 +13724,22 @@ function saveWdPlan() {
   localStorage.setItem(WITHDRAWAL_KEY, JSON.stringify(wdPlan));
   scheduleBackendAutoSave();
   if (typeof applyWithdrawalTabVisibility === 'function') applyWithdrawalTabVisibility();
+}
+
+// 인출계획 계산 종료 나이 (기본 95세, 70~120) — 본인 출생연도 기준
+function wdEndAge() { const a = Math.round(Number(wdPlan?.endAge)); return (a >= 70 && a <= 120) ? a : 95; }
+function wdMaxYear(by) { return by > 0 ? by + wdEndAge() : 2100; }
+function setWdEndAge(v) {
+  const a = Math.round(Number(v));
+  wdPlan.endAge = (a >= 70 && a <= 120) ? a : 95;
+  const el = document.getElementById('qwd_endAge'); if (el) el.value = wdPlan.endAge;
+  saveWdPlan();
+  renderQuickPeriods();
+  _qwdUpdateCardSum();
+  if (document.getElementById('panel-withdrawal')?.classList.contains('active')) {
+    _wdSelectedScenIdx = null;
+    renderWithdrawalPlan();
+  }
 }
 
 // 인출계획 구간1 시작연도의 최소값: 본인/아내 중 한 명이 55세 되는 연도.
@@ -16804,7 +16821,14 @@ function closeWdSettingsModal() { document.getElementById('wdSettingsModal').cla
 function handleWdSettingsBackdropClick(e) { if (e.target.id === 'wdSettingsModal') closeWdSettingsModal(); }
 function openWdMethodHelp()  { document.getElementById('wdMethodHelpModal').classList.add('open'); }
 function closeWdMethodHelp() { document.getElementById('wdMethodHelpModal').classList.remove('open'); }
-function openScoreHelp()     { document.getElementById('scoreHelpModal').classList.add('open'); }
+function openScoreHelp() {
+  const ea = wdEndAge();
+  document.querySelectorAll('#scoreHelpModal .sh-ea').forEach(e => { e.textContent = ea; });
+  const ul = document.getElementById('shExList');
+  if (ul) ul.innerHTML = [ea - 1, ea - 10, ea - 20, 60].filter((a, i, arr) => a > 0 && a < ea && arr.indexOf(a) === i)
+    .map(a => `<li>${a}세 고갈 → <b>-${(ea - a) * 3}점</b></li>`).join('');
+  document.getElementById('scoreHelpModal').classList.add('open');
+}
 function closeScoreHelp()    { document.getElementById('scoreHelpModal').classList.remove('open'); }
 function switchWdCfgTab() {}
 function setWdMethod(m) {
@@ -16927,7 +16951,7 @@ function updateWdYearTimeline() {
   // 구간별 요약 목록
   const listEl = document.getElementById('wdYL_periodsList');
   if (listEl) {
-    const _myBYt = myBy, _maxYrt = _myBYt > 0 ? _myBYt + 95 : 2100;
+    const _myBYt = myBy, _maxYrt = wdMaxYear(_myBYt);
     const wt = as.hasWife;
     listEl.innerHTML = periods.map((p, i) => {
       const nextStart = periods[i+1]?.startYear;
@@ -16977,7 +17001,7 @@ function renderWdPeriods() {
     return;
   }
   const _myBY2 = appSettings.myBirthYear || 0;
-  const _maxYr2 = _myBY2 > 0 ? _myBY2 + 95 : 2100;
+  const _maxYr2 = wdMaxYear(_myBY2);
   container.innerHTML = periods.map((p, i) => {
     const nextStart = periods[i+1]?.startYear;
     const endYr = nextStart ? nextStart - 1 : _maxYr2;
@@ -17311,10 +17335,10 @@ async function computeWithdrawalSim() {
   // 테이블/그래프 시작연도: 인출 시작년도가 은퇴년도보다 이르면 그쪽부터 시작
   const _baseDisplayYear = myBirthYear > 0 ? myBirthYear + retireAge : startYear;
   const displayStartYear = (startYear > 0 && startYear < _baseDisplayYear) ? startYear : _baseDisplayYear;
-  // 95세까지 고정 표시
+  // 계산 종료 나이(기본 95세)까지 고정 표시
   const endYear = myBirthYear > 0
-    ? myBirthYear + 95
-    : startYear + (95 - retireAge);
+    ? myBirthYear + wdEndAge()
+    : startYear + (wdEndAge() - retireAge);
   const years = Array.from({ length: Math.max(1, endYear - displayStartYear + 1) }, (_, i) => displayStartYear + i);
   const r    = (wp.returnRate || 4) / 100;
   const inf  = (wp.inflation || 2.2) / 100;
@@ -17551,7 +17575,7 @@ async function computeWithdrawalSim() {
   // ── 투영 알고리즘은 서버 전용(독점 로직). 초기 상태(initState)·스칼라 입력만 전송한다. ──
   const npCurrentYear = new Date().getFullYear();
   const _myBY2 = wp.myBirthYear || appSettings.myBirthYear || 0;
-  const _maxYear = _myBY2 > 0 ? _myBY2 + 95 : 2100;
+  const _maxYear = wdMaxYear(_myBY2);
 
   // 적립계획 입금 스케줄 사전계산 (depositWon>0 인 연도만 포함해 페이로드 최소화)
   // 서버는 totalSimpleMw·anseSimpleMw 의 '비율'만 쓴다 → 여기서는 둘 다 원 단위로 넣어 안세공 비율을 정확히 전달.
@@ -17654,6 +17678,7 @@ function loadQuickWdValues() {
   s('qwd_basicWithdraw', wp.basicWithdraw);
   s('qwd_returnRate',    wp.returnRate);
   s('qwd_inflation',     wp.inflation);
+  s('qwd_endAge',        wdEndAge());
   renderQwdPensionModeBtn();
   renderQuickPeriods();
   renderQwdPensions();
@@ -17691,7 +17716,7 @@ function _qwdUpdateCardSum() {
     const amt = p0.type === 'pct' ? `${p0.pct || 4}%` : `${p0.totalAmount || 0}만/월`;
     per = `${p0.startYear || '?'}~ ${_qwdTypeLabel(p0.type)} ${amt}` + (ps.length > 1 ? ` 외 ${ps.length - 1}구간` : '');
   }
-  el.textContent = `${per} · 수익률 ${wp.returnRate ?? '-'}% · 물가 ${wp.inflation ?? '-'}% · ${_wdPensionMode() === 'include' ? '연금수입포함' : '연금수입가산'}`;
+  el.textContent = `${per} · 수익률 ${wp.returnRate ?? '-'}% · 물가 ${wp.inflation ?? '-'}% · ~${wdEndAge()}세 · ${_wdPensionMode() === 'include' ? '연금수입포함' : '연금수입가산'}`;
 }
 function renderQwdPensions() {
   const el = document.getElementById('qwd_pensionSection');
@@ -17757,7 +17782,7 @@ function renderQuickPeriods() {
   const periods = wdPlan.periods || [];
   const hasWife = !!appSettings.hasWife;
   const myBY = appSettings.myBirthYear || 0;
-  const maxYear = myBY > 0 ? myBY + 95 : 2100;
+  const maxYear = wdMaxYear(myBY);
   const insertBtnHtml = i => `<div style="text-align:center;margin:2px 0"><button onclick="insertWdPeriod(${i})" style="font-size:10px;padding:1px 8px;border:1px dashed #94a3b8;border-radius:3px;background:transparent;color:#64748b;cursor:pointer">+ 여기에 구간삽입</button></div>`;
   let html = insertBtnHtml(0);
   periods.forEach((p, i) => {
@@ -18059,7 +18084,7 @@ function cycleQwdWifeContrib(idx) {
     } else if (next === 'drain') {
       const periods = wdPlan.periods || [];
       const myBY = appSettings.myBirthYear || 0;
-      const endYr = periods[idx + 1]?.startYear ? periods[idx + 1].startYear - 1 : (myBY > 0 ? myBY + 95 : 2100);
+      const endYr = periods[idx + 1]?.startYear ? periods[idx + 1].startYear - 1 : wdMaxYear(myBY);
       wifeCfg.innerHTML = _qwdWifeDrainCfgHtml(idx, p, endYr);
     } else {
       wifeCfg.innerHTML = `<span style="color:var(--muted);font-size:11px;margin-left:4px">아내 <input id="qwdP${idx}_wifeAmt" type="text" inputmode="numeric" min="0" step="1" value="${p.wifeAmount||0}" style="width:46px;${is}" oninput="saveQuickWdPlan()">만/월${_qwdValBadge(idx, document.getElementById(`qwdP${idx}_typeBt`)?.dataset.type)} · 나머지는 본인</span>`;
@@ -18200,8 +18225,9 @@ function computeWdMetrics(sim) {
   const endYear = lastYr || 0;
   let survivabilityScore;
   if (depletedYear !== null && depletedYear < endYear) {
-    const depAge = myBY > 0 ? depletedYear - myBY : (95 - (endYear - depletedYear));
-    survivabilityScore = -(95 - depAge) * 3;
+    const _EA = wdEndAge();
+    const depAge = myBY > 0 ? depletedYear - myBY : (_EA - (endYear - depletedYear));
+    survivabilityScore = -(_EA - depAge) * 3;
   } else {
     const annualTargetPV = wp.annualTarget || 0;
     survivabilityScore = annualTargetPV > 0
@@ -18245,7 +18271,7 @@ function renderWdBriefing(sim) {
     `<span>⭐ 생존점수 <b style="color:${sColor};font-size:13.5px">${fmt(m.survivabilityScore)}</b> <button onclick="openScoreHelp()" style="display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;border:1px solid #cbd5e1;background:#f8fafc;color:#64748b;font-size:10px;font-weight:700;cursor:pointer;padding:0;vertical-align:middle;margin-left:2px">?</button></span>` +
     `<span>💴 세후 실수령액 <b>${fmt(m.monthlyNetManwon)}만원/월</b><br><span style="font-size:11px;color:#64748b">최저 ${fmt(m.minMonthlyNetManwon)}만원/월</span></span>` +
     `<span>🧾 실효세율 <b style="color:#dc2626">${m.effectiveTaxRate}%</b></span>` +
-    `<span>🏦 95세 잔액(현재가치) <b>${(m.pvBalance / 100).toFixed(1)}억원</b></span>` +
+    `<span>🏦 ${wdEndAge()}세 잔액(현재가치) <b>${(m.pvBalance / 100).toFixed(1)}억원</b></span>` +
     _wdHealthBriefHtml(sim) + _wdTaxBriefHtml(sim);
 }
 // 상단 요약: 세금(연금소득세·퇴직소득세·공적연금세, 건강보험료 제외) — 건강보험료와 같은 방식의 현재가치 월평균
