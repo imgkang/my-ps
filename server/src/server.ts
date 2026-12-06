@@ -17,6 +17,7 @@ import computeRoutes from './routes/compute.js';
 import derivedRoutes from './routes/derived.js';
 import snapshotRoutes from './routes/snapshots.js';
 import eventsRoutes from './routes/events.js';
+import backupRoutes from './routes/backups.js';
 import tripRoutes from './trip.js';
 import { startScheduler } from './scheduler.js';
 import { recordRequest } from './metrics.js';
@@ -56,6 +57,7 @@ await app.register(computeRoutes);
 await app.register(derivedRoutes);
 await app.register(snapshotRoutes);
 await app.register(eventsRoutes);
+await app.register(backupRoutes);
 // 가족여행 앱(/trip) — 정적 서빙보다 먼저 등록(인증 뒤에서만 파일 제공).
 await app.register(tripRoutes);
 
