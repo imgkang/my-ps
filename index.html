@@ -1854,7 +1854,10 @@ registerMobileTooltipDismiss();
   #testModeBar { position:fixed; left:0; right:0; top:0; z-index:100001; height:calc(30px + env(safe-area-inset-top)); padding:env(safe-area-inset-top) 10px 0; box-sizing:border-box;
     background:#7c3aed; color:#fff; font-size:12px; font-weight:600; display:flex; align-items:center; justify-content:center; gap:10px; }
   #testModeBar span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  #testModeBar button { flex:none; border:none; background:#fff; color:#6d28d9; font-weight:700; font-size:12px; border-radius:999px; padding:3px 10px; cursor:pointer; }
+  #testModeBar { gap:6px !important; justify-content:flex-start !important; }
+  #testModeBar span { flex:1; min-width:0; }
+  #testModeBar button { flex:none; border:none; background:rgba(255,255,255,.18); color:#fff; font-weight:700; font-size:12px; border-radius:999px; padding:3px 9px; cursor:pointer; }
+  #testModeBar button.tm-end { background:#fff; color:#6d28d9; }
   body.testmode { padding-top:30px; }
   body.testmode header { top:30px; }
   body.testmode .ob-fs, body.testmode .settings-fs { top:calc(30px + env(safe-area-inset-top)) !important; }
@@ -2992,7 +2995,7 @@ registerMobileTooltipDismiss();
             🗄️ 전체 데이터 백업 · 불러오기
           </button>
           <button class="btn-secondary" id="setupTestModeBtn" style="padding:11px 0;font-size:14px;border-radius:12px;border-color:#c4b5fd;color:#6d28d9" onclick="isTestMode() ? endTestMode() : startTestMode()">
-            🧪 테스트 모드 <span style="font-size:12px;font-weight:500;opacity:.85">(데이터를 보관하고 빈 상태에서 체험)</span>
+            🧑‍💼 컨설팅·테스트 모드 <span style="font-size:12px;font-weight:500;opacity:.85">(내 데이터 보관 · 빈 상태에서 시작)</span>
           </button>
         </div>
 
@@ -4524,7 +4527,7 @@ InputUX.ageProvider = function () {
   }
 })();
 
-const APP_VERSION = 'MyGP v0.816';
+const APP_VERSION = 'MyGP v0.817';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -4706,9 +4709,19 @@ function _tmDataKeys() {
   }
   return ks;
 }
-async function startTestMode() {
-  if (isTestMode()) { alert('이미 테스트 모드입니다.'); return; }
-  if (!confirm('🧪 테스트 모드를 시작합니다.\n\n• 지금의 모든 데이터(계좌·입금·기록·설정·시나리오)를 안전하게 보관하고 빈 상태에서 시작합니다.\n• 테스트 중에는 서버와 동기화하지 않습니다(다른 기기·서버의 실제 데이터는 그대로).\n• 「테스트 종료」를 누르면 시작 전 상태로 정확히 되돌아갑니다. 테스트 중 입력한 내용은 사라집니다.\n\n계속할까요?')) return;
+// opts.preview = { data, name } : 받은 파일을 내 데이터는 보관한 채 미리보기로 연다(확인창 생략)
+async function startTestMode(opts) {
+  opts = opts || {};
+  if (isTestMode()) { alert('이미 컨설팅·테스트 모드입니다.'); return; }
+  let client = '';
+  if (opts.preview) {
+    client = opts.preview.name || '';
+  } else {
+    if (!confirm('🧑‍💼 컨설팅·테스트 모드를 시작합니다.\n\n• 내 데이터(계좌·입금·기록·설정·시나리오)를 안전하게 보관하고 빈 상태에서 시작합니다.\n• 다른 사람의 정보를 입력해 시나리오를 만들고 「📁 저장」으로 파일로 저장해 공유할 수 있습니다.\n• 진행 중에는 서버와 동기화하지 않습니다(내 서버 데이터는 그대로).\n• 「종료」를 누르면 내 데이터로 정확히 되돌아갑니다.\n\n계속할까요?')) return;
+    const nm = prompt('상대방 이름을 입력하세요 (선택 — 표시줄·파일 이름에 사용)', '');
+    if (nm === null) return;
+    client = nm.trim().slice(0, 30);
+  }
   const snap = {};
   for (let i = 0; i < localStorage.length; i++) {
     const k = localStorage.key(i);
@@ -4732,18 +4745,28 @@ async function startTestMode() {
   if (!idbOk && !confirm('기기 보관에 실패해 서버 백업으로만 보관했습니다.\n종료 시 서버 백업에서 복원합니다(온라인 필요). 계속할까요?')) return;
   const lvl = appSettings && appSettings.userLevel;
   if (window._mypmAutoSaveTimer) { clearTimeout(window._mypmAutoSaveTimer); window._mypmAutoSaveTimer = null; }
-  localStorage.setItem(TESTMODE_KEY, JSON.stringify({ startedAt: Date.now(), idb: idbOk, srvBackupId: srvId }));
+  localStorage.setItem(TESTMODE_KEY, JSON.stringify({ startedAt: Date.now(), idb: idbOk, srvBackupId: srvId, client, savedHash: 'pending' }));
   _tmDataKeys().forEach(k => localStorage.removeItem(k));
-  // 수준 선택 화면이 다시 뜨지 않게 사용 수준만 이어간다
-  if (lvl) localStorage.setItem(APP_SETTINGS_KEY, JSON.stringify({ userLevel: lvl }));
   window.__derivedSnapshot = null;
-  sessionStorage.setItem('open_onboarding', '1');
+  if (opts.preview) {
+    _applyImportData(opts.preview.data);   // 받은 파일 내용으로 채움(서버 동기화 없음)
+    if (lvl) { try { const a = JSON.parse(localStorage.getItem(APP_SETTINGS_KEY) || '{}'); if (!a.userLevel) { a.userLevel = lvl; localStorage.setItem(APP_SETTINGS_KEY, JSON.stringify(a)); } } catch (_) {} }
+  } else {
+    // 수준 선택 화면이 다시 뜨지 않게 사용 수준만 이어간다
+    if (lvl) localStorage.setItem(APP_SETTINGS_KEY, JSON.stringify({ userLevel: lvl }));
+    sessionStorage.setItem('open_onboarding', '1');
+  }
   setTimeout(() => { try { location.replace(location.href); } catch (_) { location.reload(); } }, 60);
 }
 async function endTestMode() {
   const info = _testModeInfo();
   if (!info) return;
-  if (!confirm('테스트를 종료하고 시작 전 데이터로 되돌릴까요?\n테스트 중 입력한 내용은 모두 사라집니다.')) return;
+  if (_tmIsDirty()) {
+    if (confirm('파일로 저장하지 않은 변경이 있습니다.\n먼저 파일로 저장할까요?\n\n(확인 = 저장 후 종료 / 취소 = 저장 여부 다시 선택)')) {
+      exportToFile();
+      await new Promise(r => setTimeout(r, 800));   // 다운로드 시작 대기
+    } else if (!confirm('저장하지 않고 종료할까요? 입력한 내용은 사라집니다.')) return;
+  } else if (!confirm('컨설팅·테스트를 종료하고 내 데이터로 되돌릴까요?')) return;
   let snap = null;
   try { snap = await _tmIdb('readonly', st => st.get('current')); } catch (e) { console.warn('[testmode] 스냅샷 읽기 실패', e); }
   if (snap && snap.data) {
@@ -4768,9 +4791,28 @@ async function endTestMode() {
 // 테스트 모드 중 서버와 주고받는 동작을 막을 때 쓰는 공통 안내
 function _tmBlock(what) {
   if (!isTestMode()) return false;
-  alert(`🧪 테스트 모드에서는 ${what}을(를) 할 수 없습니다.\n상단의 「테스트 종료」로 원래 데이터로 돌아간 뒤 이용하세요.`);
+  alert(`🧑‍💼 컨설팅·테스트 모드에서는 ${what}을(를) 할 수 없습니다.\n상단의 「종료」로 내 데이터로 돌아간 뒤 이용하세요.`);
   return true;
 }
+// 저장 여부 판단용 해시 — 실제 데이터 키만(화면 설정·캐시 제외)
+function _tmDataHash() {
+  const keys = [APP_SETTINGS_KEY, STORAGE_KEY, CASH_ACCOUNTS_KEY, DEPOSITS_KEY, MONTHLY_RECORDS_KEY, ANNUAL_PLAN_KEY,
+                DIVIDEND_KEY, WITHDRAWAL_KEY, WD_SCENARIO_KEY, TRADES_KEY, CASH_ADJ_KEY];
+  let h = 5381;
+  keys.forEach(k => { const v = k + '=' + (localStorage.getItem(k) || ''); for (let i = 0; i < v.length; i++) h = ((h * 33) ^ v.charCodeAt(i)) >>> 0; });
+  return String(h);
+}
+function _tmSetInfo(patch) {
+  const info = _testModeInfo(); if (!info) return;
+  localStorage.setItem(TESTMODE_KEY, JSON.stringify({ ...info, ...patch }));
+}
+function _tmMarkSaved() { _tmSetInfo({ savedHash: _tmDataHash() }); }
+function _tmIsDirty() {
+  const info = _testModeInfo();
+  if (!info || !info.savedHash || info.savedHash === 'pending') return false;
+  return _tmDataHash() !== info.savedHash;
+}
+function tmOpenFile() { document.getElementById('importFile')?.click(); }
 function renderTestModeBar() {
   const on = isTestMode();
   document.body.classList.toggle('testmode', on);
@@ -4779,9 +4821,16 @@ function renderTestModeBar() {
   if (!bar) {
     bar = document.createElement('div');
     bar.id = 'testModeBar';
-    bar.innerHTML = '<span>🧪 테스트 모드 · 실제 데이터는 보관 중 (서버 동기화 중단)</span><button type="button" onclick="endTestMode()">종료·복원</button>';
     document.body.appendChild(bar);
   }
+  const info = _testModeInfo() || {};
+  const who = info.client ? `${escapeHtml(info.client)} · 컨설팅 중` : '컨설팅·테스트 중';
+  bar.innerHTML = `<span title="내 데이터는 보관 중 · 서버 동기화 중단">🧑‍💼 ${who}</span>`
+    + '<button type="button" onclick="exportToFile()" title="파일로 저장">📁 저장</button>'
+    + '<button type="button" onclick="tmOpenFile()" title="저장한 파일 열기">📂 열기</button>'
+    + '<button type="button" class="tm-end" onclick="endTestMode()" title="종료하고 내 데이터로 복원">종료</button>';
+  // 시작·파일 열기 직후의 상태를 '저장됨' 기준으로 (로딩 시 설정 보정이 끝난 뒤)
+  if (info.savedHash === 'pending') setTimeout(() => { const i2 = _testModeInfo(); if (i2 && i2.savedHash === 'pending') _tmMarkSaved(); }, 3000);
 }
 function renderBackupList() {
   const wrap = document.getElementById('backupList');
@@ -6910,9 +6959,11 @@ function handleCashBackdropClick(e) {
 // ===== 파일 저장 / 불러오기 =====
 function exportToFile() {
   const tryParse = key => { try { return JSON.parse(localStorage.getItem(key)); } catch(_) { return null; } };
+  const _tmInfo = (typeof isTestMode === 'function' && isTestMode()) ? (_testModeInfo() || {}) : null;
   const payload = {
     version: 12,
     exportedAt: new Date().toISOString(),
+    ...(_tmInfo ? { consultClient: _tmInfo.client || '' } : {}),
     colOrder: tryParse('mypm_col_order_v1') || null,   // 종목 리스트 열 순서 (세 앱 공유)
     mypm: {
       appSettings: appSettings,
@@ -6963,13 +7014,37 @@ function exportToFile() {
   const a = document.createElement('a');
   const pad = x => String(x).padStart(2, '0');
   const d = new Date();
-  const fname = `포트폴리오_통합백업_${d.getFullYear()}${pad(d.getMonth()+1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}.json`;
+  const _stamp = `${d.getFullYear()}${pad(d.getMonth()+1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}`;
+  const fname = _tmInfo
+    ? `${(_tmInfo.client || '컨설팅').replace(/[\\/:*?"<>|]/g, '_')}_연금설계_${_stamp}.json`
+    : `포트폴리오_통합백업_${_stamp}.json`;
   a.href = url;
   a.download = fname;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
+  if (_tmInfo) { _tmMarkSaved(); if (typeof showToast === 'function') showToast(`📁 '${fname}' 저장`); }
+}
+
+// 파일을 어떻게 열지 묻는 작은 선택창 → 'preview' | 'own' | 'cancel'
+function _importChoice(summary) {
+  return new Promise(resolve => {
+    const ov = document.createElement('div');
+    ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:100002;display:flex;align-items:center;justify-content:center;padding:20px';
+    ov.innerHTML = `<div style="background:#fff;border-radius:16px;max-width:360px;width:100%;padding:18px 18px 14px;box-shadow:0 12px 40px rgba(0,0,0,.25)">
+      <div style="font-size:16px;font-weight:700;margin-bottom:6px">파일을 어떻게 열까요?</div>
+      <div style="font-size:12.5px;color:#64748b;line-height:1.6;margin-bottom:12px;white-space:pre-line">${escapeHtml(summary)}</div>
+      <button type="button" data-v="preview" class="btn-primary" style="width:100%;padding:11px 0;border-radius:10px;margin-bottom:8px">👀 미리보기 <span style="font-weight:500;font-size:12px">(내 데이터는 보관 · 컨설팅 모드로 열기)</span></button>
+      <button type="button" data-v="own" class="btn-secondary" style="width:100%;padding:10px 0;border-radius:10px;margin-bottom:8px">내 데이터로 사용 <span style="font-size:12px;color:#b91c1c">(현재 데이터 덮어쓰기)</span></button>
+      <button type="button" data-v="cancel" class="btn-secondary" style="width:100%;padding:8px 0;border-radius:10px;font-size:13px">취소</button></div>`;
+    ov.addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (!b && e.target !== ov) return; ov.remove(); resolve(b ? b.dataset.v : 'cancel'); });
+    document.body.appendChild(ov);
+  });
+}
+function _hasOwnData() {
+  return !!((holdings && holdings.length) || (depositData && depositData.transactions && depositData.transactions.length)
+    || (monthlyRecords && monthlyRecords.length) || (appSettings && appSettings.myBirthYear > 0));
 }
 
 function importFromFile(event) {
@@ -6982,6 +7057,26 @@ function importFromFile(event) {
     try {
       const data = JSON.parse(e.target.result);
       if (!data || typeof data !== 'object') throw new Error('형식이 올바르지 않습니다');
+      const _fname = String(file.name || '').replace(/\.json$/i, '');
+      const _client = (data.consultClient || '').trim() || (/_연금설계_/.test(_fname) ? _fname.split('_연금설계_')[0] : '');
+      // 컨설팅·테스트 모드: 이 세션의 내용을 파일 내용으로 바꿈(내 데이터·서버와 무관)
+      if (isTestMode()) {
+        if (_tmIsDirty() && !confirm('지금 화면에 파일로 저장하지 않은 변경이 있습니다.\n무시하고 파일을 열까요?')) { window._localFileImportDone = false; return; }
+        _tmDataKeys().forEach(k => localStorage.removeItem(k));
+        _applyImportData(data);
+        _tmSetInfo({ client: _client || (_testModeInfo() || {}).client || '', savedHash: 'pending' });
+        setTimeout(() => { try { location.replace(location.href); } catch (_) { location.reload(); } }, 60);
+        return;
+      }
+      // 내 데이터가 있으면: 미리보기(컨설팅 모드로 열기) / 덮어쓰기 선택
+      if (_hasOwnData()) {
+        const src0 = (data.version >= 8 && data.mypm) ? data.mypm : data;
+        const sc0 = Array.isArray(src0.wdScenarios) ? src0.wdScenarios.length : 0;
+        const by0 = src0.appSettings && src0.appSettings.myBirthYear;
+        const choice = await _importChoice(`${_client ? _client + ' · ' : ''}${by0 ? by0 + '년생 · ' : ''}종목 ${(src0.holdings || []).length}개 · 시나리오 ${sc0}개\n\n미리보기는 내 데이터를 그대로 보관하고, 종료하면 원래대로 돌아옵니다.`);
+        if (choice === 'cancel') { window._localFileImportDone = false; return; }
+        if (choice === 'preview') { window._localFileImportDone = false; await startTestMode({ preview: { data, name: _client } }); return; }
+      }
       // 통합 포맷(v8+)이면 mypm 섹션 사용, 구형 단독 포맷도 그대로 지원
       const src = (data.version >= 8 && data.mypm) ? data.mypm : data;
       const newHoldings = Array.isArray(src.holdings) ? src.holdings : [];
@@ -15040,6 +15135,16 @@ function openOnboardingModal(opts) {
     _obData.accBal[id]   = balK;
     _obData._baseBal[id] = balK;
   });
+  // 내 데이터에서 새 시나리오: 생년·계좌·잔액은 사실 정보 → 단계 생략하고 '은퇴 목표'부터
+  //   (처음 쓰는 사람·컨설팅 모드는 전체 단계)
+  _obData.skipBasics = fresh && !isTestMode() && Number(appSettings.myBirthYear) > 0;
+  if (_obData.skipBasics) {
+    const myAct = appSettings.my?.activeAccIds || [], wfAct = appSettings.wife?.activeAccIds || [];
+    if (myAct.length) _obData.myAccIds = [...myAct];
+    if (wfAct.length) _obData.wifeAccIds = [...wfAct];
+    const seq = _obSeq.filter(st => st >= 3);
+    if (seq.length) { _obSeq = seq; _obStep = seq[0]; }
+  }
   if (_obSimChart) { _obSimChart.destroy(); _obSimChart = null; }
   renderOnboardingStep();
   localStorage.setItem('onboarding_started', '1');
@@ -15161,7 +15266,7 @@ function renderOnboardingStep() {
       <div class="ob-acc-grid">${wifeAccsDef.map(a => mkAccItem2(a, _obData.wifeAccIds)).join('')}</div>` : '';
     body.innerHTML = `
       <div class="ob-title">연금 계좌 선택 💼</div>
-      <div class="ob-sub">현재 평가금을 불러왔습니다. 계좌를 선택해 금액을 확인·수정하세요.<br>보유 종목이 있는 계좌는 포트폴리오 기준이라 여기서 바꾸지 않습니다. 다른 잔액으로 시험해 보려면 <b>🧪 테스트 모드</b>를 쓰세요.</div>
+      <div class="ob-sub">현재 평가금을 불러왔습니다. 계좌를 선택해 금액을 확인·수정하세요.<br>보유 종목이 있는 계좌는 포트폴리오 기준이라 여기서 바꾸지 않습니다. 다른 잔액으로 시험해 보려면 <b>🧑‍💼 컨설팅·테스트 모드</b>를 쓰세요.</div>
       <div style="font-size:12px;color:#2563eb;background:#eff6ff;border-radius:6px;padding:8px 10px;margin-bottom:10px;line-height:1.6">💡 계좌가 없어도 <strong>개인연금1</strong>과 <strong>IRP</strong>는 노후 준비의 필수 계좌입니다. 아직 없다면 가입을 적극 권장합니다.</div>
       <div style="font-size:12px;color:var(--muted);font-weight:600;margin-bottom:6px">본인 계좌</div>
       <div class="ob-acc-grid">${myGrid}</div>
@@ -16186,8 +16291,8 @@ async function finishOnboarding() {
   if (_obPreviewPromise) { try { await _obPreviewPromise; } catch (_) {} }
   _obApplyToGlobals();
   saveAppSettings();
-  // 계좌 평가금 반영 (변경분만 조정 — 이중 계상 방지)
-  obApplyBalances();
+  // 계좌 평가금 반영 (변경분만 조정 — 이중 계상 방지). 단계를 생략한 새 시나리오는 잔액을 건드리지 않음
+  if (!_obData.skipBasics) obApplyBalances();
   saveWdPlan();
 
   // Option A: 사용자가 '유지'로 선택한 기존 계획만 남기고 나머지는 제거 (추가/편집한 계획은 이미 annualPlan에 저장됨)
@@ -18900,6 +19005,18 @@ let _wdDismissTimer = null;
 const WD_BASE_SCEN_KEY = 'mypm_wd_base_scen_v1';
 function _wdBaseScenName() { try { return localStorage.getItem(WD_BASE_SCEN_KEY) || ''; } catch (_) { return ''; } }
 function _wdSetBaseScenName(n) { try { if (n) localStorage.setItem(WD_BASE_SCEN_KEY, n); else localStorage.removeItem(WD_BASE_SCEN_KEY); } catch (_) {} }
+// 시나리오의 설정 중 가정 항목(연금 수령·주택연금·건보·퇴직소득세율)만 현재 설정에 적용
+function _applyScenarioAssumptions(sa) {
+  const cp = v => (v && typeof v === 'object') ? JSON.parse(JSON.stringify(v)) : v;
+  ['my', 'wife'].forEach(who => {
+    const src = sa && sa[who]; if (!src || !appSettings[who]) return;
+    ['np', 'gp', 'sp'].forEach(k => { if (src[k] && typeof src[k] === 'object') appSettings[who][k] = { ...(appSettings[who][k] || {}), ...cp(src[k]) }; });
+    if (src.retireTaxRate != null) appSettings[who].retireTaxRate = src.retireTaxRate;
+  });
+  if (sa && sa.housing && typeof sa.housing === 'object') appSettings.housing = cp(sa.housing);
+  if (sa && sa.health && typeof sa.health === 'object') appSettings.health = { ...(appSettings.health || {}), ...cp(sa.health) };
+  saveAppSettings();
+}
 function loadWdScenario(idx) {
   const list = loadWdScenarios();
   const sc = list[idx];
@@ -18923,18 +19040,16 @@ function loadWdScenario(idx) {
   _wdSetBaseScenName(sc.name);
   if (sc.wdPlan) {
     wdPlan = { ...getWdDefaults(), ...sc.wdPlan };
-    saveWdPlan();
   } else if (sc.settings) {
     Object.assign(wdPlan, sc.settings);
-    saveWdPlan();
   }
-  if (sc.appSettings) {
-    const def = getDefaultAppSettings();
-    appSettings = { ...def, ...sc.appSettings };
-    appSettings.my   = _deepMergePersonCfg(def.my,   sc.appSettings.my);
-    appSettings.wife = _deepMergePersonCfg(def.wife,  sc.appSettings.wife);
-    saveAppSettings();
-  }
+  // 시나리오는 '가정'만 바꾼다 — 생년·배우자·사용 계좌 등 사실 정보는 현재 값 유지
+  if (sc.appSettings) _applyScenarioAssumptions(sc.appSettings);
+  wdPlan.myBirthYear    = appSettings.myBirthYear;
+  wdPlan.myBirthMonth   = appSettings.myBirthMonth;
+  wdPlan.wifeBirthYear  = appSettings.wifeBirthYear;
+  wdPlan.wifeBirthMonth = appSettings.wifeBirthMonth;
+  saveWdPlan();
   _wdSelectedScenIdx = idx;
   renderWdScenarioTable();
   loadWdFormValues();
