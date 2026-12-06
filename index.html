@@ -4527,7 +4527,7 @@ InputUX.ageProvider = function () {
   }
 })();
 
-const APP_VERSION = 'MyGP v0.820';
+const APP_VERSION = 'MyGP v0.821';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -16445,13 +16445,24 @@ async function setupStartNew() {
 async function _setupSaveCurrentIfUnsaved() {
   const list = loadWdScenarios();
   const cur = JSON.stringify({ ...getWdDefaults(), ...wdPlan });
-  if (list.some(sc => sc.wdPlan && JSON.stringify({ ...getWdDefaults(), ...sc.wdPlan }) === cur)) return false;
+  const curPlan = JSON.stringify(annualPlan || {});
+  const same = list.find(sc => sc.wdPlan && JSON.stringify({ ...getWdDefaults(), ...sc.wdPlan }) === cur
+    && (!sc.annualPlan || JSON.stringify(sc.annualPlan) === curPlan));
+  if (same) {
+    // 예전에 저장돼 적립계획이 빠진 시나리오: 지금 적립계획이 그 시나리오의 것이므로 채워 둔다
+    if (!same.annualPlan) {
+      same.annualPlan = _scenPlanSnap();
+      localStorage.setItem(WD_SCENARIO_KEY, JSON.stringify(list));
+      if (typeof scheduleBackendAutoSave === 'function') scheduleBackendAutoSave();
+    }
+    return false;
+  }
   const sim = await computeWithdrawalSim();
   const now = new Date();
   let name = `이전 설정 (${now.getMonth() + 1}/${now.getDate()})`;
   for (let k = 2; list.some(sc => sc.name === name); k++) name = `이전 설정 (${now.getMonth() + 1}/${now.getDate()}) ${k}`;
   list.push({ name, savedAt: `${now.getMonth() + 1}/${now.getDate()}`, wdPlan: { ...wdPlan },
-              appSettings: JSON.parse(JSON.stringify(appSettings)), metrics: sim ? computeWdMetrics(sim) : null });
+              appSettings: JSON.parse(JSON.stringify(appSettings)), annualPlan: _scenPlanSnap(), metrics: sim ? computeWdMetrics(sim) : null });
   localStorage.setItem(WD_SCENARIO_KEY, JSON.stringify(list));
   if (typeof scheduleBackendAutoSave === 'function') scheduleBackendAutoSave();
   return true;
@@ -16466,7 +16477,7 @@ async function _obSaveAsNewScenario() {
   const sim = await computeWithdrawalSim();
   const now = new Date();
   list.push({ name, savedAt: `${now.getMonth() + 1}/${now.getDate()}`, wdPlan: { ...wdPlan },
-              appSettings: JSON.parse(JSON.stringify(appSettings)), metrics: sim ? computeWdMetrics(sim) : null });
+              appSettings: JSON.parse(JSON.stringify(appSettings)), annualPlan: _scenPlanSnap(), metrics: sim ? computeWdMetrics(sim) : null });
   localStorage.setItem(WD_SCENARIO_KEY, JSON.stringify(list));
   _wdSetBaseScenName(name);
   _wdSelectedScenIdx = list.length - 1;
@@ -19059,6 +19070,7 @@ function _wdWriteScenario(name, overIdx) {
     savedAt: `${now.getMonth() + 1}/${now.getDate()}`,
     wdPlan: { ...wdPlan },
     appSettings: JSON.parse(JSON.stringify(appSettings)),
+    annualPlan: _scenPlanSnap(),
     metrics: computeWdMetrics(sim),
   };
   let idx;
@@ -19102,6 +19114,8 @@ let _wdDismissTimer = null;
 const WD_BASE_SCEN_KEY = 'mypm_wd_base_scen_v1';
 function _wdBaseScenName() { try { return localStorage.getItem(WD_BASE_SCEN_KEY) || ''; } catch (_) { return ''; } }
 function _wdSetBaseScenName(n) { try { if (n) localStorage.setItem(WD_BASE_SCEN_KEY, n); else localStorage.removeItem(WD_BASE_SCEN_KEY); } catch (_) {} }
+// 시나리오에 함께 저장하는 적립계획(월 적립 계획 목록) 사본
+function _scenPlanSnap() { return JSON.parse(JSON.stringify(annualPlan || { monthlyPlans: [] })); }
 // 시나리오의 설정 중 가정 항목(연금 수령·주택연금·건보·퇴직소득세율)만 현재 설정에 적용
 function _applyScenarioAssumptions(sa) {
   const cp = v => (v && typeof v === 'object') ? JSON.parse(JSON.stringify(v)) : v;
@@ -19142,6 +19156,15 @@ function loadWdScenario(idx) {
   }
   // 시나리오는 '가정'만 바꾼다 — 생년·배우자·사용 계좌 등 사실 정보는 현재 값 유지
   if (sc.appSettings) _applyScenarioAssumptions(sc.appSettings);
+  // 적립계획도 시나리오 것으로 (예전에 저장돼 없는 시나리오는 현재 적립계획 유지)
+  if (sc.annualPlan && typeof sc.annualPlan === 'object') {
+    annualPlan = JSON.parse(JSON.stringify(sc.annualPlan));
+    if (!Array.isArray(annualPlan.monthlyPlans)) annualPlan.monthlyPlans = [];
+    const prEl = document.getElementById('projRate');   // saveAnnualPlan 이 화면 값으로 수익률을 읽으므로 먼저 맞춤
+    if (prEl && annualPlan.projRate != null) prEl.value = annualPlan.projRate;
+    saveAnnualPlan();
+    try { renderMonthlyPlanList(); } catch (_) {}
+  }
   wdPlan.myBirthYear    = appSettings.myBirthYear;
   wdPlan.myBirthMonth   = appSettings.myBirthMonth;
   wdPlan.wifeBirthYear  = appSettings.wifeBirthYear;
@@ -19198,6 +19221,7 @@ function renderWdScenarioTable() {
       const yr = cfg.periods?.[0]?.startYear || cfg.startYear;
       sum = `<div class="wd-scen-sum">${sc.savedAt} 저장 · ${yr || '-'}년 시작 · 수익률 ${cfg.returnRate ?? '-'}%`
         + (m.survivabilityScore != null ? ` · 생존점수 ${f(m.survivabilityScore)} · 최저 ${f(m.minMonthlyNetManwon)}만/월 · 실효세율 ${m.effectiveTaxRate || 0}%` : '')
+        + (!sc.annualPlan ? `<br><span style="color:#d97706">⚠️ 예전에 저장돼 적립계획이 들어 있지 않습니다(현재 적립계획으로 계산). 적립계획을 맞춘 뒤 '현재 저장'으로 덮어쓰면 함께 저장됩니다.</span>` : '')
         + `</div>`;
     }
     wrap.innerHTML = _wdScenBarHtml(list) + sum;
