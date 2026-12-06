@@ -4527,7 +4527,7 @@ InputUX.ageProvider = function () {
   }
 })();
 
-const APP_VERSION = 'MyGP v0.818';
+const APP_VERSION = 'MyGP v0.819';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -15419,6 +15419,13 @@ function renderOnboardingStep() {
           <span class="ob-sim-val" id="obSimPct">-</span>
         </div>
         <div class="ob-progress-bar" style="margin-top:4px"><div class="ob-progress-fill" id="obSimBar" style="width:0%"></div></div>
+        <div id="obSimDrain" style="margin-top:10px;background:#f5f3ff;border:1px solid #ddd6fe;border-radius:10px;padding:9px 11px">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <span style="font-size:12px;color:#5b21b6;font-weight:600;cursor:help" onclick="obShowTip(obDrainTipText())" onmouseenter="obShowTip(obDrainTipText())" ontouchstart="obShowTip(obDrainTipText())">🔥 최대 소진 시 월 인출 가능액 ⓘ</span>
+            <span class="ob-sim-val" id="obSimDrainVal" style="color:#6d28d9">-</span>
+          </div>
+          <div id="obSimDrainSub" style="font-size:11.5px;color:#6b7280;margin-top:3px;line-height:1.5">-</div>
+        </div>
         <hr class="ob-sim-divider">
         <div class="ob-sim-section-title">목표 금액 산출 (4% 인출 룰)</div>
         <div class="ob-sim-calc-row" id="obSimBaseTarget">-</div>
@@ -16001,6 +16008,35 @@ function _obPlanMonthlyForYearKept(yr) {
     }, 0);
 }
 
+function obDrainTipText() {
+  const ea = _obData.endAge || 95;
+  return `은퇴 시점 예상 잔액을 계산 종료 나이(${ea}세)에 딱 0원이 되도록, 매달 같은 생활비(오늘 돈 가치)로 나눠 쓸 때의 최대 금액입니다. 공적연금·주택연금이 시작되면 그만큼 계좌에서 덜 꺼내 씁니다. `
+    + `세금·건강보험료를 빼기 전 금액이며, 정확한 실수령액은 다음 단계와 인출계획에서 확인하세요. `
+    + `위의 달성률은 원금을 오래 지키는 4% 룰(25년) 기준이라, 끝까지 다 쓰는 이 금액보다 보수적입니다.`;
+}
+// 최대 소진 월 인출액(만원/월, 현재가치·연금 포함·세전): 은퇴 시점 실질 잔액이 종료 나이에 0이 되는 최대 총생활비
+//  실질수익률 rr 로 연 단위 계산, 매년 초 인출(계좌 인출 = max(0, 총생활비 − 그해 연금))
+function obCalcDrainMonthly(realFVMil, rPct, infPct) {
+  const cy = new Date().getFullYear();
+  const by = _obData.myBirthYear || cy - 40;
+  const retireYr = by + (_obData.retireAge || 60);
+  const endYr = by + (_obData.endAge || 95);
+  const N = endYr - retireYr;
+  if (N <= 0) return null;
+  const rr = (1 + rPct / 100) / (1 + infPct / 100) - 1;
+  const pension = [];
+  for (let i = 0; i < N; i++) {
+    const y = retireYr + i; let m = 0;
+    ['myNP','myGP','mySP','wifeNP','wifeGP','wifeSP'].forEach(k => { const p = _obData[k]; if (p?.use && p.monthly > 0 && y >= (p.startYear || 99999)) m += p.monthly; });
+    const h = _obData.housing; if (h?.use && h.monthly > 0 && y >= (h.startYear || 99999)) m += h.monthly;
+    pension.push(m);   // 만원/월
+  }
+  const endBal = T => { let b = realFVMil * 100; for (let i = 0; i < N; i++) { b -= Math.max(0, T - pension[i]) * 12; b *= (1 + rr); } return b; };   // 만원
+  let lo = 0, hi = 100000;
+  if (endBal(lo) < 0) return { monthly: 0, N, endYr, pensionMax: Math.max(0, ...pension) };
+  for (let it = 0; it < 60; it++) { const mid = (lo + hi) / 2; if (endBal(mid) >= 0) lo = mid; else hi = mid; }
+  return { monthly: Math.floor(lo), N, endYr, pensionMax: Math.max(0, ...pension), pensionFirst: pension[0] || 0 };
+}
 function updateObSim() {
   const rPct  = Number(document.getElementById('ob_returnRate')?.value) || 7;
   const infPct = Number(document.getElementById('ob_inflationRate')?.value) || 2.2;
@@ -16072,6 +16108,22 @@ function updateObSim() {
   if (fvEl) fvEl.innerHTML = `· 명목 <strong>${obFmtKRW(nomFVMil)}</strong> / 실질 ${obFmtKRW(realFVMil)}`;
   if (penEl) penEl.textContent = pensionAnnual > 0 ? `· 공적연금 ${obFmtKRW(pensionAnnual)}/년` : '· 공적연금 없음';
   if (yrEl)  yrEl.textContent  = `은퇴까지 ${n}년`;
+  // 최대 소진 월 인출액 (달성률과 별도 기준)
+  const drain = obCalcDrainMonthly(realFVMil, rPct, infPct);
+  const dVal = document.getElementById('obSimDrainVal'), dSub = document.getElementById('obSimDrainSub');
+  if (dVal && dSub) {
+    if (!drain) { dVal.textContent = '-'; dSub.textContent = '계산 종료 나이가 은퇴 나이보다 커야 합니다.'; }
+    else {
+      const tgtM = Math.round((annualTarget || 0) * 100 / 12);
+      const diff = drain.monthly - tgtM;
+      dVal.textContent = `월 ${drain.monthly.toLocaleString('ko-KR')}만원`;
+      const cmp = tgtM > 0 ? (diff >= 0
+        ? `<span style="color:#059669;font-weight:700">목표 ${tgtM.toLocaleString('ko-KR')}만원보다 +${diff.toLocaleString('ko-KR')}만원</span>`
+        : `<span style="color:#d97706;font-weight:700">목표 ${tgtM.toLocaleString('ko-KR')}만원보다 −${(-diff).toLocaleString('ko-KR')}만원</span>`) : '';
+      const pen = drain.pensionMax > 0 ? ` · 연금 개시 후 공적·주택연금 최대 월 ${drain.pensionMax.toLocaleString('ko-KR')}만원 포함` : '';
+      dSub.innerHTML = `${_obData.endAge || 95}세(${drain.endYr}년)에 잔액 0 · ${drain.N}년간 · 현재가치·세전${pen}<br>${cmp}`;
+    }
+  }
 
   const ctx = document.getElementById('obSimChart');
   if (!ctx) return;
