@@ -4505,7 +4505,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.812';
+const APP_VERSION = 'MyGP v0.813';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -15030,9 +15030,7 @@ function renderOnboardingStep() {
     const age = _obData.retireAge || 60;
     const birthY = _obData.myBirthYear || (cy - 40);
     const retireYr = birthY + age;
-    const wAge = _obData.wifeRetireAge || 60;
     const wBirthY = _obData.wifeBirthYear || (cy - 40);
-    const wRetireYr = wBirthY + wAge;
     const initMonthly = Math.round((_obData.annualTarget || 60) * 100 / 12); // 百万원/년 → 万원/월
     const myBM = _obData.myBirthMonth || 1;
     const wifeBM = _obData.wifeBirthMonth || 1;
@@ -15048,12 +15046,6 @@ function renderOnboardingStep() {
       if (_obData.hasWife) { dflt('wifeNP', wifeNpDflt); dflt('wifeGP', wifeGpDflt); dflt('wifeSP', wifeGpDflt); }
       _obData._pensionDefaultsSet = true;
     }
-    const wifeRetireRow = _obData.hasWife ? `
-      <div class="ob-field-row">
-        <label>${_obData.wifeTitle||'배우자'} 은퇴 나이</label>
-        <button type="button" class="iux-ym-chip" id="ob_wifeRetireAgeChip" onclick="obOpenRetireAge('wife')"><span class="iux-ym-text">${wAge}세 → ${wRetireYr}년</span><span class="iux-ym-chev">›</span></button>
-        <input type="hidden" id="ob_wifeRetireAge" value="${wAge}">
-      </div>` : '';
     const isLv3 = getUserLevel() >= 3;
     const mkPensionRow = (key, label) => {
       const p = _obData[key] || { use:false, monthly:0, startYear:cy+7, startMonth:1 };
@@ -15110,11 +15102,10 @@ function renderOnboardingStep() {
       <div class="ob-title">은퇴 목표 🎯</div>
       <div class="ob-sub">목표를 입력하면 나중에 인출계획에 자동 반영됩니다.</div>
       <div class="ob-field-row">
-        <label>본인 은퇴 나이</label>
-        <button type="button" class="iux-ym-chip" id="ob_retireAgeChip" onclick="obOpenRetireAge('my')"><span class="iux-ym-text">${age}세 → ${retireYr}년</span><span class="iux-ym-chev">›</span></button>
-        <input type="hidden" id="ob_retireAge" value="${age}">
+        <label>은퇴 연도</label>
+        <button type="button" class="iux-ym-chip" id="ob_retireYearChip" onclick="obOpenRetireYear()"><span class="iux-ym-text">${obRetireYearText(retireYr)}</span><span class="iux-ym-chev">›</span></button>
+        <input type="hidden" id="ob_retireYear" value="${retireYr}" onchange="obUpdateRetireYear()">
       </div>
-      ${wifeRetireRow}
       <div class="ob-field-row">
         <label onmouseenter="obShowTip('인출 시뮬레이션을 본인 몇 세까지 계산할지 정합니다. 생존점수·잔액도 이 나이 기준입니다.')" ontouchstart="obShowTip('인출 시뮬레이션을 본인 몇 세까지 계산할지 정합니다. 생존점수·잔액도 이 나이 기준입니다.')" style="cursor:help">계산 종료 나이 ⓘ</label>
         <input type="text" inputmode="numeric" id="ob_endAge" value="${_obData.endAge || 95}" style="width:60px">세
@@ -15258,7 +15249,7 @@ function buildObSummaryItems(d) {
   const myAccStr   = (d.myAccIds   ||[]).map(id=>_lbls[id]||id).join(', ')||'없음';
   const wifeAccStr = (d.wifeAccIds ||[]).map(id=>_lbls[id]||id).join(', ')||'없음';
   const myInfo = `${d.myBirthYear||'-'}년생 → 은퇴 ${d.retireYr||'-'}년 (${d.retireAge||'-'}세) / 계좌 ${myAccStr}`;
-  const wifeRow = (d.hasWife && d.wifeBirthYear) ? `<div class="ob-summary-item"><span class="ob-summary-icon">👩</span><div><strong>${d.wifeTitle||'배우자'}</strong>: ${d.wifeBirthYear}년생 → 은퇴 ${d.wifeRetireYr||'-'}년 / 계좌 ${wifeAccStr}</div></div>` : '';
+  const wifeRow = (d.hasWife && d.wifeBirthYear) ? `<div class="ob-summary-item"><span class="ob-summary-icon">👩</span><div><strong>${d.wifeTitle||'배우자'}</strong>: ${d.wifeBirthYear}년생 → 은퇴 ${d.wifeRetireYr||'-'}년${d.wifeRetireYr ? ` (${d.wifeRetireYr - d.wifeBirthYear}세)` : ''} / 계좌 ${wifeAccStr}</div></div>` : '';
   const fvRow = (d.realFVMil != null) ? `<div class="ob-summary-item"><span class="ob-summary-icon">📈</span><div><strong>실질 예상잔액</strong>: ${d.realFVMil.toLocaleString('ko-KR')}백만원<br><span style="font-size:12px;color:var(--muted)">${d.pensionStr||''}포트폴리오 목표 ${d.portfolioNeedAnnual}백만원/년 × 25년 ≈ ${d.portfolioNeedTotal}백만원</span><br><span style="color:${(d.pct||0)>=100?'#059669':'#d97706'};font-weight:700">달성률 ${d.pct}%</span></div></div>` : '';
   return `<div class="ob-summary-item"><span class="ob-summary-icon">👤</span><div><strong>본인</strong>: ${myInfo}</div></div>${wifeRow}${d.extraItems||''}<div class="ob-summary-item"><span class="ob-summary-icon">🎯</span><div><strong>목표 인출</strong>: 연 ${((d.annualTarget||0)*1000000).toLocaleString('ko-KR')}원 (물가인상률 ${d.inflationRate||2.2}%)</div></div>${fvRow}`;
 }
@@ -15650,26 +15641,28 @@ async function _obRenderFinalSim() {
   });
 }
 
+// 은퇴 연도 칩 문구: "2033년 (본인 60세 · 아내 58세)"
+function obRetireYearText(yr) {
+  const cy = new Date().getFullYear();
+  const parts = [`${'본인'} ${yr - (_obData.myBirthYear || cy - 40)}세`];
+  if (_obData.hasWife && _obData.wifeBirthYear) parts.push(`${_obData.wifeTitle || '배우자'} ${yr - _obData.wifeBirthYear}세`);
+  return `${yr}년 (${parts.join(' · ')})`;
+}
+
 function obUpdateRetireYear() {
-  const age = parseInt(document.getElementById('ob_retireAge')?.value) || 60;
-  const birthY = _obData.myBirthYear || (new Date().getFullYear() - 40);
-  const chip = document.querySelector('#ob_retireAgeChip .iux-ym-text');
-  if (chip) chip.textContent = `${age}세 → ${birthY + age}년`;
+  const yr = parseInt(document.getElementById('ob_retireYear')?.value) || 0;
+  const chip = document.querySelector('#ob_retireYearChip .iux-ym-text');
+  if (chip && yr) chip.textContent = obRetireYearText(yr);
 }
 
-function obUpdateWifeRetireYear() {
-  const age = parseInt(document.getElementById('ob_wifeRetireAge')?.value) || 60;
-  const birthY = _obData.wifeBirthYear || (new Date().getFullYear() - 40);
-  const chip = document.querySelector('#ob_wifeRetireAgeChip .iux-ym-text');
-  if (chip) chip.textContent = `${age}세 → ${birthY + age}년`;
-}
-
-// 은퇴 나이 휠 피커 열기 (나이↔연도 동시 회전)
-function obOpenRetireAge(who) {
-  const isWife = who === 'wife';
-  const ageEl = document.getElementById(isWife ? 'ob_wifeRetireAge' : 'ob_retireAge');
-  const birthY = (isWife ? _obData.wifeBirthYear : _obData.myBirthYear) || (new Date().getFullYear() - 40);
-  if (window.InputUX) InputUX.openAgeFor(ageEl, { baseYear: birthY, minAge: 40, maxAge: 90, def: 60 });
+// 은퇴 연도 휠 피커 — 각 행에 본인·배우자 나이를 함께 표시
+function obOpenRetireYear() {
+  const el = document.getElementById('ob_retireYear');
+  const cy = new Date().getFullYear();
+  const myBY = _obData.myBirthYear || cy - 40;
+  const ages = [{ label: '본인', base: myBY }];
+  if (_obData.hasWife && _obData.wifeBirthYear) ages.push({ label: _obData.wifeTitle || '배우자', base: _obData.wifeBirthYear });
+  if (window.InputUX) InputUX.openYearFor(el, { ages, minYear: Math.min(cy, myBY + 40), maxYear: myBY + 80, def: myBY + 60 });
 }
 
 function obUpdateMonthly() {
@@ -15821,15 +15814,16 @@ function collectObStep(step) {
     }
   } else if (step === 3) {
     // 은퇴 목표
-    const age = parseInt(g('ob_retireAge')?.value) || 0;
-    if (!age || age < 40 || age > 80) { alert('은퇴 희망 나이를 입력해 주세요. (40~80세)'); return false; }
+    const ryr = parseInt(g('ob_retireYear')?.value) || 0;
+    const age = ryr - (_obData.myBirthYear || new Date().getFullYear() - 40);
+    if (!ryr || age < 40 || age > 80) { alert('은퇴 연도를 선택해 주세요. (본인 40~80세 사이)'); return false; }
     _obData.retireAge  = age;
-    _obData.startYear  = (_obData.myBirthYear || new Date().getFullYear() - 40) + age;
+    _obData.startYear  = ryr;
     _obData.annualTarget = (obReadAmt(g('ob_annualTarget')) || 500) * 12 / 100;  // 万원/월 → 百万원/년
     if (_obData.hasWife) {
-      const wAge = parseInt(g('ob_wifeRetireAge')?.value) || 60;
-      _obData.wifeRetireAge = wAge;
-      _obData.wifeStartYear = (_obData.wifeBirthYear || new Date().getFullYear() - 40) + wAge;
+      // 은퇴 연도는 하나 — 배우자도 같은 해에 은퇴
+      _obData.wifeRetireAge = ryr - (_obData.wifeBirthYear || new Date().getFullYear() - 40);
+      _obData.wifeStartYear = ryr;
     }
     const ea = parseInt(g('ob_endAge')?.value) || 95;
     if (ea < 70 || ea > 120) { alert('계산 종료 나이는 70~120세로 입력해 주세요.'); return false; }

@@ -211,7 +211,7 @@
 
   function updateTitle() {
     if (_st.mode === 'age') { _dp.querySelector('.iux-dp-tt').textContent = `${_st.age}세 → ${_st.baseYear + _st.age}년`; return; }
-    if (_st.mode === 'yr') { _dp.querySelector('.iux-dp-tt').textContent = _st.baseYear ? `${_st.year}년 (${_st.year - _st.baseYear}세)` : `${_st.year}년`; return; }
+    if (_st.mode === 'yr') { _dp.querySelector('.iux-dp-tt').textContent = yrAgeText(_st.year) ? `${_st.year}년 (${yrAgeText(_st.year)})` : `${_st.year}년`; return; }
     const y = _st.view === 'cal' ? _st.calY : _st.y;
     const m = _st.view === 'cal' ? _st.calM : _st.m;
     _dp.querySelector('.iux-dp-tt').textContent = `${y}년 ${m}월`;
@@ -261,7 +261,8 @@
     if (_st.mode === 'yr') {   // 연도(나이) 단일 휠 — 확정 시 연도만 기록
       const years = [];
       for (let y = _st.minYear; y <= _st.maxYear; y++) {
-        const ageHtml = _st.baseYear ? ('<span style="margin-left:16px;color:#94a3b8;font-weight:400">(' + (y - _st.baseYear) + '세)</span>') : '';
+        const at = yrAgeText(y);
+        const ageHtml = at ? ('<span style="margin-left:16px;color:#94a3b8;font-weight:400">(' + at + ')</span>') : '';
         years.push({ html: '<span>' + y + '년</span>' + ageHtml, val: y });
       }
       const col = buildCol(years, _st.year - _st.minYear, (i) => { _st.year = years[i].val; updateTitle(); });
@@ -297,6 +298,11 @@
   function rebuildDayCol(wheel) {
     const old = wheel.querySelector('.iux-dp-daycol');
     if (old) { const fresh = buildDayCol(); old.replaceWith(fresh); }
+  }
+  // 연도 휠의 나이 표기: opts.ages=[{label,base}] 가 있으면 "본인 60세 · 아내 58세", 없으면 baseYear 기준 "60세"
+  function yrAgeText(y) {
+    if (_st.ages && _st.ages.length) return _st.ages.filter((a) => a.base > 0).map((a) => (a.label ? a.label + ' ' : '') + (y - a.base) + '세').join(' · ');
+    return _st.baseYear ? (y - _st.baseYear) + '세' : '';
   }
   function clampDay() { const dim = daysInMonth(_st.y, _st.m); if (_st.d > dim) _st.d = dim; }
 
@@ -394,13 +400,13 @@
     openCommon('age');
   };
   // 연도 휠 — 각 행에 "{연도}년 ({연도-baseYear}세)" 표시. 확정 시 연도만 기록.
-  // opts: { baseYear(나이 표시용, 0이면 나이 숨김), minYear, maxYear, def }
+  // opts: { baseYear(나이 표시용, 0이면 나이 숨김), ages:[{label,base}](여러 사람 나이 동시 표시), minYear, maxYear, def }
   UX.openYearFor = function (yearEl, opts) {
     opts = opts || {};
     const minYear = opts.minYear || 2020, maxYear = opts.maxYear || 2100;
     let cur = parseInt(yearEl.value, 10); if (!cur) cur = opts.def || new Date().getFullYear();
     cur = Math.max(minYear, Math.min(maxYear, cur));
-    _st = { mode: 'yr', year: cur, minYear: minYear, maxYear: maxYear, baseYear: opts.baseYear || 0,
+    _st = { mode: 'yr', year: cur, minYear: minYear, maxYear: maxYear, baseYear: opts.baseYear || 0, ages: opts.ages || null,
             defYear: opts.def || cur, target: { type: 'yr', yearEl } };
     openCommon('yr');
   };
