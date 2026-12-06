@@ -4527,7 +4527,7 @@ InputUX.ageProvider = function () {
   }
 })();
 
-const APP_VERSION = 'MyGP v0.817';
+const APP_VERSION = 'MyGP v0.818';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -16332,6 +16332,11 @@ function openSetupScreen(fromSettings) {
 }
 function closeSetupScreen() {
   document.getElementById('setupScreen').classList.remove('open');
+  // 시작하기 화면에서 시나리오를 추가·변경했을 수 있으니, 인출계획 화면이 열려 있으면 다시 계산
+  if (document.getElementById('panel-withdrawal')?.classList.contains('active') && typeof renderWithdrawalPlan === 'function') {
+    try { loadWdFormValues(); loadQuickWdValues(); } catch (_) {}
+    renderWithdrawalPlan();
+  }
   if (_setupOpenedFromSettings) {
     _setupOpenedFromSettings = false;
     openSettingsModal();
@@ -16391,7 +16396,8 @@ function setupGoWdScenarios(openSave) {
   _setupOpenedFromSettings = false;   // 닫을 때 설정창을 다시 열지 않음
   closeSetupScreen();
   if (document.getElementById('settingsModal')?.classList.contains('open') && typeof closeSettingsModal === 'function') closeSettingsModal();
-  if (typeof switchTab === 'function') switchTab('withdrawal');
+  // 탭 전환만 하면 그래프·표가 예전 계산 결과로 남는다 → 인출계획을 다시 계산·렌더
+  if (typeof openWithdrawalModal === 'function') openWithdrawalModal(); else if (typeof switchTab === 'function') switchTab('withdrawal');
   setTimeout(() => {
     document.getElementById('wdScenarioWrap')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
     if (openSave) promptSaveWdScenario();
