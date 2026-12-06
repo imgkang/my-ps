@@ -1851,6 +1851,13 @@ registerMobileTooltipDismiss();
   .edc-btn.on { background:var(--primary); border-color:var(--primary); color:#fff; font-weight:700; }
   /* 시작하기 마법사 - 전체화면 (카카오 설정 스타일) */
   .ob-fs { position:fixed; inset:0; background:#fff; z-index:1100; display:none; flex-direction:column; }
+  #testModeBar { position:fixed; left:0; right:0; top:0; z-index:100001; height:calc(30px + env(safe-area-inset-top)); padding:env(safe-area-inset-top) 10px 0; box-sizing:border-box;
+    background:#7c3aed; color:#fff; font-size:12px; font-weight:600; display:flex; align-items:center; justify-content:center; gap:10px; }
+  #testModeBar span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #testModeBar button { flex:none; border:none; background:#fff; color:#6d28d9; font-weight:700; font-size:12px; border-radius:999px; padding:3px 10px; cursor:pointer; }
+  body.testmode { padding-top:30px; }
+  body.testmode header { top:30px; }
+  body.testmode .ob-fs, body.testmode .settings-fs { top:calc(30px + env(safe-area-inset-top)) !important; }
   .ob-fs.open { display:flex; }
   .ob-fs-topbar { display:flex; align-items:center; height:52px; padding:0 6px; border-bottom:1px solid var(--border); flex-shrink:0; }
   .ob-fs-back { width:44px; height:44px; font-size:30px; line-height:1; background:none; border:none; color:var(--text); cursor:pointer; padding:0; }
@@ -2983,6 +2990,9 @@ registerMobileTooltipDismiss();
           </button>
           <button class="btn-secondary" style="padding:11px 0;font-size:14px;border-radius:12px" onclick="openBackupModal()">
             🗄️ 전체 데이터 백업 · 불러오기
+          </button>
+          <button class="btn-secondary" id="setupTestModeBtn" style="padding:11px 0;font-size:14px;border-radius:12px;border-color:#c4b5fd;color:#6d28d9" onclick="isTestMode() ? endTestMode() : startTestMode()">
+            🧪 테스트 모드 <span style="font-size:12px;font-weight:500;opacity:.85">(데이터를 보관하고 빈 상태에서 체험)</span>
           </button>
         </div>
 
@@ -4514,7 +4524,7 @@ InputUX.ageProvider = function () {
   }
 })();
 
-const APP_VERSION = 'MyGP v0.814';
+const APP_VERSION = 'MyGP v0.815';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -4616,6 +4626,7 @@ async function renderServerBackups() {
   }).join('');
 }
 async function createServerBackup() {
+  if (_tmBlock('서버 백업')) return;
   if (!_srvBkAuthed()) { alert('먼저 로그인하세요.'); return; }
   const name = (document.getElementById('srvBkName')?.value || '').trim() || _srvBkDefaultName();
   try {
@@ -4638,6 +4649,7 @@ async function deleteServerBackup(id) {
   renderServerBackups();
 }
 async function restoreServerBackup(id) {
+  if (_tmBlock('백업 불러오기')) return;
   const it = (_srvBackups?.items || []).find(x => x.id === id);
   const when = it ? new Date(it.createdAt).toLocaleString('ko-KR') : '';
   if (!confirm(`'${it ? it.name : '백업'}' (${when}) 시점으로 전체 데이터를 불러옵니다.\n\n현재 데이터는 이 기기 자동 백업에 남고, 모든 기기의 데이터가 백업 시점으로 바뀝니다. 계속할까요?`)) return;
@@ -4659,6 +4671,118 @@ async function restoreServerBackup(id) {
   }
 }
 function closeBackupModal() { document.getElementById('backupModal').classList.remove('open'); }
+
+// ── 🧪 테스트 모드 ─────────────────────────────────────────────────────────
+// 실제 데이터를 통째로 보관해 두고 빈 상태에서 체험(생년·잔액을 바꿔 새로 시작 등).
+//  - 시작: 현재 localStorage 전체를 기기(IndexedDB)에 스냅샷 + (로그인 시) 서버 백업 1개 → 데이터 비움
+//  - 진행 중: 서버 동기화(저장·불러오기)·서버 선계산 스냅샷 사용을 모두 중단 → 서버의 실제 데이터는 그대로
+//  - 종료: 스냅샷으로 정확히 복원(테스트 중 만든 데이터는 모두 버림)
+const TESTMODE_KEY = 'mypm_testmode_v1';
+function isTestMode() { try { return !!localStorage.getItem(TESTMODE_KEY); } catch (_) { return false; } }
+function _testModeInfo() { try { return JSON.parse(localStorage.getItem(TESTMODE_KEY) || 'null'); } catch (_) { return null; } }
+function _tmIdb(mode, fn) {
+  return new Promise((resolve, reject) => {
+    if (!window.indexedDB) { reject(new Error('IndexedDB 미지원')); return; }
+    const req = indexedDB.open('mypm-testmode', 1);
+    req.onupgradeneeded = () => { req.result.createObjectStore('snap'); };
+    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const db = req.result;
+      const tx = db.transaction('snap', mode);
+      const r = fn(tx.objectStore('snap'));
+      tx.oncomplete = () => { db.close(); resolve(r && 'result' in r ? r.result : undefined); };
+      tx.onerror = () => { db.close(); reject(tx.error); };
+      tx.onabort = () => { db.close(); reject(tx.error || new Error('abort')); };
+    };
+  });
+}
+// 테스트 모드에서 비우지 않는 키(로그인·기기 설정·백업·테스트모드 표시 자체)
+const _TM_KEEP = new Set([TESTMODE_KEY, LOCAL_BACKUPS_KEY, 'mypm_auth_token', 'drive_token_v2', 'drive_user_hint', 'google_login_done', 'mypm_synced_version', 'mypm_autosave_v1']);
+function _tmDataKeys() {
+  const ks = [];
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i);
+    if (k && !_TM_KEEP.has(k) && _BACKUP_KEY_RE.test(k)) ks.push(k);
+  }
+  return ks;
+}
+async function startTestMode() {
+  if (isTestMode()) { alert('이미 테스트 모드입니다.'); return; }
+  if (!confirm('🧪 테스트 모드를 시작합니다.\n\n• 지금의 모든 데이터(계좌·입금·기록·설정·시나리오)를 안전하게 보관하고 빈 상태에서 시작합니다.\n• 테스트 중에는 서버와 동기화하지 않습니다(다른 기기·서버의 실제 데이터는 그대로).\n• 「테스트 종료」를 누르면 시작 전 상태로 정확히 되돌아갑니다. 테스트 중 입력한 내용은 사라집니다.\n\n계속할까요?')) return;
+  const snap = {};
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i);
+    if (k && k !== TESTMODE_KEY && k !== LOCAL_BACKUPS_KEY) snap[k] = localStorage.getItem(k);
+  }
+  let idbOk = false, srvId = null;
+  try {
+    await _tmIdb('readwrite', st => st.put({ ts: Date.now(), v: (typeof APP_VERSION !== 'undefined' ? APP_VERSION : ''), data: snap }, 'current'));
+    const back = await _tmIdb('readonly', st => st.get('current'));
+    idbOk = !!(back && back.data && Object.keys(back.data).length === Object.keys(snap).length);
+  } catch (e) { console.warn('[testmode] IndexedDB 스냅샷 실패', e); }
+  if (_srvBkAuthed()) {
+    try {
+      const d = new Date(), p = n => String(n).padStart(2, '0');
+      const r = await MyPMApi.request('/api/backups', { method: 'POST', auth: true,
+        json: { name: `🧪 테스트 모드 시작 전 ${d.getMonth() + 1}/${d.getDate()} ${p(d.getHours())}:${p(d.getMinutes())}`, bundle: buildDriveBundle(), appVer: (typeof APP_VERSION !== 'undefined' ? APP_VERSION : '') } });
+      srvId = (r && r.data && (r.data.item && r.data.item.id || r.data.id)) || null;
+    } catch (e) { console.warn('[testmode] 서버 백업 실패', e); }
+  }
+  if (!idbOk && !srvId) { alert('데이터를 보관하지 못해 테스트 모드를 시작할 수 없습니다.\n(기기 저장소·서버 백업 모두 실패)'); return; }
+  if (!idbOk && !confirm('기기 보관에 실패해 서버 백업으로만 보관했습니다.\n종료 시 서버 백업에서 복원합니다(온라인 필요). 계속할까요?')) return;
+  const lvl = appSettings && appSettings.userLevel;
+  if (window._mypmAutoSaveTimer) { clearTimeout(window._mypmAutoSaveTimer); window._mypmAutoSaveTimer = null; }
+  localStorage.setItem(TESTMODE_KEY, JSON.stringify({ startedAt: Date.now(), idb: idbOk, srvBackupId: srvId }));
+  _tmDataKeys().forEach(k => localStorage.removeItem(k));
+  // 수준 선택 화면이 다시 뜨지 않게 사용 수준만 이어간다
+  if (lvl) localStorage.setItem(APP_SETTINGS_KEY, JSON.stringify({ userLevel: lvl }));
+  window.__derivedSnapshot = null;
+  sessionStorage.setItem('open_onboarding', '1');
+  setTimeout(() => { try { location.replace(location.href); } catch (_) { location.reload(); } }, 60);
+}
+async function endTestMode() {
+  const info = _testModeInfo();
+  if (!info) return;
+  if (!confirm('테스트를 종료하고 시작 전 데이터로 되돌릴까요?\n테스트 중 입력한 내용은 모두 사라집니다.')) return;
+  let snap = null;
+  try { snap = await _tmIdb('readonly', st => st.get('current')); } catch (e) { console.warn('[testmode] 스냅샷 읽기 실패', e); }
+  if (snap && snap.data) {
+    _tmDataKeys().forEach(k => localStorage.removeItem(k));
+    Object.keys(snap.data).forEach(k => { try { localStorage.setItem(k, snap.data[k]); } catch (_) {} });
+    localStorage.removeItem(TESTMODE_KEY);
+    try { await _tmIdb('readwrite', st => st.delete('current')); } catch (_) {}
+  } else if (info.srvBackupId && _srvBkAuthed()) {
+    try {
+      const r = await MyPMApi.request('/api/backups/' + info.srvBackupId, { auth: true });
+      const data = typeof r.data === 'string' ? JSON.parse(r.data) : r.data;
+      if (!data || typeof data !== 'object') throw new Error('백업 내용을 읽을 수 없습니다');
+      localStorage.removeItem(TESTMODE_KEY);
+      _applyImportData(data);
+    } catch (e) { alert('복원 실패: ' + (e && e.message ? e.message : e) + '\n온라인 상태에서 다시 시도하세요. (테스트 모드 유지)'); return; }
+  } else {
+    alert('보관된 데이터를 찾을 수 없습니다.' + (info.srvBackupId ? '\n로그인·온라인 상태에서 다시 시도하세요.' : '') + ' (테스트 모드 유지)');
+    return;
+  }
+  setTimeout(() => { try { location.replace(location.href); } catch (_) { location.reload(); } }, 60);
+}
+// 테스트 모드 중 서버와 주고받는 동작을 막을 때 쓰는 공통 안내
+function _tmBlock(what) {
+  if (!isTestMode()) return false;
+  alert(`🧪 테스트 모드에서는 ${what}을(를) 할 수 없습니다.\n상단의 「테스트 종료」로 원래 데이터로 돌아간 뒤 이용하세요.`);
+  return true;
+}
+function renderTestModeBar() {
+  const on = isTestMode();
+  document.body.classList.toggle('testmode', on);
+  let bar = document.getElementById('testModeBar');
+  if (!on) { if (bar) bar.remove(); return; }
+  if (!bar) {
+    bar = document.createElement('div');
+    bar.id = 'testModeBar';
+    bar.innerHTML = '<span>🧪 테스트 모드 · 실제 데이터는 보관 중 (서버 동기화 중단)</span><button type="button" onclick="endTestMode()">종료·복원</button>';
+    document.body.appendChild(bar);
+  }
+}
 function renderBackupList() {
   const wrap = document.getElementById('backupList');
   if (!wrap) return;
@@ -4740,6 +4864,7 @@ document.addEventListener('DOMContentLoaded', () => {
   recordVisitDay();
   applyUserLevel();          // body.lvl-N 적용 + 자동추천 배너 평가
   if (window.EngageTracker) EngageTracker.init();  // 능동 참여도 수집 시작
+  renderTestModeBar();       // 🧪 테스트 모드 표시줄
   maybeShowOnboarding();     // 신규 설치 시 수준 선택 1회
   if (typeof applyWithdrawalTabVisibility === 'function') applyWithdrawalTabVisibility();
   // 시작하기 마법사 자동 실행
@@ -21886,6 +22011,7 @@ function isBundleEmpty(b) {
 }
 
 async function driveSave() {
+  if (_tmBlock('Drive 저장')) return;
   if (!driveAccessToken) { driveSignIn(); return; }
   setDriveStatus('loading', '⏳ Drive에 저장 중...');
   try {
@@ -21920,6 +22046,7 @@ async function driveSave() {
 }
 
 async function driveLoad() {
+  if (_tmBlock('Drive 불러오기')) return;
   if (!driveAccessToken) { driveSignIn(); return; }
   setDriveStatus('loading', '⏳ Drive에서 불러오는 중...');
   try {
@@ -22167,6 +22294,7 @@ const DERIVED_CACHE_KEY = 'mypm_derived_v1';
 // 늦게 도착한 옛 응답(예: 시작 시 GET 이 저장 직후 PUT 응답보다 늦게 옴)이 새 스냅샷을 덮지 않게
 // dataVersion·pricedAt 이 더 오래된 스냅샷은 버린다. 반환: 캐시에 반영했으면 true.
 function cacheDerived(snap) {
+  if (isTestMode()) return false;
   if (!snap) return false;
   try {
     const cur = getCachedDerived();
@@ -22193,6 +22321,7 @@ function _derivedVersionMismatch(snap) {
   return localVer != null && snap && String(snap.dataVersion) !== String(localVer);
 }
 function getCachedDerived() {
+  if (isTestMode()) return null;   // 서버 선계산 스냅샷은 실제 데이터 기준 → 테스트 중 미사용
   if (window.__derivedSnapshot) return window.__derivedSnapshot;
   try { return JSON.parse(localStorage.getItem(DERIVED_CACHE_KEY) || 'null'); } catch (_) { return null; }
 }
@@ -22243,6 +22372,7 @@ function applyServerPricesToHoldings() {
 }
 // 서버에서 최신 파생 스냅샷을 받아 캐시(최선노력, 비차단). 받은 즉시 행별 가격 페인트.
 async function refreshDerivedCache() {
+  if (isTestMode()) return null;
   if (!(window.MyPMApi && MyPMApi.isAuthenticated() && typeof MyPMApi.getDerived === 'function')) return null;
   try {
     const d = await MyPMApi.getDerived();
@@ -22286,6 +22416,7 @@ window.MyPMDerived = { get: getCachedDerived, refresh: refreshDerivedCache, star
 
 // 수동 저장 — silent=true 면 자동저장(조용한 모드), force=true 면 충돌 무시하고 덮어쓰기
 async function backendSave(silent, force) {
+  if (isTestMode()) { if (!silent) setBackendStatus('error', '🧪 테스트 모드 — 서버 저장 중단'); return; }
   if (!(window.MyPMApi && MyPMApi.isAuthenticated())) { if (!silent) setBackendStatus('error', '먼저 로그인하세요'); return; }
   if (!silent) setBackendStatus('loading', '⏳ 백엔드에 저장 중...');
   try {
@@ -22338,6 +22469,7 @@ async function backendSave(silent, force) {
 
 // 수동 불러오기 — driveLoad 와 동일 패턴
 async function backendLoad() {
+  if (_tmBlock('서버 불러오기')) return;
   if (!(window.MyPMApi && MyPMApi.isAuthenticated())) { setBackendStatus('error', '먼저 로그인하세요'); return; }
   setBackendStatus('loading', '⏳ 백엔드에서 불러오는 중...');
   try {
@@ -22359,6 +22491,7 @@ async function backendLoad() {
 }
 
 async function backendAutoLoadOnLogin() {
+  if (isTestMode()) return;
   setBackendStatus('loading', '⏳ 데이터 불러오는 중...');
   try {
     const res = await MyPMApi.getBundle();
@@ -22389,6 +22522,7 @@ function toggleAutoSave(on) {
 // 버튼 저장(현금조정 등)은 거의 즉시 저장→서버 재계산→재렌더(backendSave)되도록 짧게 유지.
 function scheduleBackendAutoSave() {
   try {
+    if (isTestMode()) return;   // 테스트 모드: 서버 자동저장 중단
     window._mypmDirty = true; // 데이터 변경 표시 — 자동저장 토글과 무관하게 추적(갱신 시 flush 용)
     if (!window._appReady) return; // 초기 동기화 완료 전에는 자동저장 금지(빈/오래된 데이터 업로드 방지)
     if (localStorage.getItem('mypm_autosave_v1') !== '1') return;
@@ -22404,6 +22538,7 @@ function scheduleBackendAutoSave() {
 // 시작 시 자동 불러오기 — 다른 기기에서 저장한 최신본이 있으면 반영 후 새로고침.
 // 미인증/오프라인/이미 최신이면 조용히 skip (앱은 localStorage 캐시로 정상 동작).
 async function syncPullOnStartup() {
+  if (isTestMode()) return;   // 테스트 모드: 서버 실제 데이터를 내려받지 않음
   try { if (window.MyPMApi && !MyPMApi.isConfigured()) MyPMApi.configure({ baseUrl: location.origin }); } catch (_) {}
   if (!(window.MyPMApi && MyPMApi.isConfigured() && MyPMApi.isAuthenticated())) return;
   // 토큰 자동 갱신(슬라이딩 세션): 만료까지 10일 미만 남았으면 조용히 새 30일 토큰으로 교체.
