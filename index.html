@@ -4527,7 +4527,7 @@ InputUX.ageProvider = function () {
   }
 })();
 
-const APP_VERSION = 'MyGP v0.817';
+const APP_VERSION = 'MyGP v0.820';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -15419,6 +15419,13 @@ function renderOnboardingStep() {
           <span class="ob-sim-val" id="obSimPct">-</span>
         </div>
         <div class="ob-progress-bar" style="margin-top:4px"><div class="ob-progress-fill" id="obSimBar" style="width:0%"></div></div>
+        <div id="obSimDrain" style="margin-top:10px;background:#f5f3ff;border:1px solid #ddd6fe;border-radius:10px;padding:9px 11px">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <span style="font-size:12px;color:#5b21b6;font-weight:600;cursor:help" onclick="obShowTip(obDrainTipText())" onmouseenter="obShowTip(obDrainTipText())" ontouchstart="obShowTip(obDrainTipText())">🔥 최대 소진 시 월 인출 가능액 ⓘ</span>
+            <span class="ob-sim-val" id="obSimDrainVal" style="color:#6d28d9">-</span>
+          </div>
+          <div id="obSimDrainSub" style="font-size:11.5px;color:#6b7280;margin-top:3px;line-height:1.5">-</div>
+        </div>
         <hr class="ob-sim-divider">
         <div class="ob-sim-section-title">목표 금액 산출 (4% 인출 룰)</div>
         <div class="ob-sim-calc-row" id="obSimBaseTarget">-</div>
@@ -16001,6 +16008,66 @@ function _obPlanMonthlyForYearKept(yr) {
     }, 0);
 }
 
+function obDrainTipText() {
+  const ea = _obData.endAge || 95;
+  return `연금 계좌를 계산 종료 나이(${ea}세)에 딱 0원이 되도록, 매달 같은 생활비(오늘 돈 가치)로 나눠 쓸 때 쓸 수 있는 최대 금액입니다. `
+    + `인출계획의 '소진 최대'와 같은 계산으로, 세금·건강보험료를 뺀 세후 실수령 기준이며 공적연금·주택연금을 포함합니다(연금이 시작되면 그만큼 계좌에서 덜 꺼냅니다). `
+    + `위의 달성률은 원금을 오래 지키는 4% 룰(25년) 기준이라, 끝까지 다 쓰는 이 금액보다 보수적입니다.`;
+}
+// 최대 소진 월 인출액(만원/월, 현재가치·연금 포함·세전): 은퇴 시점 실질 잔액이 종료 나이에 0이 되는 최대 총생활비
+//  실질수익률 rr 로 연 단위 계산, 매년 초 인출(계좌 인출 = max(0, 총생활비 − 그해 연금))
+function obCalcDrainMonthly(realFVMil, rPct, infPct) {
+  const cy = new Date().getFullYear();
+  const by = _obData.myBirthYear || cy - 40;
+  const retireYr = by + (_obData.retireAge || 60);
+  const endYr = by + (_obData.endAge || 95);
+  const N = endYr - retireYr;
+  if (N <= 0) return null;
+  const rr = (1 + rPct / 100) / (1 + infPct / 100) - 1;
+  const pension = [];
+  for (let i = 0; i < N; i++) {
+    const y = retireYr + i; let m = 0;
+    ['myNP','myGP','mySP','wifeNP','wifeGP','wifeSP'].forEach(k => { const p = _obData[k]; if (p?.use && p.monthly > 0 && y >= (p.startYear || 99999)) m += p.monthly; });
+    const h = _obData.housing; if (h?.use && h.monthly > 0 && y >= (h.startYear || 99999)) m += h.monthly;
+    pension.push(m);   // 만원/월
+  }
+  const endBal = T => { let b = realFVMil * 100; for (let i = 0; i < N; i++) { b -= Math.max(0, T - pension[i]) * 12; b *= (1 + rr); } return b; };   // 만원
+  let lo = 0, hi = 100000;
+  if (endBal(lo) < 0) return { monthly: 0, N, endYr, pensionMax: Math.max(0, ...pension) };
+  for (let it = 0; it < 60; it++) { const mid = (lo + hi) / 2; if (endBal(mid) >= 0) lo = mid; else hi = mid; }
+  return { monthly: Math.floor(lo), N, endYr, pensionMax: Math.max(0, ...pension), pensionFirst: pension[0] || 0 };
+}
+let _obDrainTimer = null, _obDrainSeq = 0, _obDrainFallback = null;
+async function _obUpdateDrainSrv() {
+  const dVal = document.getElementById('obSimDrainVal'), dSub = document.getElementById('obSimDrainSub');
+  if (!dVal || !dSub) return;
+  const seq = ++_obDrainSeq;
+  const fb = _obDrainFallback || {};
+  const tgtM = fb.tgtM || 0;
+  const by = _obData.myBirthYear || (new Date().getFullYear() - 40);
+  const ea = _obData.endAge || 95, endYr = by + ea;
+  if (endYr <= (_obData.startYear || 0)) { dVal.textContent = '-'; dSub.textContent = '계산 종료 나이가 은퇴 나이보다 커야 합니다.'; return; }
+  dVal.textContent = '계산 중…';
+  const cmpHtml = v => tgtM > 0 ? (v >= tgtM
+    ? `<span style="color:#059669;font-weight:700">목표 ${tgtM.toLocaleString('ko-KR')}만원보다 +${(v - tgtM).toLocaleString('ko-KR')}만원</span>`
+    : `<span style="color:#d97706;font-weight:700">목표 ${tgtM.toLocaleString('ko-KR')}만원보다 −${(tgtM - v).toLocaleString('ko-KR')}만원</span>`) : '';
+  let res = null;
+  try { res = await _obPreviewSim({ drain: true }); } catch (_) {}
+  if (seq !== _obDrainSeq) return;   // 더 새 계산이 시작됨
+  const d = res && res.sim && Array.isArray(res.sim.drainSolved) ? res.sim.drainSolved[0] : null;
+  if (d && typeof d.total === 'number') {
+    const v = Math.round(d.total);
+    dVal.textContent = `월 ${v.toLocaleString('ko-KR')}만원`;
+    const split = (_obData.hasWife && typeof d.wife === 'number') ? ` · ${_obData.wifeTitle || '배우자'} 몫 ${Math.round(d.wife).toLocaleString('ko-KR')}만원 포함` : '';
+    dSub.innerHTML = `${ea}세(${endYr}년)에 계좌 잔액 0 · <b>세후</b>(세금·건보료 제외)·현재가치 · 공적·주택연금 포함${split}<br>${cmpHtml(v)}`;
+  } else {
+    // 서버 계산 불가(오프라인·미로그인): 세전 단순 추정
+    const est = (fb.realFVMil != null) ? obCalcDrainMonthly(fb.realFVMil, fb.rPct, fb.infPct) : null;
+    if (!est) { dVal.textContent = '-'; dSub.textContent = '로그인·온라인 상태에서 계산됩니다.'; return; }
+    dVal.textContent = `약 월 ${est.monthly.toLocaleString('ko-KR')}만원`;
+    dSub.innerHTML = `⚠️ 서버에 연결할 수 없어 <b>세전 단순 추정</b>입니다(세금·건보료 미반영). ${ea}세(${est.endYr}년)에 잔액 0 · 현재가치 · 공적·주택연금 포함<br>${cmpHtml(est.monthly)}`;
+  }
+}
 function updateObSim() {
   const rPct  = Number(document.getElementById('ob_returnRate')?.value) || 7;
   const infPct = Number(document.getElementById('ob_inflationRate')?.value) || 2.2;
@@ -16072,6 +16139,10 @@ function updateObSim() {
   if (fvEl) fvEl.innerHTML = `· 명목 <strong>${obFmtKRW(nomFVMil)}</strong> / 실질 ${obFmtKRW(realFVMil)}`;
   if (penEl) penEl.textContent = pensionAnnual > 0 ? `· 공적연금 ${obFmtKRW(pensionAnnual)}/년` : '· 공적연금 없음';
   if (yrEl)  yrEl.textContent  = `은퇴까지 ${n}년`;
+  // 최대 소진 월 인출액 (달성률과 별도 기준) — 인출계획과 같은 서버 계산(세후), 입력이 멈춘 뒤 계산
+  _obDrainFallback = { realFVMil, rPct, infPct, tgtM: Math.round((annualTarget || 0) * 100 / 12) };
+  clearTimeout(_obDrainTimer);
+  _obDrainTimer = setTimeout(_obUpdateDrainSrv, 500);
 
   const ctx = document.getElementById('obSimChart');
   if (!ctx) return;
@@ -16263,16 +16334,32 @@ function _obApplyToGlobals() {
 
 // 완료 화면 미리보기: 마법사 입력을 잠시 적용해 실제 인출 시뮬레이션을 돌리고 원래 설정으로 되돌린다
 let _obPreviewPromise = null;
-function _obPreviewSim() {
-  const pr = (_obPreviewPromise || Promise.resolve()).catch(() => {}).then(_obPreviewSimRun);
+function _obPreviewSim(opts) {
+  const pr = (_obPreviewPromise || Promise.resolve()).catch(() => {}).then(() => _obPreviewSimRun(opts));
   _obPreviewPromise = pr;
   pr.finally(() => { if (_obPreviewPromise === pr) _obPreviewPromise = null; });
   return pr;
 }
-async function _obPreviewSimRun() {
+// opts.drain: 인출 구간을 '소진 최대'(종료 나이까지) 하나로 바꿔 세후 최대 인출액을 구한다
+async function _obPreviewSimRun(opts) {
+  opts = opts || {};
   const snapAS = JSON.stringify(appSettings), snapWP = JSON.stringify(wdPlan), snapSim = _lastWdSim;
+  // 마법사에 입력한 잔액(아직 미반영)도 계산에 쓰도록 임시 반영 → 끝나면 원복(서버 자동저장 차단)
+  const applyBal = !_obData.skipBasics;
+  const lsKeys = [DEPOSITS_KEY, MONTHLY_RECORDS_KEY, CASH_ACCOUNTS_KEY];
+  const snapLS = lsKeys.map(k => localStorage.getItem(k));
+  const snapDep = JSON.stringify(depositData), snapRec = JSON.stringify(monthlyRecords), snapCash = JSON.stringify(cashAccounts);
+  const snapBase = JSON.stringify(_obData._baseBal || {});
+  window._obPreviewing = true;
   try {
     _obApplyToGlobals();
+    if (applyBal) obApplyBalances();
+    if (opts.drain) {
+      const by = _obData.myBirthYear || (new Date().getFullYear() - 40);
+      wdPlan.periods = [{ startYear: _obData.startYear, type: 'drain', drainYear: by + (_obData.endAge || 95), totalAmount: 0,
+        myAmount: 0, wifeAmount: 0, wifeContrib: _obData.hasWife ? 'ratio' : 'fixed', wifeRatio: 50, pct: 4,
+        publicPensionMode: 'include', _v2: true }];
+    }
     _lastWdSim = null;   // 오프라인 시 옛 결과를 돌려주지 않도록
     const sim = await computeWithdrawalSim();
     return sim ? { sim, metrics: computeWdMetrics(sim) } : null;
@@ -16283,6 +16370,10 @@ async function _obPreviewSimRun() {
     appSettings = JSON.parse(snapAS);
     wdPlan = JSON.parse(snapWP);
     _lastWdSim = snapSim;
+    depositData = JSON.parse(snapDep); monthlyRecords = JSON.parse(snapRec); cashAccounts = JSON.parse(snapCash);
+    _obData._baseBal = JSON.parse(snapBase);
+    lsKeys.forEach((k, i) => { try { if (snapLS[i] == null) localStorage.removeItem(k); else localStorage.setItem(k, snapLS[i]); } catch (_) {} });
+    window._obPreviewing = false;
   }
 }
 
@@ -16332,6 +16423,11 @@ function openSetupScreen(fromSettings) {
 }
 function closeSetupScreen() {
   document.getElementById('setupScreen').classList.remove('open');
+  // 시작하기 화면에서 시나리오를 추가·변경했을 수 있으니, 인출계획 화면이 열려 있으면 다시 계산
+  if (document.getElementById('panel-withdrawal')?.classList.contains('active') && typeof renderWithdrawalPlan === 'function') {
+    try { loadWdFormValues(); loadQuickWdValues(); } catch (_) {}
+    renderWithdrawalPlan();
+  }
   if (_setupOpenedFromSettings) {
     _setupOpenedFromSettings = false;
     openSettingsModal();
@@ -16391,7 +16487,8 @@ function setupGoWdScenarios(openSave) {
   _setupOpenedFromSettings = false;   // 닫을 때 설정창을 다시 열지 않음
   closeSetupScreen();
   if (document.getElementById('settingsModal')?.classList.contains('open') && typeof closeSettingsModal === 'function') closeSettingsModal();
-  if (typeof switchTab === 'function') switchTab('withdrawal');
+  // 탭 전환만 하면 그래프·표가 예전 계산 결과로 남는다 → 인출계획을 다시 계산·렌더
+  if (typeof openWithdrawalModal === 'function') openWithdrawalModal(); else if (typeof switchTab === 'function') switchTab('withdrawal');
   setTimeout(() => {
     document.getElementById('wdScenarioWrap')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
     if (openSave) promptSaveWdScenario();
@@ -22692,6 +22789,7 @@ function toggleAutoSave(on) {
 // 버튼 저장(현금조정 등)은 거의 즉시 저장→서버 재계산→재렌더(backendSave)되도록 짧게 유지.
 function scheduleBackendAutoSave() {
   try {
+    if (window._obPreviewing) return;   // 마법사 미리보기 계산 중의 임시 변경은 서버에 저장하지 않음
     if (isTestMode()) return;   // 테스트 모드: 서버 자동저장 중단
     window._mypmDirty = true; // 데이터 변경 표시 — 자동저장 토글과 무관하게 추적(갱신 시 flush 용)
     if (!window._appReady) return; // 초기 동기화 완료 전에는 자동저장 금지(빈/오래된 데이터 업로드 방지)
