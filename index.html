@@ -2375,9 +2375,9 @@ registerMobileTooltipDismiss();
           </button>
           <div class="cfg-row-edit">
             <div class="cfg-edit-inline">
-              <input id="cfg_myBirthYear" type="number" data-iux-ym-month="cfg_myBirthMonth" min="1940" max="2010" step="1" placeholder="1985"
+              <input id="cfg_myBirthYear" data-iux-noage type="number" data-iux-ym-month="cfg_myBirthMonth" min="1940" max="2010" step="1" placeholder="1985"
                      style="width:80px" oninput="onCfgBirthYearChange('my')"><span>년</span>
-              <input id="cfg_myBirthMonth" type="number" data-iux-ym-year="cfg_myBirthYear" min="1" max="12" step="1" placeholder="월"
+              <input id="cfg_myBirthMonth" type="number" data-iux-ym-year="cfg_myBirthYear" min="1" max="12" step="1" placeholder="월" oninput="onCfgBirthYearChange('my')"
                      style="width:64px"><span>월</span>
             </div>
           </div>
@@ -2411,9 +2411,9 @@ registerMobileTooltipDismiss();
             </button>
             <div class="cfg-row-edit">
               <div class="cfg-edit-inline">
-                <input id="cfg_wifeBirthYear" type="number" data-iux-ym-month="cfg_wifeBirthMonth" min="1940" max="2010" step="1" placeholder="1987"
+                <input id="cfg_wifeBirthYear" data-iux-noage type="number" data-iux-ym-month="cfg_wifeBirthMonth" min="1940" max="2010" step="1" placeholder="1987"
                        style="width:80px" oninput="onCfgBirthYearChange('wife')"><span>년</span>
-                <input id="cfg_wifeBirthMonth" type="number" data-iux-ym-year="cfg_wifeBirthYear" min="1" max="12" step="1" placeholder="월"
+                <input id="cfg_wifeBirthMonth" type="number" data-iux-ym-year="cfg_wifeBirthYear" min="1" max="12" step="1" placeholder="월" oninput="onCfgBirthYearChange('wife')"
                        style="width:64px"><span>월</span>
               </div>
             </div>
@@ -4482,6 +4482,15 @@ registerMobileTooltipDismiss();
 InputUX.setAutoSelectSelector('input[inputmode=numeric], input[inputmode=decimal], [data-iux-num]');
 // Stage 2: 이 앱의 기본 숫자 locale (마커 data-iux-num 사용 시 적용)
 InputUX.setNumberDefaults({ locale: 'ko-KR' });
+// 연월/날짜 피커에 본인·배우자 나이 표시 — 마법사 진행 중이면 마법사 입력값, 아니면 설정값 기준
+InputUX.ageProvider = function () {
+  const ob = document.getElementById('onboardingModal');
+  const inOb = ob && ob.classList.contains('open') && typeof _obData === 'object' && _obData && _obData.myBirthYear;
+  const src = inOb ? _obData : (typeof appSettings !== 'undefined' ? appSettings : {});
+  const ages = [{ label: '본인', base: Number(src.myBirthYear) || 0 }];
+  if (src.hasWife && Number(src.wifeBirthYear)) ages.push({ label: inOb ? (_obData.wifeTitle || '배우자') : getWifeTitle(), base: Number(src.wifeBirthYear) });
+  return ages[0].base ? ages : null;
+};
 </script>
 <script>
 // GIS redirect 모드 복귀 시 token 추출 — DOMContentLoaded 전에 실행
@@ -4505,7 +4514,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.813';
+const APP_VERSION = 'MyGP v0.814';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -14968,7 +14977,7 @@ function renderOnboardingStep() {
       <div class="ob-field-row">
         <label>생년월</label>
         <button type="button" class="iux-ym-chip" data-iux-ym-chip="ob_myBY"><span class="iux-ym-text"></span><span class="iux-ym-chev">›</span></button>
-        <input type="number" id="ob_myBY" data-iux-ym-month="ob_myBM" value="${_obData.myBirthYear || 2000}" min="1940" max="2010">
+        <input type="number" id="ob_myBY" data-iux-noage data-iux-ym-month="ob_myBM" value="${_obData.myBirthYear || 2000}" min="1940" max="2010">
         <input type="number" id="ob_myBM" data-iux-ym-year="ob_myBY" value="${_obData.myBirthMonth || 1}" min="1" max="12">
       </div>
       <div class="ob-field-row" style="margin-bottom:16px">
@@ -14984,7 +14993,7 @@ function renderOnboardingStep() {
         <div class="ob-field-row">
           <label>배우자 생년월</label>
           <button type="button" class="iux-ym-chip" data-iux-ym-chip="ob_wifeBY"><span class="iux-ym-text"></span><span class="iux-ym-chev">›</span></button>
-          <input type="number" id="ob_wifeBY" data-iux-ym-month="ob_wifeBM" value="${_obData.wifeBirthYear || ''}" min="1940" max="2010">
+          <input type="number" id="ob_wifeBY" data-iux-noage data-iux-ym-month="ob_wifeBM" value="${_obData.wifeBirthYear || ''}" min="1940" max="2010">
           <input type="number" id="ob_wifeBM" data-iux-ym-year="ob_wifeBY" value="${_obData.wifeBirthMonth || 1}" min="1" max="12">
         </div>
       </div>`;
@@ -15068,7 +15077,7 @@ function renderOnboardingStep() {
         <div id="ob_${key}_det" style="${p.use?'':'display:none'};display:${p.use?'flex':'none'};align-items:center;gap:5px;flex-wrap:wrap;flex:1">
           <input type="text" inputmode="numeric" id="ob_${key}_mo" value="${p.monthly ? p.monthly.toLocaleString('ko-KR') : ''}" min="0" step="1" class="ob-p4-input" style="flex:6;min-width:60px" placeholder="0" oninput="obFmtAmt(this)">만원/월
           <button type="button" class="iux-ym-chip" data-iux-ym-chip="ob_${key}_yr" style="flex:1;min-width:96px;font-size:13px;padding:5px 9px"><span class="iux-ym-text"></span><span class="iux-ym-chev">›</span></button><span style="font-size:12px;color:var(--muted)">~</span>
-          <input type="number" id="ob_${key}_yr" data-iux-ym-month="ob_${key}_mon" value="${p.startYear}" min="2020" max="2070">
+          <input type="number" id="ob_${key}_yr" data-iux-ym-month="ob_${key}_mon" value="${p.startYear}" min="2020" max="2100">
           <input type="number" id="ob_${key}_mon" data-iux-ym-year="ob_${key}_yr" value="${p.startMonth}" min="1" max="12">
           ${adjSel}
           ${taxRow}
@@ -15326,6 +15335,23 @@ function obDefaultPensionStart(birthYear, birthMonth, ageStart) {
   const startMonth = (birthMonth % 12) + 1;
   const startYear = birthMonth === 12 ? baseYear + 1 : baseYear;
   return { year: startYear, month: startMonth };
+}
+
+// 생년(월)이 바뀌면 연금 개시 연월을 새 생년 기준 법정 개시 나이(국민연금 65세 등)로 다시 맞춘다.
+// 비어 있거나 이전 생년의 기본값 그대로인 경우만 — 사용자가 직접 편집한 값은 유지.
+// kind: 'np' | 'gp'(공무원·사학)
+function autoPensionStartOnBirthChange(p, oldBY, oldBM, newBY, newBM, kind) {
+  if (!p || !newBY) return false;
+  oldBM = oldBM || 1; newBM = newBM || 1;
+  if (oldBY === newBY && oldBM === newBM) return false;
+  const ageFn = kind === 'np' ? obNpStartAge : obGpStartAge;
+  const od = oldBY ? obDefaultPensionStart(oldBY, oldBM, ageFn(oldBY)) : null;
+  const sy = Number(p.startYear) || 0;
+  // 개시 연도가 이전 생년의 법정 개시 연도와 같으면 기본값으로 본다(월은 예전 버전 기본값과 다를 수 있어 비교 생략)
+  if (sy && !(od && sy === od.year)) return false;   // 직접 편집한 값
+  const nd = obDefaultPensionStart(newBY, newBM, ageFn(newBY));
+  p.startYear = nd.year; p.startMonth = nd.month;
+  return true;
 }
 
 function obToggleAcc2(accId, who) {
@@ -15793,14 +15819,22 @@ function collectObStep(step) {
   if (step === 1) {
     const by = parseInt(g('ob_myBY')?.value) || 0;
     if (!by || by < 1940 || by > 2010) { alert('올바른 생년을 입력해 주세요.'); return false; }
+    const _oldBY = _obData.myBirthYear, _oldBM = _obData.myBirthMonth, _oldWBY = _obData.wifeBirthYear, _oldWBM = _obData.wifeBirthMonth;
     _obData.myBirthYear  = by;
     _obData.myBirthMonth = parseInt(g('ob_myBM')?.value) || 1;
+    // 생년이 바뀌면 연금 개시 연월 기본값(법정 개시 나이)을 새 생년으로 다시 맞춤 — 직접 편집한 값은 유지
+    autoPensionStartOnBirthChange(_obData.myNP, _oldBY, _oldBM, by, _obData.myBirthMonth, 'np');
+    autoPensionStartOnBirthChange(_obData.myGP, _oldBY, _oldBM, by, _obData.myBirthMonth, 'gp');
+    autoPensionStartOnBirthChange(_obData.mySP, _oldBY, _oldBM, by, _obData.myBirthMonth, 'gp');
     _obData.hasWife = document.getElementById('obWifeYes')?.classList.contains('active') || false;
     if (_obData.hasWife) {
       const wby = parseInt(g('ob_wifeBY')?.value) || 0;
       if (!wby || wby < 1940 || wby > 2010) { alert('배우자 생년을 입력해 주세요.'); return false; }
       _obData.wifeBirthYear  = wby;
       _obData.wifeBirthMonth = parseInt(g('ob_wifeBM')?.value) || 1;
+      autoPensionStartOnBirthChange(_obData.wifeNP, _oldWBY, _oldWBM, wby, _obData.wifeBirthMonth, 'np');
+      autoPensionStartOnBirthChange(_obData.wifeGP, _oldWBY, _oldWBM, wby, _obData.wifeBirthMonth, 'gp');
+      autoPensionStartOnBirthChange(_obData.wifeSP, _oldWBY, _oldWBM, wby, _obData.wifeBirthMonth, 'gp');
       _obData.wifeTitle = g('ob_wifeTitle')?.value || '아내';
     }
   } else if (step === 2) {
@@ -16517,8 +16551,23 @@ function _renderCfgAccGrid(person) {
   if (extrasEl) extrasEl.innerHTML = '';
   _updateRetireTaxVisibility(person);
 }
-function onCfgBirthYearChange(person) {
+// 설정창에서 생년(월)을 바꾸면 연금 개시 연월 입력도 새 생년 기준 기본값으로 즉시 맞춤(직접 편집한 값은 유지)
+const _cfgBirthSeen = {};
+function onCfgBirthYearChange(person, init) {
   const by = Number(document.getElementById(`cfg_${person}BirthYear`)?.value) || 0;
+  const bm = Number(document.getElementById(`cfg_${person}BirthMonth`)?.value) || 1;
+  const prev = _cfgBirthSeen[person];
+  _cfgBirthSeen[person] = [by, bm];
+  if (!init && prev && by) {
+    let changed = false;
+    [['NP', 'np'], ['GP', 'gp'], ['SP', 'gp']].forEach(([k, kind]) => {
+      const yEl = document.getElementById(`cfg_${person}${k}StartYear`), mEl = document.getElementById(`cfg_${person}${k}StartMonth`);
+      if (!yEl || !mEl) return;
+      const p = { startYear: Number(yEl.value) || 0, startMonth: Number(mEl.value) || 1 };
+      if (autoPensionStartOnBirthChange(p, prev[0], prev[1], by, bm, kind)) { yEl.value = p.startYear; mEl.value = p.startMonth; changed = true; }
+    });
+    if (changed) { try { InputUX.scanYMChips(); } catch (_) {} try { _refreshCfgSummaries(); } catch (_) {} }
+  }
   if (!by) return;
   const autoYear = by + npStartAge(by);
   const hintEl = document.getElementById(person === 'my' ? 'cfgMyNPAutoHint' : 'cfgWifeNPAutoHint');
@@ -16609,7 +16658,7 @@ function openSettingsModal() {
   setCfgPensionAdj('mySP', msp.delayYears > 0 ? 'delay' : msp.earlyYears > 0 ? 'early' : 'none');
   sv('cfg_mySPAdjYears', msp.delayYears || msp.earlyYears || 0);
   sv('cfg_myRetireTaxRate', my.retireTaxRate    ?? 12);
-  onCfgBirthYearChange('my');
+  onCfgBirthYearChange('my', true);
 
   // 배우자 탭
   const wife = s.wife || getDefaultPersonCfg(true);
@@ -16643,7 +16692,7 @@ function openSettingsModal() {
   setCfgPensionAdj('wifeSP', wsp.delayYears > 0 ? 'delay' : wsp.earlyYears > 0 ? 'early' : 'none');
   sv('cfg_wifeSPAdjYears', wsp.delayYears || wsp.earlyYears || 0);
   sv('cfg_wifeRetireTaxRate', wife.retireTaxRate    ?? 12);
-  onCfgBirthYearChange('wife');
+  onCfgBirthYearChange('wife', true);
 
   ['my','wife'].forEach(_updateRetireTaxVisibility);
   _cfgCloseAllEdits();
@@ -16944,6 +16993,7 @@ function _persistSettingsFromForm() {
   });
 
   const wifeTitle = (document.getElementById('cfg_wifeTitle')?.value.trim()) || '';
+  const _prevBirth = { my: [Number(appSettings.myBirthYear) || 0, Number(appSettings.myBirthMonth) || 1], wife: [Number(appSettings.wifeBirthYear) || 0, Number(appSettings.wifeBirthMonth) || 1] };
   appSettings = {
     myBirthYear:   n('cfg_myBirthYear'),
     myBirthMonth:  n('cfg_myBirthMonth') || 1,
@@ -16978,6 +17028,14 @@ function _persistSettingsFromForm() {
       pubIncomeRatio:        50,
     },
   };
+  // 생년이 바뀌면 연금 개시 연월 기본값(국민연금 65세 등)을 새 생년으로 — 직접 편집한 값은 유지
+  [['my', appSettings.myBirthYear, appSettings.myBirthMonth], ['wife', appSettings.wifeBirthYear, appSettings.wifeBirthMonth]].forEach(([who, by, bm]) => {
+    const pc = appSettings[who]; if (!pc || !by || (who === 'wife' && !appSettings.hasWife)) return;
+    const [oby, obm] = _prevBirth[who];
+    autoPensionStartOnBirthChange(pc.np, oby, obm, by, bm, 'np');
+    autoPensionStartOnBirthChange(pc.gp, oby, obm, by, bm, 'gp');
+    autoPensionStartOnBirthChange(pc.sp, oby, obm, by, bm, 'gp');
+  });
   if (window._syncLog) window._syncLog('_persistSettingsFromForm: myBirthYear=' + appSettings.myBirthYear + ' hasWife=' + appSettings.hasWife);
   saveAppSettings();
   applyNavVisibility();
