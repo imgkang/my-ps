@@ -161,6 +161,8 @@
 .iux-dp-bd.open{display:flex}
 .iux-dp{background:#fff;border-radius:20px;width:min(360px,92vw);box-shadow:0 12px 40px rgba(0,0,0,.25);overflow:hidden;font-family:inherit;-webkit-tap-highlight-color:transparent}
 .iux-dp-head{display:flex;align-items:center;justify-content:space-between;padding:14px 18px 6px}
+.iux-dp-sub{padding:0 22px 4px;font-size:13px;color:#64748b;font-weight:600;min-height:0}
+.iux-dp-sub:empty{display:none}
 .iux-dp-title{background:none;border:none;display:flex;align-items:center;gap:5px;font-size:20px;font-weight:700;color:#2563eb;cursor:pointer;padding:4px}
 .iux-dp-caret{font-size:13px;transition:transform .2s}
 .iux-dp.wheel .iux-dp-caret{transform:rotate(180deg)}
@@ -184,7 +186,7 @@
 .iux-dp.wheel .iux-dp-wheel{display:flex}
 .iux-dp-col{flex:1;height:${ITEM_H * 5}px;overflow-y:scroll;scroll-snap-type:y mandatory;text-align:center;-webkit-overflow-scrolling:touch;scrollbar-width:none;padding:${ITEM_H * 2}px 0}
 .iux-dp-col::-webkit-scrollbar{display:none}
-.iux-dp-col div{height:${ITEM_H}px;line-height:${ITEM_H}px;scroll-snap-align:center;font-size:18px;color:#94a3b8;cursor:pointer}
+.iux-dp-col div{white-space:nowrap;height:${ITEM_H}px;line-height:${ITEM_H}px;scroll-snap-align:center;font-size:18px;color:#94a3b8;cursor:pointer}
 .iux-dp-col div.on{color:#0f172a;font-weight:700;font-size:21px}
 .iux-dp-band{position:absolute;left:16px;right:16px;top:50%;height:${ITEM_H}px;transform:translateY(-50%);background:rgba(100,116,139,.10);border-radius:10px;pointer-events:none}
 .iux-dp-foot{display:flex;align-items:center;justify-content:space-between;padding:8px 18px 16px}
@@ -201,6 +203,7 @@
           '<button type="button" class="iux-dp-title" data-act="toggle"><span class="iux-dp-tt"></span><span class="iux-dp-caret">▾</span></button>' +
           '<div class="iux-dp-nav"><button type="button" data-act="prev" aria-label="이전 달">‹</button><button type="button" data-act="next" aria-label="다음 달">›</button></div>' +
         '</div>' +
+        '<div class="iux-dp-sub"></div>' +
         '<div class="iux-dp-cal"></div>' +
         '<div class="iux-dp-wheel"></div>' +
         '<div class="iux-dp-foot"><button type="button" class="iux-dp-reset" data-act="reset">재설정</button><button type="button" class="iux-dp-ok" data-act="confirm">✓</button></div>' +
@@ -210,11 +213,13 @@
   }
 
   function updateTitle() {
+    const sub = _dp.querySelector('.iux-dp-sub'); if (sub) sub.textContent = '';
     if (_st.mode === 'age') { _dp.querySelector('.iux-dp-tt').textContent = `${_st.age}세 → ${_st.baseYear + _st.age}년`; return; }
     if (_st.mode === 'yr') { _dp.querySelector('.iux-dp-tt').textContent = yrAgeText(_st.year) ? `${_st.year}년 (${yrAgeText(_st.year)})` : `${_st.year}년`; return; }
     const y = _st.view === 'cal' ? _st.calY : _st.y;
     const m = _st.view === 'cal' ? _st.calM : _st.m;
     _dp.querySelector('.iux-dp-tt').textContent = `${y}년 ${m}월`;
+    if (sub && _st.ages) sub.textContent = agesText(_st.ages, y);
   }
 
   /* ----- 휠 ----- */
@@ -270,7 +275,11 @@
       return;
     }
 
-    const years = []; for (let y = _st.minY; y <= _st.maxY; y++) years.push({ label: y + '년', val: y });
+    const myAge = (_st.mode === 'ym' && _st.ages && _st.ages[0]) ? _st.ages[0].base : 0;   // 날짜(3열)는 좁아 제목 아래 줄에만 표시
+    const years = []; for (let y = _st.minY; y <= _st.maxY; y++) {
+      const a = myAge && y >= myAge ? '<span style="font-size:12px;color:#94a3b8;font-weight:400;margin-left:4px">' + (y - myAge) + '세</span>' : '';
+      years.push(a ? { html: y + '년' + a, val: y } : { label: y + '년', val: y });
+    }
     const months = []; for (let mo = 1; mo <= 12; mo++) months.push({ label: mo + '월', val: mo });
 
     const yCol = buildCol(years, _st.y - _st.minY, (i) => {
@@ -300,9 +309,16 @@
     if (old) { const fresh = buildDayCol(); old.replaceWith(fresh); }
   }
   // 연도 휠의 나이 표기: opts.ages=[{label,base}] 가 있으면 "본인 60세 · 아내 58세", 없으면 baseYear 기준 "60세"
+  function agesText(ages, y) {
+    return (ages || []).filter((a) => a && a.base > 0 && y - a.base >= 0).map((a) => (a.label ? a.label + ' ' : '') + (y - a.base) + '세').join(' · ');
+  }
   function yrAgeText(y) {
-    if (_st.ages && _st.ages.length) return _st.ages.filter((a) => a.base > 0).map((a) => (a.label ? a.label + ' ' : '') + (y - a.base) + '세').join(' · ');
+    if (_st.ages && _st.ages.length) return agesText(_st.ages, y);
     return _st.baseYear ? (y - _st.baseYear) + '세' : '';
+  }
+  // 앱이 등록한 나이 제공자(UX.ageProvider: () => [{label, base}]) — 연월/날짜 피커에 나이 표시용
+  function providerAges() {
+    try { const a = typeof UX.ageProvider === 'function' ? UX.ageProvider() : null; return Array.isArray(a) ? a.filter((x) => x && x.base > 0) : null; } catch (_) { return null; }
   }
   function clampDay() { const dim = daysInMonth(_st.y, _st.m); if (_st.d > dim) _st.d = dim; }
 
@@ -376,16 +392,19 @@
   // 공개 API ----------------------------------------------------------------
   UX.openDateFor = function (input) {
     const cur = parseYMD(input.value) || todayYMD();
-    const maxY = new Date().getFullYear() + 10;
+    const ages = providerAges();
+    // 미래 범위: 기본 10년, 나이 정보가 있으면 본인 90세까지 (예: 2000년생 → 2090년)
+    let maxY = new Date().getFullYear() + 10;
+    if (ages && ages[0]) maxY = Math.max(maxY, ages[0].base + 90);
     _st = { mode: 'date', y: cur.y, m: cur.m, d: cur.d, calY: cur.y, calM: cur.m, view: 'cal',
-            minY: 1990, maxY: Math.max(maxY, cur.y), target: { type: 'date', input } };
+            minY: 1990, maxY: Math.max(maxY, cur.y), ages, target: { type: 'date', input } };
     openCommon('date');
   };
   UX.openYMFor = function (yearEl, monthEl) {
     const y = parseInt(yearEl.value, 10) || new Date().getFullYear();
     const m = Math.min(12, Math.max(1, parseInt(monthEl.value, 10) || 1));
     _st = { mode: 'ym', y, m, d: 1, calY: y, calM: m, view: 'wheel',
-            minY: 1940, maxY: 2100, target: { type: 'ym', yearEl, monthEl } };
+            minY: 1940, maxY: 2100, ages: yearEl.hasAttribute('data-iux-noage') ? null : providerAges(), target: { type: 'ym', yearEl, monthEl } };
     openCommon('ym');
   };
   // 나이 휠 — 각 행에 "{나이}세  {기준연도+나이}년" 을 함께 표시하여 동시에 회전.
@@ -406,7 +425,7 @@
     const minYear = opts.minYear || 2020, maxYear = opts.maxYear || 2100;
     let cur = parseInt(yearEl.value, 10); if (!cur) cur = opts.def || new Date().getFullYear();
     cur = Math.max(minYear, Math.min(maxYear, cur));
-    _st = { mode: 'yr', year: cur, minYear: minYear, maxYear: maxYear, baseYear: opts.baseYear || 0, ages: opts.ages || null,
+    _st = { mode: 'yr', year: cur, minYear: minYear, maxYear: maxYear, baseYear: opts.baseYear || 0, ages: opts.ages || (opts.baseYear ? null : providerAges()),
             defYear: opts.def || cur, target: { type: 'yr', yearEl } };
     openCommon('yr');
   };
