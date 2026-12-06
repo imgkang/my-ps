@@ -4524,7 +4524,7 @@ InputUX.ageProvider = function () {
   }
 })();
 
-const APP_VERSION = 'MyGP v0.815';
+const APP_VERSION = 'MyGP v0.816';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -5288,7 +5288,8 @@ function loadDeposits() {
           amount: Number(t.amount) || 0,
           ...(Number(t.anse) ? { anse: Number(t.anse) } : {}),
           ...(t.transfer && typeof t.transfer === 'object' ? { transfer: t.transfer } : {}),
-          ...(t.autoFromPlan ? { autoFromPlan: t.autoFromPlan } : {})
+          ...(t.autoFromPlan ? { autoFromPlan: t.autoFromPlan } : {}),
+          ...(t._fromWizard ? { _fromWizard: true } : {})
         }))
         .filter(t => t.accId && t.date && (t.amount !== 0 || t.anse));
       return { transactions: _migrateIsaAnse(txns) };
@@ -7855,6 +7856,7 @@ function mergeAutoSnapshotsIntoRecords() {
   return added;
 }
 async function refreshAutoSnapshots() {
+  if (typeof isTestMode === 'function' && isTestMode()) { _autoSnapshots = []; return; }   // 테스트 모드: 서버의 실제 계좌 자동기록을 받지 않음
   if (!(window.MyPMApi && MyPMApi.isAuthenticated && MyPMApi.isAuthenticated()
         && typeof MyPMApi.getAccountSnapshots === 'function')) return;
   try {
@@ -9785,6 +9787,12 @@ syncPullOnStartup().finally(() => {
   window._appReady = true;
   // 백엔드 최신본을 받은 뒤 자동 계좌기록을 일반 기록으로 합침
   if (!_autoSnapFetched) { _autoSnapFetched = true; refreshAutoSnapshots(); }
+  // 예전 마법사가 만든 마이너스 입금 정리 안내(기기당 1회, 서버 최신본 반영 후)
+  if (!isTestMode() && !localStorage.getItem('mypm_wizneg_checked_v1')) {
+    setTimeout(() => {
+      try { if (findWizardNegDeposits().length) cleanupWizardNegDeposits(true); localStorage.setItem('mypm_wizneg_checked_v1', '1'); } catch (_) {}
+    }, 1500);
+  }
 });
 
 // 페이지 로드(F5) 시 init()에서 이미 refreshAll()이 호출되므로 별도 처리 불필요
@@ -15026,8 +15034,9 @@ function openOnboardingModal(opts) {
     _obData.endAge = 95;
   }
   // 현재 계좌별 평가금(최신 월별기록)을 천원 단위로 프리필 + 기준값(baseline) 저장
+  // 보유 종목이 있는 계좌는 실제 평가금(보유 평가 + 현금)으로 — 마법사에서 수정 불가
   [..._obData.myAccIds, ..._obData.wifeAccIds].forEach(id => {
-    const balK = Math.round(obLatestEvalWon(id) / 1000);  // 원 → 천원
+    const balK = Math.round((obAccHasHoldings(id) ? obLiveAccWon(id) : obLatestEvalWon(id)) / 1000);  // 원 → 천원
     _obData.accBal[id]   = balK;
     _obData._baseBal[id] = balK;
   });
@@ -15137,11 +15146,13 @@ function renderOnboardingStep() {
     const mkAccItem2 = (a, ids) => {
       const sel = ids.includes(a.id);
       const bal = _obData.accBal[a.id] || 0;
+      const held = obAccHasHoldings(a.id);
       return `<div class="ob-acc-item ${sel?'selected':''}" id="ob_acc_${a.id}" onclick="obToggleAcc2('${a.id}','${a.id.startsWith('wife_')?'wife':'my'}')">
         <div style="display:flex;align-items:center;gap:5px"><span id="ob_chk_${a.id}">${sel?'✅':'⬜'}</span><span>${a.label}</span></div>
         <div class="ob-acc-bal-wrap" id="ob_balwrap_${a.id}" style="${sel?'':'display:none'}">
-          <input type="text" inputmode="numeric" id="ob_bal_${a.id}" class="ob-acc-bal-input" value="${(sel && bal) ? (bal * 1000).toLocaleString('ko-KR') : ''}" placeholder="0" onclick="event.stopPropagation()" oninput="obFmtAmt(this);obAccBalChanged()">원
+          <input type="text" inputmode="numeric" id="ob_bal_${a.id}" class="ob-acc-bal-input" value="${(sel && bal) ? (bal * 1000).toLocaleString('ko-KR') : ''}" placeholder="0" onclick="event.stopPropagation()" oninput="obFmtAmt(this);obAccBalChanged()" ${held ? 'readonly style="background:#f1f5f9;color:#64748b" title="보유 종목 기준 — 포트폴리오에서 수정하세요"' : ''}>원
         </div>
+        ${held && sel ? '<div style="font-size:10.5px;color:#64748b;margin-top:2px">보유 종목 기준 · 포트폴리오에서 수정</div>' : ''}
       </div>`;
     };
     const myGrid = myAccsDef.map(a => mkAccItem2(a, _obData.myAccIds)).join('');
@@ -15150,7 +15161,7 @@ function renderOnboardingStep() {
       <div class="ob-acc-grid">${wifeAccsDef.map(a => mkAccItem2(a, _obData.wifeAccIds)).join('')}</div>` : '';
     body.innerHTML = `
       <div class="ob-title">연금 계좌 선택 💼</div>
-      <div class="ob-sub">현재 평가금을 기록에서 불러왔습니다. 계좌를 선택해 금액을 확인·수정하세요.<br>완료 시 변경분만 입금/조정으로 반영되어 중복 저장되지 않습니다.</div>
+      <div class="ob-sub">현재 평가금을 불러왔습니다. 계좌를 선택해 금액을 확인·수정하세요.<br>보유 종목이 있는 계좌는 포트폴리오 기준이라 여기서 바꾸지 않습니다. 다른 잔액으로 시험해 보려면 <b>🧪 테스트 모드</b>를 쓰세요.</div>
       <div style="font-size:12px;color:#2563eb;background:#eff6ff;border-radius:6px;padding:8px 10px;margin-bottom:10px;line-height:1.6">💡 계좌가 없어도 <strong>개인연금1</strong>과 <strong>IRP</strong>는 노후 준비의 필수 계좌입니다. 아직 없다면 가입을 적극 권장합니다.</div>
       <div style="font-size:12px;color:var(--muted);font-weight:600;margin-bottom:6px">본인 계좌</div>
       <div class="ob-acc-grid">${myGrid}</div>
@@ -15526,6 +15537,15 @@ function obAccBalChanged() {
 }
 
 // 계좌별 현재 평가금(최신 월별기록 값, 단위: 원) 조회
+// 계좌에 보유 종목이 있는지 — 있으면 잔액은 포트폴리오(보유 수량×시세 + 현금)가 정하므로 마법사에서 바꾸지 않는다
+function obAccHasHoldings(accId) {
+  return (holdings || []).some(h => (Number(h.accounts?.[accId]?.qty) || 0) > 0);
+}
+function obLiveAccWon(accId) {
+  let v = Number((typeof cashAccounts !== 'undefined' && cashAccounts) ? cashAccounts[accId] : 0) || 0;
+  for (const h of (holdings || [])) v += (Number(h.accounts?.[accId]?.qty) || 0) * (Number(h.price) || 0);
+  return Math.round(v);
+}
 function obLatestEvalWon(accId) {
   let best = null;
   for (const r of (monthlyRecords || [])) {
@@ -15550,6 +15570,7 @@ function obApplyBalances() {
   let todayRec = (monthlyRecords || []).find(r => r.year===y && r.month===m && r.day===d);
   let recChanged = false, depChanged = false, cashChanged = false;
   allIds.forEach(accId => {
+    if (obAccHasHoldings(accId)) return;   // 보유 종목 계좌: 잔액은 포트폴리오가 정함 → 입금/기록을 만들지 않음
     const enteredWon = Math.round((_obData.accBal[accId]   || 0) * 1000);  // 천원 → 원
     const baseWon    = Math.round((_obData._baseBal?.[accId] || 0) * 1000);
     const delta = enteredWon - baseWon;
@@ -15571,6 +15592,40 @@ function obApplyBalances() {
   if (recChanged)  saveMonthlyRecords();
   if (depChanged)  saveDeposits();
   if (cashChanged) persistCashAccounts();
+}
+
+// 예전 마법사가 만든 마이너스 입금(조정 거래)과 같은 날의 0원 평가 기록을 찾아 정리 (1회 안내)
+// 표시(_fromWizard)가 예전 로딩에서 지워졌을 수 있어, 마법사 고유 흔적(같은 날 그 계좌 0원 평가 기록 + 이체 아님)으로도 찾는다
+function findWizardNegDeposits() {
+  const zeroOn = new Set();
+  (monthlyRecords || []).forEach(r => {
+    if (!r.accounts || r.auto) return;
+    const ds = `${r.year}-${String(r.month).padStart(2, '0')}-${String(r.day || 0).padStart(2, '0')}`;
+    Object.keys(r.accounts).forEach(k => { if (Number(r.accounts[k]) === 0) zeroOn.add(ds + '|' + k); });
+  });
+  return ((depositData && depositData.transactions) || []).filter(t => t && Number(t.amount) < 0 && !t.transfer
+    && (t._fromWizard || zeroOn.has(t.date + '|' + t.accId)));
+}
+function cleanupWizardNegDeposits(silentIfNone) {
+  const list = findWizardNegDeposits();
+  if (!list.length) { if (!silentIfNone) alert('정리할 마이너스 입금 기록이 없습니다.'); return false; }
+  const lines = list.map(t => `· ${t.date} ${getAccName(t.accId)} ${Math.round(t.amount).toLocaleString('ko-KR')}원`).join('\n');
+  if (!confirm(`마법사가 만든 마이너스 입금 기록 ${list.length}건을 찾았습니다.\n\n${lines}\n\n이 기록과 같은 날 마법사가 남긴 0원 평가 기록을 삭제할까요?\n(현금 잔액이 함께 줄었을 수 있으니 정리 후 포트폴리오의 현금도 확인해 주세요)`)) return false;
+  const ids = new Set(list.map(t => t.id));
+  depositData.transactions = depositData.transactions.filter(t => !ids.has(t.id));
+  let recChanged = false;
+  list.forEach(t => {
+    const [y, m, d] = String(t.date).split('-').map(Number);
+    (monthlyRecords || []).forEach(r => {
+      if (r.year === y && r.month === m && r.day === d && r.accounts && Number(r.accounts[t.accId]) === 0) { delete r.accounts[t.accId]; recChanged = true; }
+    });
+  });
+  if (recChanged) monthlyRecords = monthlyRecords.filter(r => !(r.accounts && !Object.keys(r.accounts).length && !r.auto));
+  saveDeposits();
+  if (recChanged) saveMonthlyRecords();
+  try { if (typeof render === 'function') render(); } catch (_) {}
+  if (typeof showToast === 'function') showToast(`🧹 마이너스 입금 ${list.length}건 정리 완료`);
+  return true;
 }
 
 // ===== Option A: 기존 적립계획 표시 + 개별 유지/삭제 =====
@@ -22804,6 +22859,7 @@ window.addEventListener('message', e => {
         계좌·기록·설정·인출계획·시나리오 등 <b>현재 데이터 전체</b>를 이름을 붙여 보관하고, 원할 때 그 시점으로 불러옵니다.
       </p>
       <div id="srvBackupBox"></div>
+      <button type="button" class="btn-secondary" style="width:100%;margin-top:8px;padding:7px 0;font-size:12px" onclick="cleanupWizardNegDeposits(false)">🧹 마법사가 만든 마이너스 입금 기록 정리</button>
       <div style="border-top:1px solid var(--border);margin:14px 0 10px"></div>
       <div style="font-size:13px;font-weight:700;color:#0f172a;margin-bottom:4px">🛟 자동 백업 <span style="font-weight:400;color:var(--muted);font-size:11.5px">· 이 기기, 최근 3개</span></div>
       <p style="font-size:12px;color:var(--muted);margin:0 0 6px;line-height:1.5">
