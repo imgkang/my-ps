@@ -143,6 +143,20 @@ db.exec(`
     PRIMARY KEY (user_id, app, day),
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
   );
+
+  -- 사용자가 이름을 붙여 저장한 전체 데이터 백업 (data_bundle 과 같은 형식의 JSON 사본).
+  -- 동기화(data_bundle)와 별개 — 사용자가 원할 때 불러와 현재 데이터를 되돌린다.
+  CREATE TABLE IF NOT EXISTS data_backups (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id    INTEGER NOT NULL,
+    name       TEXT NOT NULL,
+    json       TEXT NOT NULL,
+    size       INTEGER NOT NULL,
+    app_ver    TEXT,
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+  );
+  CREATE INDEX IF NOT EXISTS idx_data_backups_user ON data_backups(user_id, created_at);
 `);
 
 // 구(舊) 단일 사용자 스키마 감지 → 마이그레이션 유도.

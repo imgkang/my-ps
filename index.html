@@ -2287,7 +2287,7 @@ registerMobileTooltipDismiss();
           <button class="btn-secondary" style="flex:1;padding:9px 6px;font-size:13px" onclick="openTransferEditor()" title="연금계좌 간 원금·안세공을 이전할 때 사용합니다">🔁 계좌이전</button>
         </div>
         <div style="display:flex;gap:6px">
-          <button class="btn-secondary" style="flex:1;padding:9px 6px;font-size:13px" onclick="openBackupModal()" title="버전 업데이트 등으로 데이터가 깨졌을 때 자동 백업 시점으로 되돌립니다">🛟 백업 · 복원</button>
+          <button class="btn-secondary" style="flex:1;padding:9px 6px;font-size:13px" onclick="openBackupModal()" title="전체 데이터를 이름 붙여 백업하고 원할 때 불러옵니다">🗄️ 백업 · 불러오기</button>
         </div>
       </div>
       <div class="cfg-section">🔄 자동 새로고침</div>
@@ -2973,13 +2973,16 @@ registerMobileTooltipDismiss();
         <!-- 액션 버튼들 -->
         <div style="display:flex;flex-direction:column;gap:8px;margin:16px 0 20px">
           <button class="btn-primary" style="padding:13px 0;font-size:15px;border-radius:12px" onclick="setupStartNew()">
-            + 새로 시작하기
+            + 새로 시작하기 <span style="font-size:12px;font-weight:500;opacity:.9">(새 시나리오 추가)</span>
           </button>
           <button class="btn-secondary" style="padding:11px 0;font-size:14px;border-radius:12px" onclick="setupOpenWizard()">
             📝 현재 설정으로 수정하기
           </button>
           <button class="btn-secondary" style="padding:11px 0;font-size:14px;border-radius:12px" onclick="setupCurrentSave()">
             💾 현재 설정을 시나리오로 저장
+          </button>
+          <button class="btn-secondary" style="padding:11px 0;font-size:14px;border-radius:12px" onclick="openBackupModal()">
+            🗄️ 전체 데이터 백업 · 불러오기
           </button>
         </div>
 
@@ -4502,7 +4505,7 @@ InputUX.setNumberDefaults({ locale: 'ko-KR' });
   }
 })();
 
-const APP_VERSION = 'MyGP v0.811';
+const APP_VERSION = 'MyGP v0.812';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -4553,7 +4556,99 @@ function restoreLocalBackup(idx) {
     location.reload();
   } catch (e) { alert('복원 실패: ' + (e && e.message ? e.message : e)); }
 }
-function openBackupModal() { renderBackupList(); document.getElementById('backupModal').classList.add('open'); }
+function openBackupModal() { renderBackupList(); renderServerBackups(); document.getElementById('backupModal').classList.add('open'); }
+// ── 📦 전체 데이터 백업 (서버 보관, 이름 붙여 저장·불러오기) ──
+let _srvBackups = null;
+function _srvBkAuthed() { return !!(window.MyPMApi && MyPMApi.isAuthenticated && MyPMApi.isAuthenticated()); }
+function _srvBkDefaultName() {
+  const d = new Date(), p = n => String(n).padStart(2, '0');
+  return `백업 ${d.getFullYear()}.${p(d.getMonth() + 1)}.${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+function _fmtBytes(n) { return n >= 1048576 ? (n / 1048576).toFixed(1) + 'MB' : Math.max(1, Math.round(n / 1024)) + 'KB'; }
+async function renderServerBackups() {
+  const box = document.getElementById('srvBackupBox');
+  if (!box) return;
+  if (!_srvBkAuthed()) {
+    box.innerHTML = `<div style="background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:10px 12px;font-size:12px;color:#92400e;line-height:1.6">
+      로그인하면 서버에 백업을 보관할 수 있습니다. 로그인 없이 쓰려면 파일로 저장하세요.
+      <div style="display:flex;gap:6px;margin-top:8px">
+        <button class="btn-secondary" style="flex:1;font-size:12px;padding:6px" onclick="exportToFile()">💾 파일로 저장</button>
+        <button class="btn-secondary" style="flex:1;font-size:12px;padding:6px" onclick="document.getElementById('importFile').click()">📂 파일 불러오기</button>
+      </div></div>`;
+    return;
+  }
+  const head = `<div style="display:flex;gap:6px;margin-bottom:8px">
+      <input id="srvBkName" type="text" maxlength="60" value="${escapeHtml(_srvBkDefaultName())}" style="flex:1;min-width:0;padding:7px 9px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px">
+      <button class="btn-primary" style="flex:none;padding:7px 12px;font-size:13px;border-radius:8px" onclick="createServerBackup()">백업하기</button>
+    </div>`;
+  box.innerHTML = head + `<div id="srvBkList" style="font-size:12px;color:var(--muted);padding:6px 0">불러오는 중…</div>`;
+  try {
+    const r = await MyPMApi.request('/api/backups', { auth: true });
+    _srvBackups = r.data || { items: [] };
+  } catch (e) {
+    const el = document.getElementById('srvBkList');
+    if (el) el.innerHTML = '서버에 연결할 수 없습니다. 온라인 상태에서 다시 시도하세요.';
+    return;
+  }
+  const list = document.getElementById('srvBkList');
+  if (!list) return;
+  const items = _srvBackups.items || [];
+  if (!items.length) { list.innerHTML = '저장된 백업이 없습니다.'; return; }
+  list.innerHTML = `<div style="font-size:11px;color:var(--muted);margin-bottom:2px">${items.length} / ${_srvBackups.max || 20}개</div>` + items.map(it => {
+    const t = new Date(it.createdAt).toLocaleString('ko-KR', { year: '2-digit', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+    return `<div style="display:flex;align-items:center;gap:6px;padding:8px 0;border-bottom:1px solid #eee">
+      <div style="flex:1;min-width:0">
+        <div style="font-size:13px;font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(it.name)}</div>
+        <div style="font-size:11px;color:#9ca3af">${t} · ${_fmtBytes(it.size)}${it.appVer ? ' · ' + escapeHtml(it.appVer) : ''}</div>
+      </div>
+      <button class="btn-secondary" style="padding:5px 10px;font-size:12px;flex:none" onclick="restoreServerBackup(${it.id})">불러오기</button>
+      <button class="tbl-icon-btn" style="flex:none" onclick="deleteServerBackup(${it.id})" title="삭제">🗑️</button>
+    </div>`;
+  }).join('');
+}
+async function createServerBackup() {
+  if (!_srvBkAuthed()) { alert('먼저 로그인하세요.'); return; }
+  const name = (document.getElementById('srvBkName')?.value || '').trim() || _srvBkDefaultName();
+  try {
+    const bundle = buildDriveBundle();
+    await MyPMApi.request('/api/backups', { method: 'POST', auth: true,
+      json: { name, bundle, appVer: (typeof APP_VERSION !== 'undefined' ? APP_VERSION : '') } });
+    if (typeof showToast === 'function') showToast(`📦 '${name}' 백업 완료`);
+  } catch (e) {
+    const d = e && e.data;
+    if (d && d.error === 'limit') alert(`백업은 최대 ${d.max}개까지 보관됩니다. 오래된 백업을 삭제한 뒤 다시 시도하세요.`);
+    else alert('백업 실패: ' + (e && e.message ? e.message : e));
+  }
+  renderServerBackups();
+}
+async function deleteServerBackup(id) {
+  const it = (_srvBackups?.items || []).find(x => x.id === id);
+  if (!confirm(`'${it ? it.name : '이 백업'}'을(를) 삭제할까요?`)) return;
+  try { await MyPMApi.request('/api/backups/' + id, { method: 'DELETE', auth: true }); }
+  catch (e) { alert('삭제 실패: ' + (e && e.message ? e.message : e)); }
+  renderServerBackups();
+}
+async function restoreServerBackup(id) {
+  const it = (_srvBackups?.items || []).find(x => x.id === id);
+  const when = it ? new Date(it.createdAt).toLocaleString('ko-KR') : '';
+  if (!confirm(`'${it ? it.name : '백업'}' (${when}) 시점으로 전체 데이터를 불러옵니다.\n\n현재 데이터는 이 기기 자동 백업에 남고, 모든 기기의 데이터가 백업 시점으로 바뀝니다. 계속할까요?`)) return;
+  try {
+    const r = await MyPMApi.request('/api/backups/' + id, { auth: true });
+    const data = typeof r.data === 'string' ? JSON.parse(r.data) : r.data;
+    if (!data || typeof data !== 'object') throw new Error('백업 내용을 읽을 수 없습니다');
+    _applyImportData(data);   // 이 기기 localStorage 에 적용(적용 전 자동 백업 포함)
+    // 서버 동기화본도 백업 내용으로 교체 — 새로고침 후 옛 서버 데이터가 다시 내려오지 않게
+    const b = JSON.parse(JSON.stringify(data));
+    b.version = Math.max(Number(localStorage.getItem('mypm_synced_version') || 0) + 1, Date.now());
+    b.exportedAt = new Date().toISOString();
+    const pr = await MyPMApi.putBundle(b, { force: true });
+    if (pr && pr.ok) localStorage.setItem('mypm_synced_version', String(pr.version));
+    alert('불러오기 완료 — 새로고침합니다.');
+    setTimeout(() => { try { location.replace(location.href); } catch (_) { location.reload(); } }, 60);
+  } catch (e) {
+    alert('불러오기 실패: ' + (e && e.message ? e.message : e));
+  }
+}
 function closeBackupModal() { document.getElementById('backupModal').classList.remove('open'); }
 function renderBackupList() {
   const wrap = document.getElementById('backupList');
@@ -14733,7 +14828,8 @@ function _obPensionFrom(c, defMonthly) {
            delayYears: c.delayYears || 0, earlyYears: c.earlyYears || 0,
            taxRatio: c.taxRatio ?? 100, taxExemptManwon: c.taxExemptManwon || 0 };
 }
-function openOnboardingModal() {
+function openOnboardingModal(opts) {
+  const fresh = !!(opts && opts.fresh);
   _obSeq = obStepsForLevel(getUserLevel());
   _obStep = _obSeq[0];
   const cy = new Date().getFullYear();
@@ -14782,7 +14878,19 @@ function openOnboardingModal() {
     keepPlanIds: [],
     _planKeepInit: false,
     _pensionDefaultsSet: false,
+    freshPlan: fresh,
   };
+  if (fresh) {
+    // 새 시나리오: 본인·배우자·계좌·연금 정보는 그대로, 인출 계획은 기본값에서 시작
+    _obData.retireAge = 60;
+    _obData.wifeRetireAge = 60;
+    _obData.startYear = (_obData.myBirthYear || cy - 40) + 60;
+    _obData.wifeStartYear = (_obData.wifeBirthYear || cy - 40) + 60;
+    _obData.annualTarget = appSettings.hasWife ? 60 : 36;   // 백만원/년 (월 500만/300만)
+    _obData.returnRate = 4;
+    _obData.inflationRate = 2.2;
+    _obData.endAge = 95;
+  }
   // 현재 계좌별 평가금(최신 월별기록)을 천원 단위로 프리필 + 기준값(baseline) 저장
   [..._obData.myAccIds, ..._obData.wifeAccIds].forEach(id => {
     const balK = Math.round(obLatestEvalWon(id) / 1000);  // 원 → 천원
@@ -14844,7 +14952,7 @@ function renderOnboardingStep() {
   const prevBtn = document.getElementById('obPrevBtn');
   const nextBtn = document.getElementById('obNextBtn');
   if (prevBtn) prevBtn.style.display = seqIdx > 0 ? '' : 'none';
-  if (nextBtn) nextBtn.textContent = seqIdx >= seqLen - 1 ? '앱 시작하기 🎉' : '다음 →';
+  if (nextBtn) nextBtn.textContent = seqIdx >= seqLen - 1 ? (_obData.freshPlan ? '새 시나리오로 저장 💾' : '앱 시작하기 🎉') : '다음 →';
 
   const body = document.getElementById('obBody');
   if (!body) return;
@@ -14990,7 +15098,7 @@ function renderOnboardingStep() {
           <div style="width:100%;font-size:11.5px;color:var(--muted)">정액형 · 명목 고정 · 비과세</div>
         </div>
       </div>` : '';
-    const multiPeriods = (wdPlan.periods || []).length > 1;
+    const multiPeriods = !_obData.freshPlan && (wdPlan.periods || []).length > 1;
     const npTip = '국민연금공단 사이트에서 예상 수령액 조회 가능. 1969년 이후 출생자는 만 65세부터 수급.';
     const showSpecialPensions = getUserLevel() >= 3;  // 공무원/사학연금은 숙련 단계에서만 노출
     const wifeSection = _obData.hasWife ? `
@@ -15115,7 +15223,7 @@ function renderOnboardingStep() {
     if (_obData.hasWife) obExtraItems += pRow(_obData.wifeNP, `${wt} 국민연금`, true) + pRow(_obData.wifeGP, `${wt} 공무원연금`) + pRow(_obData.wifeSP, `${wt} 사학연금`);
     const hs = _obData.housing;
     if (hs && hs.use) obExtraItems += `<div class="ob-summary-item"><span class="ob-summary-icon">🏠</span><div><strong>주택연금</strong>: ${hs.startYear||'-'}년~ ${f0(hs.monthly)}만원/월 (정액·비과세)</div></div>`;
-    const keptPeriods = (wdPlan.periods || []).length;
+    const keptPeriods = _obData.freshPlan ? 0 : (wdPlan.periods || []).length;
     obExtraItems += `<div class="ob-summary-item"><span class="ob-summary-icon">📅</span><div><strong>인출 계획</strong>: ${_obData.startYear}년~${birthY + (_obData.endAge || 95)}년 (${_obData.endAge || 95}세까지) · 수익률 ${_obData.returnRate}% · 물가 ${_obData.inflationRate}%`
       + `<br><span style="font-size:12px;color:var(--muted)">${keptPeriods > 1 ? `기존 인출 구간 ${keptPeriods}개 유지 (구간1 시작 ${_obData.startYear}년)` : keptPeriods === 1 ? '기존 인출 구간 유지' : '고정가치 1구간으로 시작'}</span></div></div>`;
     const items = buildObSummaryItems({
@@ -15130,7 +15238,7 @@ function renderOnboardingStep() {
       .some(id => (_obData.accBal[id] || 0) !== (_obData._baseBal[id] || 0));
     body.innerHTML = `
       <div class="ob-title">설정 완료! 🎉</div>
-      <div class="ob-sub">아래 내용으로 앱을 시작합니다. 언제든지 설정에서 변경할 수 있어요.</div>
+      <div class="ob-sub">${_obData.freshPlan ? '완료하면 이 내용이 <b>새 시나리오</b>로 추가됩니다. 기존 시나리오는 그대로 유지돼요.' : '아래 내용으로 앱을 시작합니다. 언제든지 설정에서 변경할 수 있어요.'}</div>
       <div style="background:#f8fafc;border:1px solid var(--border);border-radius:10px;padding:12px 14px;margin-bottom:10px">${items}</div>
       <div class="ob-sim-card" id="obFinalSim" style="margin-bottom:8px">
         <div class="ob-sim-section-title">📊 인출 시뮬레이션 결과</div>
@@ -15811,7 +15919,7 @@ function _obApplyToGlobals() {
   // 인출 구간: 기존 구간은 유지(구간1 시작연도만 은퇴연도로), 구간이 없을 때만 기본 구간 생성
   const _obAmt = v => Math.round((v || 0) * 1_000_000 / 120_000);   // 백만원/년 → 만원/월
   const target = _obAmt(_obData.annualTarget || 80);
-  const ps = Array.isArray(wdPlan.periods) ? wdPlan.periods.map(p => ({ ...p })) : [];
+  const ps = (!_obData.freshPlan && Array.isArray(wdPlan.periods)) ? wdPlan.periods.map(p => ({ ...p })) : [];
   if (!ps.length) {
     const half = Math.round(target / 2);
     ps.push({
@@ -15881,9 +15989,11 @@ async function finishOnboarding() {
   saveAnnualPlan();
 
   if (typeof scheduleBackendAutoSave === 'function') scheduleBackendAutoSave();
+  const _wasFresh = !!_obData.freshPlan;
 
   _obOpenedFromSetup = false;
   closeOnboardingModal();
+  if (_wasFresh) { try { await _obSaveAsNewScenario(); } catch (e) { console.warn('[obSaveAsNewScenario]', e); } }
   render();
   if (typeof renderPortfolio === 'function') renderPortfolio();
   if (typeof renderPrincipalTable === 'function') renderPrincipalTable();
@@ -15914,10 +16024,46 @@ function closeSetupScreen() {
     openSettingsModal();
   }
 }
-function setupStartNew() {
-  if (!confirm('새로 시작하시겠습니까?\n\n현재 모든 데이터와 저장된 시나리오가 초기화됩니다.')) return;
+// 새로 시작하기: 데이터·기존 시나리오는 그대로 두고, 새 계획을 마법사로 만들어 '새 시나리오'로 추가한다.
+async function setupStartNew() {
+  if (!confirm('새 시나리오를 만듭니다.\n\n계좌·기록 데이터와 기존 시나리오는 그대로 유지되고,\n마법사를 마치면 새 시나리오로 추가됩니다.\n(현재 설정이 시나리오로 저장돼 있지 않으면 먼저 자동 저장합니다)')) return;
+  try { await _setupSaveCurrentIfUnsaved(); } catch (e) { console.warn('[setupStartNew] 현재 설정 저장 실패', e); }
+  _obOpenedFromSetup = true;
   closeSetupScreen();
-  doReset(true);
+  openOnboardingModal({ fresh: true });
+}
+// 현재 인출계획·설정이 어떤 저장 시나리오와도 같지 않으면 '이전 설정 (M/D)' 로 저장
+async function _setupSaveCurrentIfUnsaved() {
+  const list = loadWdScenarios();
+  const cur = JSON.stringify({ ...getWdDefaults(), ...wdPlan });
+  if (list.some(sc => sc.wdPlan && JSON.stringify({ ...getWdDefaults(), ...sc.wdPlan }) === cur)) return false;
+  const sim = await computeWithdrawalSim();
+  const now = new Date();
+  let name = `이전 설정 (${now.getMonth() + 1}/${now.getDate()})`;
+  for (let k = 2; list.some(sc => sc.name === name); k++) name = `이전 설정 (${now.getMonth() + 1}/${now.getDate()}) ${k}`;
+  list.push({ name, savedAt: `${now.getMonth() + 1}/${now.getDate()}`, wdPlan: { ...wdPlan },
+              appSettings: JSON.parse(JSON.stringify(appSettings)), metrics: sim ? computeWdMetrics(sim) : null });
+  localStorage.setItem(WD_SCENARIO_KEY, JSON.stringify(list));
+  if (typeof scheduleBackendAutoSave === 'function') scheduleBackendAutoSave();
+  return true;
+}
+// 마법사(새로 시작) 완료 → 현재 설정을 새 인출계획 시나리오로 추가
+async function _obSaveAsNewScenario() {
+  const list = loadWdScenarios();
+  let def = `새 시나리오 ${list.length + 1}`;
+  for (let k = list.length + 2; list.some(sc => sc.name === def); k++) def = `새 시나리오 ${k}`;
+  let name = (prompt('새 시나리오 이름을 입력하세요:', def) || '').trim() || def;
+  if (list.some(sc => sc.name === name)) name += ' (새)';
+  const sim = await computeWithdrawalSim();
+  const now = new Date();
+  list.push({ name, savedAt: `${now.getMonth() + 1}/${now.getDate()}`, wdPlan: { ...wdPlan },
+              appSettings: JSON.parse(JSON.stringify(appSettings)), metrics: sim ? computeWdMetrics(sim) : null });
+  localStorage.setItem(WD_SCENARIO_KEY, JSON.stringify(list));
+  _wdSetBaseScenName(name);
+  _wdSelectedScenIdx = list.length - 1;
+  if (typeof scheduleBackendAutoSave === 'function') scheduleBackendAutoSave();
+  if (typeof renderWdScenarioTable === 'function') renderWdScenarioTable();
+  return name;
 }
 function setupOpenWizard() {
   _obOpenedFromSetup = true;
@@ -22460,15 +22606,24 @@ window.addEventListener('message', e => {
 
 <!-- 🛟 백업 · 복원 -->
 <div class="modal-backdrop" id="backupModal" style="z-index:1200">
-  <div class="modal" style="max-width:380px">
-    <h3 style="margin-bottom:6px">🛟 백업 · 복원</h3>
-    <p style="font-size:12px;color:var(--muted);margin-bottom:12px;line-height:1.5">
-      버전 변경·불러오기·초기화 직전에 자동으로 백업됩니다(최근 3개).<br>데이터가 깨졌을 때 아래에서 되돌릴 수 있어요.
-    </p>
-    <div id="backupList" style="max-height:300px;overflow-y:auto;margin-bottom:14px"></div>
-    <div style="display:flex;gap:8px;justify-content:space-between">
-      <button class="btn-secondary" onclick="createLocalBackup('manual'); renderBackupList();">💾 지금 백업</button>
-      <button class="btn-secondary" onclick="closeBackupModal()">닫기</button>
+  <div class="modal" style="max-width:420px;max-height:88vh;display:flex;flex-direction:column">
+    <div style="display:flex;align-items:center;justify-content:space-between;flex-shrink:0">
+      <h3 style="margin:0">🗄️ 백업 · 불러오기</h3>
+      <button class="close-btn" onclick="closeBackupModal()" aria-label="닫기">×</button>
+    </div>
+    <div style="overflow-y:auto;flex:1;margin-top:10px">
+      <div style="font-size:13px;font-weight:700;color:#0f172a;margin-bottom:4px">📦 전체 데이터 백업 <span style="font-weight:400;color:var(--muted);font-size:11.5px">· 서버 보관</span></div>
+      <p style="font-size:12px;color:var(--muted);margin:0 0 8px;line-height:1.5">
+        계좌·기록·설정·인출계획·시나리오 등 <b>현재 데이터 전체</b>를 이름을 붙여 보관하고, 원할 때 그 시점으로 불러옵니다.
+      </p>
+      <div id="srvBackupBox"></div>
+      <div style="border-top:1px solid var(--border);margin:14px 0 10px"></div>
+      <div style="font-size:13px;font-weight:700;color:#0f172a;margin-bottom:4px">🛟 자동 백업 <span style="font-weight:400;color:var(--muted);font-size:11.5px">· 이 기기, 최근 3개</span></div>
+      <p style="font-size:12px;color:var(--muted);margin:0 0 6px;line-height:1.5">
+        버전 변경·불러오기·초기화 직전에 자동으로 저장됩니다. 데이터가 깨졌을 때 되돌릴 수 있어요.
+      </p>
+      <div id="backupList" style="max-height:240px;overflow-y:auto;margin-bottom:8px"></div>
+      <button class="btn-secondary" style="font-size:12px;padding:6px 12px" onclick="createLocalBackup('manual'); renderBackupList();">💾 이 기기에 지금 백업</button>
     </div>
   </div>
 </div>
