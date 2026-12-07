@@ -4191,6 +4191,8 @@ registerMobileTooltipDismiss();
   .wdc-tbl.inputs td.diff { background:#fffbeb; }
   .wdc-chart { position:relative; height:220px; }
   .wdc-note { font-size:11px; color:#94a3b8; margin-top:4px; }
+  .wdc-sum { background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:10px 12px; font-size:13px; line-height:1.6; color:#334155; }
+  .wdc-sum > div + div { margin-top:4px; }
 </style>
 <div class="modal-backdrop" id="wdScenSaveModal" onclick="if(event.target.id==='wdScenSaveModal')closeWdScenSave()">
   <div class="modal" style="max-width:420px;max-height:85vh;display:flex;flex-direction:column">
@@ -4555,7 +4557,7 @@ InputUX.ageProvider = function () {
   }
 })();
 
-const APP_VERSION = 'MyGP v0.826';
+const APP_VERSION = 'MyGP v0.827';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -19339,7 +19341,7 @@ function _wdcInputs() {
   return rows;
 }
 // 한 시나리오를 (저장 없이) 전역에 잠시 적용해 다시 계산 → 지표·연도별 시리즈
-async function _wdcRunOne(sc) {
+async function _wdcRunOne(sc, rateDelta) {
   const snapAS = JSON.stringify(appSettings), snapWP = JSON.stringify(wdPlan), snapAP = JSON.stringify(annualPlan);
   const snapSim = _lastWdSim;
   window._obPreviewing = true;   // 계산 중 자동저장 차단
@@ -19354,6 +19356,7 @@ async function _wdcRunOne(sc) {
       wdPlan.myBirthYear = appSettings.myBirthYear; wdPlan.myBirthMonth = appSettings.myBirthMonth;
       wdPlan.wifeBirthYear = appSettings.wifeBirthYear; wdPlan.wifeBirthMonth = appSettings.wifeBirthMonth;
     }
+    if (rateDelta) wdPlan.returnRate = Math.max(0, (Number(wdPlan.returnRate) || 4) + rateDelta);
     _lastWdSim = null;
     const sim = await computeWithdrawalSim();
     if (!sim || _wdSimOffline) return null;
@@ -19372,7 +19375,8 @@ async function _wdcRunOne(sc) {
       bal[yr] = Math.round(sim.allAccIds.reduce((s, id) => s + (sim.balances[yr]?.[id]?.total || 0), 0) / disc(yr) / 1e6) / 100;
     });
     return { m, net, bal, years: ys, netPV, taxPV, minYr, minM: Math.round(minV / 12 / 10000),
-             endAge: wdEndAge(), inputs: _wdcInputs(), hasPlan: !sc || !!sc.annualPlan };
+             endAge: wdEndAge(), inputs: _wdcInputs(), hasPlan: !sc || !!sc.annualPlan,
+             rate: Number(wdPlan.returnRate) || 0, hasDrain: (wdPlan.periods || []).some(p => p.type === 'drain') };
   } catch (e) {
     console.warn('[wdCompare]', e);
     return null;
@@ -19401,6 +19405,90 @@ async function runWdCompare() {
   }
   _wdcLast = items;
   _wdcRenderResult(items);
+  // 2단계: 수익률이 낮아질 때 (−1%p, −2%p)
+  for (const d of WDC_STRESS) {
+    for (const it of items) {
+      if (!it.r) continue;
+      const pr = _wdcQueue.then(() => seq === _wdcSeq ? _wdcRunOne(it.sc, d) : null);
+      _wdcQueue = pr.catch(() => null);
+      const r = await pr;
+      if (seq !== _wdcSeq) return;
+      it.stress = it.stress || {};
+      it.stress[d] = r;
+    }
+  }
+  _wdcRenderResult(items);
+}
+const WDC_STRESS = [-1, -2];
+// 마지막 잔액 판정: 비교용 숫자(v, 클수록 좋음)·표시 HTML·바닥 나이
+function _wdcEnd(r, by) {
+  const d = r.m.depletedYear, ea = r.endAge;
+  if (d != null && by > 0 && d - by < ea) return { v: -(ea - (d - by)) * 1e9, dep: d - by, t: `<span style="color:#dc2626">${d - by}세 바닥</span><span class="sub">${d}년</span>` };
+  return { v: r.m.pvBalance * 1e6, dep: null, bal: r.m.pvBalance, t: `${(r.m.pvBalance / 100).toFixed(1)}억 남음<span class="sub">${ea}세 기준</span>` };
+}
+// 받침에 맞는 조사: kind '가' → 이/가, '는' → 은/는
+function _josa(word, kind) {
+  const ch = String(word || '').trim().slice(-1);
+  let bat = false;
+  const c = ch.charCodeAt(0);
+  if (c >= 0xAC00 && c <= 0xD7A3) bat = (c - 0xAC00) % 28 !== 0;
+  else if (/[0-9]/.test(ch)) bat = '013678'.includes(ch);   // 영·일·삼·육·칠·팔 은 받침
+  else if (/[lmnrLMNR]/.test(ch)) bat = true;
+  return kind === '가' ? (bat ? '이' : '가') : (bat ? '은' : '는');
+}
+// 한 줄 요약 (규칙 기반)
+function _wdcSummary(items, by) {
+  const ok = items.filter(it => it.r);
+  if (ok.length < 2) return '';
+  const nmb = it => `<b style="color:${it.color}">${escapeHtml(it.name)}</b>`;
+  const nm = (it, k) => nmb(it) + (k ? _josa(it.name, k) : '');
+  const f = v => Math.round(v).toLocaleString('ko-KR');
+  const out = [];
+  // 1) 많이 받기
+  const byInc = ok.slice().sort((a, b) => b.r.m.monthlyNetManwon - a.r.m.monthlyNetManwon);
+  const incGap = byInc[0].r.m.monthlyNetManwon - byInc[byInc.length - 1].r.m.monthlyNetManwon;
+  if (incGap >= 5) out.push(`${nm(byInc[0], '가')} 매달 평균 <b>${f(incGap)}만원</b> 더 받습니다${ok.length > 2 ? ` (${nm(byInc[byInc.length - 1])} 대비)` : ''}.`);
+  else out.push('매달 받는 평균 금액은 거의 같습니다.');
+  // 기대 수익률에서도 이미 바닥나는 시나리오
+  const baseDep = ok.filter(it => _wdcEnd(it.r, by).dep != null);
+  baseDep.forEach(it => out.push(`${nm(it, '는')} 기대 수익률대로여도 <b style="color:#dc2626">${_wdcEnd(it.r, by).dep}세</b>에 잔액이 바닥나고, 그 뒤로는 공적·주택연금만 받습니다.`));
+  // 2) 수익률 악화 시
+  const st = ok.every(it => it.stress && it.stress[-1]);
+  let safest = null;
+  if (st) {
+    const e1 = ok.map(it => ({ it, e: _wdcEnd(it.stress[-1], by) }));
+    e1.sort((a, b) => b.e.v - a.e.v);
+    safest = e1[0].it;
+    const bad = e1.filter(x => x.e.dep != null && !baseDep.includes(x.it));   // 1%p 낮아져서 새로 바닥나는 것
+    const good = e1.filter(x => x.e.dep == null);
+    if (bad.length) {
+      out.push(`수익률이 1%p만 낮아져도 ${bad.map(x => `${nm(x.it, '는')} <b style="color:#dc2626">${x.e.dep}세</b>에`).join(', ')} 바닥납니다.`
+        + (good.length ? ` ${good.map(x => `${nm(x.it, '는')} ${x.it.r.endAge}세에도 ${(x.e.bal / 100).toFixed(1)}억이 남습니다.`).join(' ')}` : ''));
+    } else if (good.length === e1.length) {
+      out.push(`수익률이 1%p 낮아져도 모두 ${ok[0].r.endAge}세까지 버팁니다. 그때 남는 돈은 ${nm(safest, '가')} 가장 많습니다(${(e1[0].e.bal / 100).toFixed(1)}억).`);
+    } else if (good.length) {
+      out.push(`수익률이 1%p 낮아져도 ${good.map(x => `${nm(x.it, '는')} ${x.it.r.endAge}세에 ${(x.e.bal / 100).toFixed(1)}억이 남습니다.`).join(' ')}`);
+    } else {
+      out.push(`수익률이 1%p 낮아지면 ${e1.map(x => `${nm(x.it)} ${x.e.dep}세`).join(', ')}에 바닥납니다.`);
+    }
+  }
+  // 3) 들쭉날쭉: 최저가 평균의 70% 미만
+  ok.forEach(it => {
+    const r = it.r;
+    if (!baseDep.includes(it) && r.m.monthlyNetManwon > 0 && r.minM < r.m.monthlyNetManwon * 0.7)
+      out.push(`${nm(it, '는')} ${r.minYr}년${by > 0 ? `(${r.minYr - by}세)` : ''}에 월 ${f(r.minM)}만원까지 줄어드는 해가 있습니다.`);
+  });
+  // 4) 세금
+  const byTax = ok.slice().sort((a, b) => a.r.taxPV - b.r.taxPV);
+  const taxGap = byTax[byTax.length - 1].r.taxPV - byTax[0].r.taxPV;
+  if (taxGap >= 3e7) out.push(`세금·건보료는 ${nm(byTax[0], '가')} ${(taxGap / 1e8).toFixed(1)}억 덜 냅니다.`);
+  // 5) 결론
+  if (safest) {
+    if (incGap < 5) out.push(`👉 받는 돈이 비슷하니 더 안정적인 ${nm(safest, '가')} 유리합니다.`);
+    else if (safest === byInc[0]) out.push(`👉 ${nm(safest, '가')} 더 많이 받으면서 더 안정적입니다.`);
+    else out.push(`👉 많이 받기는 ${nm(byInc[0])}, 안정성은 ${nm(safest, '가')} 유리합니다. 수익률이 기대보다 낮을 가능성을 얼마나 걱정하는지에 따라 고르세요.`);
+  }
+  return `<div class="wdc-sum">${out.map(t => `<div>${t}</div>`).join('')}</div>`;
 }
 function toggleWdCmpSame() { _wdcShowSame = !_wdcShowSame; if (_wdcLast) _wdcRenderResult(_wdcLast); }
 function _wdcRenderResult(items) {
@@ -19417,11 +19505,7 @@ function _wdcRenderResult(items) {
   const eok = won => (won / 1e8).toFixed(1) + '억';
   const head = `<thead><tr><th></th>${items.map(it => `<th><span class="dot" style="background:${it.color}"></span>${escapeHtml(it.name)}</th>`).join('')}</tr></thead>`;
   // 지표 행: val(r) → 숫자(비교용), txt(r) → 표시, better: 'hi' | 'lo'
-  const endTxt = r => {
-    const d = r.m.depletedYear, ea = r.endAge;
-    if (d != null && by > 0 && d - by < ea) return { v: -(ea - (d - by)) * 1e9, t: `<span style="color:#dc2626">${d - by}세(${d}년) 바닥</span>` };
-    return { v: r.m.pvBalance * 1e6, t: `${(r.m.pvBalance / 100).toFixed(1)}억 남음<span class="sub">${ea}세 기준</span>` };
-  };
+  const endTxt = r => _wdcEnd(r, by);
   const metrics = [
     ['평균 월 세후 수령', r => r.m.monthlyNetManwon, r => `${f(r.m.monthlyNetManwon)}만`, 'hi'],
     ['가장 적게 받는 해', r => r.minM, r => `${f(r.minM)}만<span class="sub">${r.minYr || '-'}년${by > 0 && r.minYr ? ` (${r.minYr - by}세)` : ''}</span>`, 'hi'],
@@ -19454,8 +19538,28 @@ function _wdcRenderResult(items) {
   if (!diffN && !_wdcShowSame) it2 += `<tr><td colspan="${items.length + 1}" style="color:var(--muted)">입력값이 모두 같습니다.</td></tr>`;
   it2 += '</tbody></table>';
   const noPlan = items.filter(it => it.r && !it.r.hasPlan).map(it => escapeHtml(it.name));
+  // 수익률이 낮아지면
+  const stDone = ok.every(it => it.stress && WDC_STRESS.every(d => d in it.stress));
+  let stt = `<table class="wdc-tbl">${head}<tbody>`;
+  const stRow = (lbl, get) => {
+    const es = items.map(it => { const r = get(it); return r ? _wdcEnd(r, by) : null; });
+    const nums = es.filter(Boolean).map(e => e.v);
+    const best = nums.length ? Math.max(...nums) : null;
+    const allSame = nums.every(v => Math.abs(v - nums[0]) < 1e-9);
+    stt += `<tr><td>${lbl}</td>${items.map((it, i) => {
+      const r = get(it);
+      if (!r) return `<td style="color:#94a3b8">${it.r && !stDone ? '계산 중…' : '-'}</td>`;
+      const mon = r.hasDrain ? `<span class="sub">월 평균 ${f(r.m.monthlyNetManwon)}만</span>` : '';
+      return `<td class="${!allSame && es[i].v === best ? 'best' : ''}">${es[i].t}${mon}</td>`;
+    }).join('')}</tr>`;
+  };
+  stRow(`기대 수익률<span class="sub" style="display:block;font-size:10.5px;color:#94a3b8">${[...new Set(ok.map(it => it.r.rate + '%'))].join(' / ')}</span>`, it => it.r);
+  WDC_STRESS.forEach(d => stRow(`${d}%p 낮을 때`, it => it.stress && it.stress[d]));
+  stt += `</tbody></table><div class="wdc-note">인출 기간 수익률만 낮춰 다시 계산 · '소진 최대' 구간은 대신 받는 금액이 줄어듭니다(월 평균 표시)</div>`;
   body.innerHTML =
-    `<div class="wdc-sec">📊 핵심 지표</div>${mt}`
+    (stDone ? `<div class="wdc-sec">💡 한 줄 요약</div>${_wdcSummary(items, by)}` : '')
+    + `<div class="wdc-sec">📊 핵심 지표</div>${mt}`
+    + `<div class="wdc-sec">📉 수익률이 낮아지면 <span style="font-weight:400;font-size:11px;color:var(--muted)">(마지막 잔액, 오늘 돈 가치)</span></div>${stt}`
     + `<div class="wdc-sec">💴 연도별 월 세후 수령액 <span style="font-weight:400;font-size:11px;color:var(--muted)">(만원, 오늘 돈 가치)</span></div><div class="wdc-chart"><canvas id="wdcNetChart"></canvas></div>`
     + `<div class="wdc-sec">🏦 연도별 남은 잔액 <span style="font-weight:400;font-size:11px;color:var(--muted)">(억원, 오늘 돈 가치)</span></div><div class="wdc-chart"><canvas id="wdcBalChart"></canvas></div>`
     + `<div class="wdc-sec" style="display:flex;align-items:center;gap:8px">🔍 무엇이 다른가 <span style="font-weight:400;font-size:11px;color:var(--muted)">${diffN}개 항목 다름</span>`
