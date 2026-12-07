@@ -2008,7 +2008,7 @@ registerMobileTooltipDismiss();
       </svg>
     </a>
     <div style="flex:1"></div>
-    <span id="refreshStatus" style="font-size:11px;color:var(--muted);padding:0 8px"></span>
+    <span id="refreshStatus" onclick="checkAppUpdate()" title="눌러서 새 버전 확인" style="font-size:11px;color:var(--muted);padding:0 8px;cursor:pointer"></span>
     <button class="hdr-btn" onclick="openSettingsModal()" title="설정">
       <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <circle cx="12" cy="12" r="3"/>
@@ -2266,7 +2266,7 @@ registerMobileTooltipDismiss();
           <span class="cfg-logout-label">로그아웃</span>
         </button>
       </div>
-      <div class="cfg-version" id="cfgVersionFoot" onclick="forceUpdate()" title="클릭하면 강제 업데이트"></div>
+      <div class="cfg-version" id="cfgVersionFoot" onclick="checkAppUpdate()" title="클릭하면 새 버전 확인"></div>
     </div>
   </div>
 
@@ -4524,7 +4524,7 @@ InputUX.ageProvider = function () {
   }
 })();
 
-const APP_VERSION = 'MyGP v0.824';
+const APP_VERSION = 'MyGP v0.825';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -16560,8 +16560,36 @@ function initSetupBanner() {
 
 // ===== ⚙️ 앱 설정 모달 =====
 
-async function forceUpdate() {
-  if (!confirm('캐시를 모두 삭제하고 최신 버전을 새로 받아옵니다.\n계속하시겠습니까?')) return;
+// 서버에 배포된 최신 버전 (sw.js 의 CACHE_NAME) — 캐시를 거치지 않고 확인
+async function fetchServerAppVersion() {
+  const r = await fetch('./sw.js?vcheck=' + Date.now(), { cache: 'no-store' });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  const m = (await r.text()).match(/CACHE_NAME\s*=\s*['"]mypm-v([\d.]+)['"]/);
+  if (!m) throw new Error('버전 정보 없음');
+  return m[1];
+}
+let _appUpdChecking = false;
+async function checkAppUpdate() {
+  if (_appUpdChecking) return;
+  _appUpdChecking = true;
+  const st = document.getElementById('refreshStatus');
+  const prevTxt = st ? st.textContent : '';
+  if (st) st.textContent = '버전 확인 중…';
+  const cur = String(APP_VERSION).replace(/^.*v/, '');
+  let latest = null, err = null;
+  try { latest = await fetchServerAppVersion(); } catch (e) { err = e; }
+  if (st && st.textContent === '버전 확인 중…') st.textContent = prevTxt;
+  _appUpdChecking = false;
+  if (!latest) { alert(`서버에서 버전을 확인하지 못했습니다.\n(${(err && err.message) || '네트워크 오류'})\n\n현재 버전: v${cur}`); return; }
+  if (parseFloat(latest) > parseFloat(cur)) {
+    if (confirm(`새 버전이 있습니다.\n\n현재 v${cur}  →  최신 v${latest}\n\n지금 업데이트할까요? (데이터는 그대로 유지됩니다)`)) forceUpdate(true);
+  } else {
+    alert(`최신 버전을 사용 중입니다. (v${cur})`);
+  }
+}
+async function forceUpdate(skipConfirm) {
+  if (skipConfirm !== true && !confirm('캐시를 모두 삭제하고 최신 버전을 새로 받아옵니다.\n계속하시겠습니까?')) return;
+  try { if (window._mypmDirty) await backendSave(true); } catch (_) {}   // 미저장 변경 먼저 서버에
   try { createLocalBackup('force-update'); } catch (_) {} // 강제 업데이트 전 백업
   if ('caches' in window) {
     const keys = await caches.keys();
