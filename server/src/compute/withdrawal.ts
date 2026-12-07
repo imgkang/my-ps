@@ -379,11 +379,12 @@ export function simulateWithdrawal(input: WithdrawalInput): WithdrawalResult {
     const _yrFromStart = yr - startYear;
     const _benefit = _yrFromStart < 10 ? myB10 : _yrFromStart < 20 ? myB20 : myB30;
     const _rTR = myRTR_base * _benefit;
-    let myRemaining: number, wifeRemaining: number, target: number;
+    let myRemaining = 0, wifeRemaining = 0, target = 0;
     // 금액을 '고정'한 사람(아내 고정·본인 고정·소진 최대): 그 사람의 세후 금액은 정확히 맞추고,
     //   세금 보정·잔여분은 '나머지'를 내는 사람이 맡는다 (2-pass 에서 사용)
     let _fixedSide: 'my' | 'wife' | null = null;
     let _fixedNet = 0;
+    let _fixedGross = false;   // 고정한 사람 몫이 세전(계좌 인출액) 고정이면 2-pass 에서 그 사람은 보정하지 않음
     if (yr < startYear) {
       myRemaining = 0; wifeRemaining = 0; target = 0;
     } else {
@@ -473,7 +474,18 @@ export function simulateWithdrawal(input: WithdrawalInput): WithdrawalResult {
             // 고정액 기준: splitValType 이 있으면 그것(현재가치/명목), 없으면 총인출과 같은 기준
             const splitInfl = activePeriod.splitValType === 'nominal' ? 1
               : activePeriod.splitValType === 'pv' ? Math.pow(1 + inf, yr - todayYear) : inflFactor;
-            if (wifeContribMode === 'topup') {
+            if (activePeriod.splitValType === 'nominal' && (wifeContribMode === 'topup' || wifeContribMode === 'fixed')) {
+              // 배분 '명목금액' = 세전 고정: 고정한 사람은 계좌에서 정확히 그 금액만 인출(세금은 그 안에서),
+              //   총 세후 목표의 나머지는 다른 사람이 세금 포함해 맡는다 (예: 배우자 세전 연 1,500만 → 분리과세 기준 이하)
+              const isMy = wifeContribMode === 'topup';
+              const fixedGross = Math.min(netPrivateNeeded * grossMult,
+                ((isMy ? activePeriod.myAmount : activePeriod.wifeAmount) || 0) * 120_000);
+              const fixedNetEst = fixedGross / grossMult;
+              if (isMy) { myRemaining = fixedGross; wifeRemaining = Math.max(0, netPrivateNeeded - fixedNetEst) * grossMult; }
+              else { wifeRemaining = fixedGross; myRemaining = Math.max(0, netPrivateNeeded - fixedNetEst) * grossMult; }
+              _fixedSide = isMy ? 'my' : 'wife'; _fixedGross = true;
+              myNetNeeded = NaN; wifeNetNeeded = NaN;
+            } else if (wifeContribMode === 'topup') {
               const myNetFixed = (activePeriod.myAmount || 0) * 120_000 * splitInfl;
               myNetNeeded = Math.min(netPrivateNeeded, myNetFixed);
               wifeNetNeeded = Math.max(0, netPrivateNeeded - myNetNeeded);
@@ -488,8 +500,10 @@ export function simulateWithdrawal(input: WithdrawalInput): WithdrawalResult {
             myNetNeeded = netPrivateNeeded;
             wifeNetNeeded = 0;
           }
-          myRemaining = myNetNeeded * grossMult;
-          wifeRemaining = wifeNetNeeded * grossMult;
+          if (!_fixedGross) {
+            myRemaining = myNetNeeded * grossMult;
+            wifeRemaining = wifeNetNeeded * grossMult;
+          }
         }
       }
     }
@@ -590,7 +604,7 @@ export function simulateWithdrawal(input: WithdrawalInput): WithdrawalResult {
         : ids.some((id) => DC.has(id) && state[id].dcPrincipal > 0) ? rTR
         : ids.reduce((a, id) => a + withdrawals[yr][id].regularOut, 0) >= PENSION_THRESHOLD ? epTR : getPTR(by, yr);
       const _fIds = _fixedSide === 'my' ? myWithdrawIds : _fixedSide === 'wife' ? getActiveWifeAccIds() : [];
-      const _fixedDef = _fixedSide ? _fixedNet - _sideNet(_fIds) : 0;
+      const _fixedDef = _fixedSide && !_fixedGross ? _fixedNet - _sideNet(_fIds) : 0;
       if (_fixedSide && hasWife && (Math.abs(_fixedDef) > 10000 || Math.abs(_deficit) > 10000)) {
         // 고정한 사람 → 본인 세율로 정확히 맞춤, 그다음 나머지 사람이 부족/초과분(세금 포함)을 맡음
         const isMyFixed = _fixedSide === 'my';
@@ -608,10 +622,25 @@ export function simulateWithdrawal(input: WithdrawalInput): WithdrawalResult {
         applyPensionTaxThreshold(_fIds);
         const restNeed = target - _pubContrib2p - _sideNet(_fIds);
         rRem = Math.max(0, rRem + (restNeed - restNet1) / (1 - margR));
-        const rUnmet = doWithdraw(rIds, rRem, basic);
+        let rUnmet = doWithdraw(rIds, rRem, basic);
         applyPensionTaxThreshold(rIds);
-        if (isMyFixed) { myRemaining = fRem; wifeRemaining = rRem; myUnmet = fUnmet; wifeUnmet = rUnmet; }
-        else { wifeRemaining = fRem; myRemaining = rRem; wifeUnmet = fUnmet; myUnmet = rUnmet; }
+        // 세전 고정(_fixedGross): 나머지 사람 인출이 한계세율 추정과 어긋나면 비례 보정으로 몇 번 더 맞춘다
+        let fUnmet2 = fUnmet;
+        for (let it = 0; _fixedGross && it < 4; it++) {
+          const got = _sideNet(rIds);
+          const need = target - _pubContrib2p - _sideNet(_fIds);
+          if (Math.abs(need - got) <= 10000 || got <= 0 || rUnmet > 0) break;
+          rRem = Math.max(0, rRem + (need - got) * (rRem / got));
+          for (const id of allAccIds) state[id] = { ..._snap[id] };
+          for (const id of allAccIds) withdrawals[yr][id] = { anseOut: 0, dcOut: 0, regularOut: 0, pensionTax: 0 };
+          totalRT = 0; totalPT = 0;
+          fUnmet2 = doWithdraw(_fIds, fRem, basic);
+          applyPensionTaxThreshold(_fIds);
+          rUnmet = doWithdraw(rIds, rRem, basic);
+          applyPensionTaxThreshold(rIds);
+        }
+        if (isMyFixed) { myRemaining = fRem; wifeRemaining = rRem; myUnmet = fUnmet2; wifeUnmet = rUnmet; }
+        else { wifeRemaining = fRem; myRemaining = rRem; wifeUnmet = fUnmet2; myUnmet = rUnmet; }
       } else if (Math.abs(_deficit) > 10000) {
         // 패스1 직후 나의 regularOut으로 한계세율 결정 (1500만원 초과 여부 반영)
         const myRegOut1 = myWithdrawIds.reduce((a, id) => a + withdrawals[yr][id].regularOut, 0);

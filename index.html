@@ -19,7 +19,7 @@
 <script>try{if(new URLSearchParams(location.search).get('openSettings')==='1')document.documentElement.classList.add('cfg-direct');}catch(e){}</script>
 <style>html.cfg-direct::before{content:'';position:fixed;inset:0;background:#fff;z-index:999;pointer-events:none}</style>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" crossorigin="anonymous"></script>
-<script src="js/chart-bottom-tip.js?v=0.830"></script>
+<script src="js/chart-bottom-tip.js?v=0.831"></script>
 <script>
 // Chart.js 가 로드 실패해도 페이지가 깨지지 않도록 가드
 window.__chartJsCDN = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js';
@@ -4280,7 +4280,9 @@ registerMobileTooltipDismiss();
       <div class="wh-h">공적연금 포함 모드</div>
       <div class="m" style="margin-bottom:8px">고정가치는 공적연금 <b>세후</b> 수령액만큼, 고정금액은 공적연금·주택연금 <b>세전</b> 수령액만큼 계좌 인출을 줄입니다.</div>
       <div class="wh-h">인출 배분 (나·배우자)</div>
-      <div class="m">고정액·비율로 나눌 때도 구간 방식의 기준을 따릅니다. 고정금액 구간이면 각자의 몫도 <b>세전</b>(계좌 인출액) 기준이고, 고정가치 구간이면 <b>세후</b> 기준입니다. 고정액 옆의 현재가치/명목금액은 물가 반영 여부만 정합니다.</div>
+      <div class="m" style="margin-bottom:6px">비율로 나눌 때는 구간 방식의 기준(세전/세후)을 따릅니다.</div>
+      <div class="m" style="margin-bottom:6px">고정액 옆에서 <b>명목(세전)</b>을 고르면, 그 사람은 매년 계좌에서 <b>정확히 그 금액만</b> 인출하고 세금은 그 안에서 냅니다. 총인출(세후 목표)에서 모자라는 만큼은 다른 사람이 세금까지 포함해 더 인출합니다.</div>
+      <div class="m" style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:6px;padding:6px 8px">예) 총인출 400만/월 <b>고정가치</b> + 아내 고정액 <b>125만/월 명목(세전)</b> → 아내는 매년 세전 1,500만만 인출(연금소득 1,500만 이하 → 저율 연금소득세), 나머지는 본인 계좌에서.<br><span style="color:#64748b">※ 1,500만 기준은 과세 대상 연금소득(안세공 제외)에만 적용되므로 세전 1,500만 고정은 안전한(다소 보수적인) 설정입니다.</span></div>
     </div>
     <div class="modal-actions" style="flex-shrink:0">
       <button class="btn-primary" style="width:100%" onclick="closeWdTypeHelp()">확인</button>
@@ -4593,7 +4595,7 @@ InputUX.ageProvider = function () {
   }
 })();
 
-const APP_VERSION = 'MyGP v0.830';
+const APP_VERSION = 'MyGP v0.831';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -18719,14 +18721,17 @@ function _qwdTypeLabel(t) {
 }
 // 아내 고정·본인 고정 금액의 기준 (현재가치/명목금액) — 미설정이면 구간 유형을 따름
 function _qwdSplitValOf(p, type) { return p.splitValType || ((type || p.type) === 'nominal' ? 'nominal' : 'pv'); }
-function _qwdSplitValSel(idx, v) {
-  return `<select id="qwdP${idx}_splitVal" class="qwd-sel sm" onchange="saveQuickWdPlan()" title="이 금액을 오늘 돈 가치로 볼지(매년 물가만큼 증가), 명목 금액 그대로 쓸지">
-    <option value="pv"${v !== 'nominal' ? ' selected' : ''}>현재가치</option><option value="nominal"${v === 'nominal' ? ' selected' : ''}>명목금액</option></select>`;
+// 배분 고정액 기준: 현재가치 = 오늘 돈 가치(매년 물가만큼 증가, 구간이 고정가치면 세후) /
+//   명목금액 = 금액 그대로 '세전'(계좌에서 정확히 그만큼 인출, 세금은 그 안에서 — 연금소득 1,500만 관리용)
+function _qwdSplitValSel(idx, v, type) {
+  const pvLbl = type === 'nominal' ? '현재가치(세전)' : '현재가치(세후)';
+  return `<select id="qwdP${idx}_splitVal" class="qwd-sel sm" onchange="saveQuickWdPlan()" title="현재가치: 매년 물가만큼 증가 / 명목(세전): 계좌에서 정확히 이 금액만 인출하고 세금은 그 안에서 냄">
+    <option value="pv"${v !== 'nominal' ? ' selected' : ''}>${pvLbl}</option><option value="nominal"${v === 'nominal' ? ' selected' : ''}>명목(세전)</option></select>`;
 }
 function _qwdWifeCfgHtml(idx, p, wc, type, endYr) {
   const is = 'padding:2px 4px;border:1px solid #cbd5e1;border-radius:3px;font-size:11px';
   const wt = getWifeTitle();
-  const sv = _qwdSplitValSel(idx, _qwdSplitValOf(p, type));
+  const sv = _qwdSplitValSel(idx, _qwdSplitValOf(p, type), type);
   if (wc === 'topup') return `<span style="color:var(--muted);font-size:11px;display:inline-flex;align-items:center;gap:3px;flex-wrap:wrap">본인 <input id="qwdP${idx}_myAmt" type="text" inputmode="numeric" min="0" step="1" value="${p.myAmount||0}" style="width:46px;${is}" oninput="saveQuickWdPlan()">만/월 ${sv} · 나머지는 ${wt}</span>`;
   if (wc === 'ratio') return `<span style="color:var(--muted);font-size:11px">${wt} <input id="qwdP${idx}_wifeRatio" type="text" inputmode="numeric" min="0" max="100" step="1" value="${p.wifeRatio||50}" style="width:40px;${is}" oninput="saveQuickWdPlan()">% · 나머지는 본인</span>`;
   if (wc === 'drain') return _qwdWifeDrainCfgHtml(idx, p, endYr);
