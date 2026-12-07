@@ -4524,7 +4524,7 @@ InputUX.ageProvider = function () {
   }
 })();
 
-const APP_VERSION = 'MyGP v0.822';
+const APP_VERSION = 'MyGP v0.823';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -10460,6 +10460,17 @@ function toggleEvalCompact() {
   try { localStorage.setItem(EVAL_COMPACT_KEY, _evalCompact() ? '0' : '1'); } catch (_) {}
   applyEvalCompact();
 }
+// 가장 최근 평가 기록의 날짜(ms)
+function _getLastRecDateT() {
+    if (!monthlyRecords.length) return -Infinity;
+    const sorted = [...monthlyRecords].sort((a, b) => {
+      if (b.year !== a.year) return b.year - a.year;
+      if (b.month !== a.month) return b.month - a.month;
+      return (b.day || 0) - (a.day || 0);
+    });
+    const r = sorted[0];
+    return new Date(r.year, r.month - 1, r.day || 1).getTime();
+  }
 function renderEvalTable() {
   const wrap = document.getElementById('evalTableWrap');
   if (!wrap) return;
@@ -10477,16 +10488,6 @@ function renderEvalTable() {
   const _eWifeRetireYr = _eMyRetireYr;
 
   // 최신 record 날짜 (timestamp)
-  const _getLastRecDateT = () => {
-    if (!monthlyRecords.length) return -Infinity;
-    const sorted = [...monthlyRecords].sort((a, b) => {
-      if (b.year !== a.year) return b.year - a.year;
-      if (b.month !== a.month) return b.month - a.month;
-      return (b.day || 0) - (a.day || 0);
-    });
-    const r = sorted[0];
-    return new Date(r.year, r.month - 1, r.day || 1).getTime();
-  };
   const lastRecDateT = _getLastRecDateT();
 
   // Last known eval values for projection base
@@ -11476,14 +11477,24 @@ function renderAnnualCharts() {
     });
     let base = sorted.length ? accIds.reduce((s, id) => s + (Number(sorted[0].accounts[id]) || 0), 0) : 0;
     const mil = [], won = [];
+    const lastRecDateT = _getLastRecDateT();
+    let carry = 0;   // 올해 남은 계획 입금(원) — 내년 시작 시점에 이미 들어와 있는 돈
     for (const yr of years) {
       if (yr <= lastRecYear) {
         const v = getGroupYearEnd(yr);
         if (v != null) { base = v; mil.push(Math.round(v / 1_000_000)); won.push(v); }
         else { mil.push(null); won.push(null); }
+        // 올해: 최신 기록 이후 남은 계획 입금을 내년 예측의 시작점에 더함 (표와 같은 모델 — 원금선과 일치)
+        if (yr === currentYear) {
+          carry = accIds.reduce((s, id) => s + getMonthlyPlanYearEndValueWon(id, yr, projRate, lastRecDateT), 0);
+          carry = Math.max(carry, _carryGapWon(accIds));
+          base += carry;
+        }
       } else if (yr === currentYear) {
         mil.push(base ? Math.round(base / 1_000_000) : null);
         won.push(base || null);
+        carry = accIds.reduce((s, id) => s + getMonthlyPlanYearEndValueWon(id, yr, projRate), 0);
+        base += carry;
       } else {
         // 표(연간 기록 및 계획)와 같은 모델: 전년×(1+r) + 그해 입금(월별, 연말까지 부분 성장) — ISA 만기 이전 포함
         base = base * (1 + projRate) + accIds.reduce((s, id) => s + getMonthlyPlanYearEndValueWon(id, yr, projRate), 0);
@@ -11491,10 +11502,15 @@ function renderAnnualCharts() {
         won.push(base);
       }
     }
-    return { mil, won };
+    return { mil, won, carry };
+  }
+  // 원금선은 내년 시작 원금을 max(올해 실제, 올해 계획 전체)로 잡는다 → 평가 예측도 같은 금액이 들어온 것으로 맞춤
+  function _carryGapWon(accIds) {
+    return accIds.reduce((s, id) => s + (getCellManwon(id, currentYear + 1) - getMonthlyPlanIncrManwon(id, currentYear + 1) / 100
+      - getActualCumManwon(id, currentYear)), 0) * 1_000_000;
   }
 
-  const { mil: evalAll, won: evalAllWon } = computeEvalMil(allIds);
+  const { mil: evalAll, won: evalAllWon, carry: evalCarryWon } = computeEvalMil(allIds);
 
   // 연간 이익률 (%) — 반올림 오차 방지를 위해 원(원화) 단위 미반올림 값으로 계산
   const profitRate = years.map((yr, i) => {
@@ -11502,7 +11518,9 @@ function renderAnnualCharts() {
     const prev = evalAllWon[i - 1], curr = evalAllWon[i];
     if (prev == null || curr == null) return null;
     const princInc = ((prinAll[i] || 0) - (prinAll[i - 1] || 0)) * 1_000_000; // 백만원 → 원
-    const base = annualDietzBase(allIds, yr, prev, princInc);  // Modified Dietz (표·계좌기록과 동일)
+    let base = annualDietzBase(allIds, yr, prev, princInc);  // Modified Dietz (표·계좌기록과 동일)
+    // 내년: 올해 남은 계획 입금은 연초부터 운용되므로 가중치 1 (나머지 입금은 0.5)
+    if (yr === currentYear + 1 && evalCarryWon > 0) base += Math.min(evalCarryWon, Math.max(0, princInc)) * 0.5;
     if (base <= 0) return null;
     return Math.round((curr - prev - princInc + getIsaTransferYearAdjWon(allIds, yr)) / base * 1000) / 10;
   });
