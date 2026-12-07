@@ -19,7 +19,7 @@
 <script>try{if(new URLSearchParams(location.search).get('openSettings')==='1')document.documentElement.classList.add('cfg-direct');}catch(e){}</script>
 <style>html.cfg-direct::before{content:'';position:fixed;inset:0;background:#fff;z-index:999;pointer-events:none}</style>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" crossorigin="anonymous"></script>
-<script src="js/chart-bottom-tip.js?v=0.831"></script>
+<script src="js/chart-bottom-tip.js?v=0.832"></script>
 <script>
 // Chart.js 가 로드 실패해도 페이지가 깨지지 않도록 가드
 window.__chartJsCDN = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js';
@@ -4595,7 +4595,7 @@ InputUX.ageProvider = function () {
   }
 })();
 
-const APP_VERSION = 'MyGP v0.831';
+const APP_VERSION = 'MyGP v0.832';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -19922,7 +19922,9 @@ function _wdShowChartInfo(chart, dataIndex) {
   const yr = chart.data.labels[dataIndex];
   const unit = (appSettings.wdChartPV || {})[chartN] ? '백만원 (현재가치)' : '백만원';
   const rows = chart.data.datasets.map(ds => {
-    const v = Math.round(ds.data[dataIndex] || 0).toLocaleString('ko-KR');
+    const _raw = ds.data[dataIndex] || 0;
+    // 작은 값(세금 등)은 소수 첫째 자리까지 — 정수로 자르면 항목 합 ≠ 합계로 보임
+    const v = Math.abs(_raw) < 100 ? (Math.round(_raw * 10) / 10).toLocaleString('ko-KR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : Math.round(_raw).toLocaleString('ko-KR');
     const bg = ds.backgroundColor, bc = ds.borderColor;
     const color = typeof bg === 'string' && !bg.includes('transparent') && bg !== 'undefined' ? bg : (bc || '#888');
     return `<div style="display:flex;justify-content:flex-end;gap:6px;align-items:center;margin:2px 0">
@@ -19994,11 +19996,12 @@ function renderWdCharts(sim) {
   const { years, balances, summary, allAccIds, withdrawals, initState, wifeExtraIds } = sim;
   const wifeExtraSet = new Set(wifeExtraIds || []);
   const M = 1_000_000;
-  const round = v => Math.round(v / M);
+  // 그래프 값은 소수 둘째 자리까지 유지 (계열마다 정수로 반올림하면 쌓은 막대 합 ≠ 합계선)
+  const round = v => Math.round(v / M * 100) / 100;
   const inf = (wdPlan.inflation || 2.2) / 100;
   const todayYear = new Date().getFullYear();
   const pvAdj = (n, arr) => (appSettings.wdChartPV || {})[n]
-    ? arr.map((v, i) => Math.round(v / Math.pow(1 + inf, years[i] - todayYear)))
+    ? arr.map((v, i) => v == null ? v : Math.round(v / Math.pow(1 + inf, years[i] - todayYear) * 100) / 100)
     : arr;
   const unitLbl = n => (appSettings.wdChartPV || {})[n] ? '백만원(현재가치)' : '백만원';
   const _wTitle = getWifeTitle();
@@ -20032,7 +20035,11 @@ function renderWdCharts(sim) {
     dc: '퇴직연금', pension1: '연금1(나)', pension2: '연금2(나)',
     wife_pension1: '연금1(아내)', wife_pension2: '연금2(아내)', wife_isa: 'ISA(아내)',
   };
-  const activeAccIds = allAccIds.filter(id => initState[id].total > 0);
+  // 시작 잔액이 0이어도(늦게 합류·ISA 이전 받는 계좌) 인출·세금이 있는 해가 있으면 포함 — 빠지면 막대 합 < 세금 합계
+  const activeAccIds = allAccIds.filter(id => initState[id].total > 0 || years.some(yr => {
+    const w = withdrawals[yr] && withdrawals[yr][id];
+    return w && ((w.anseOut || 0) + (w.dcOut || 0) + (w.regularOut || 0) + (w.pensionTax || 0)) > 0;
+  }));
 
   // Chart 3 데이터: 계좌별 연간 세금액
   const chart3TaxDatasets = activeAccIds.map(id => ({
