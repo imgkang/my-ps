@@ -4524,7 +4524,7 @@ InputUX.ageProvider = function () {
   }
 })();
 
-const APP_VERSION = 'MyGP v0.823';
+const APP_VERSION = 'MyGP v0.824';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -10000,7 +10000,8 @@ function scrollAnnualToCurrentYear() {
 function _renderPlanEndYear() {
   const el = document.getElementById('ayr_planEndYear');
   if (!el) return;
-  const ends = (annualPlan.monthlyPlans || []).filter(p => (p.monthlyAmt || 0) > 0).map(p => Number(p.endYear) || 0).filter(y => y > 0);
+  const ends = (annualPlan.monthlyPlans || []).filter(p => (p.monthlyAmt || 0) > 0)
+    .map(p => Math.min(Number(p.endYear) || 0, planCutoffFor(p) - 1)).filter(y => y > 0);
   if (!ends.length) { el.textContent = '계획 없음'; return; }
   const y = Math.max(...ends), by = Number(appSettings.myBirthYear) || 0;
   el.textContent = `${y}년까지` + (by > 0 ? ` (${y - by}세)` : '');
@@ -10028,13 +10029,18 @@ function getPlanYearRange() {
     if (r.year > 2010 && r.year < startYear) startYear = r.year;
   }
   startYear = Math.min(startYear, currentYear - 1);
-  let endYear = currentYear + 7;
-  if (annualPlan.monthlyPlans && annualPlan.monthlyPlans.length) {
-    const mpEnd = Math.max(...annualPlan.monthlyPlans.map(p => p.endYear || currentYear));
-    endYear = Math.max(endYear, mpEnd);
+  const plans = annualPlan.monthlyPlans || [];
+  const wdStart = planDepositCutoffYear();   // 인출 시작 연도 (없으면 Infinity)
+  let endYear;
+  if (isFinite(wdStart) && wdStart > currentYear) {
+    // 적립 기간 = 인출 시작 전년도까지. '인출 후에도 계속 적립' 계획만 그 종료 연도까지 연장
+    endYear = wdStart - 1;
+    plans.filter(p => p.continueAfterWd).forEach(p => { endYear = Math.max(endYear, Number(p.endYear) || 0); });
+  } else {
+    endYear = currentYear + 7;
+    if (plans.length) endYear = Math.max(endYear, ...plans.map(p => p.endYear || currentYear));
   }
-  const retireYr = wdPlan?.periods?.[0]?.startYear;
-  if (retireYr > 2020) endYear = Math.max(endYear, retireYr);
+  endYear = Math.max(endYear, currentYear);
   return Array.from({ length: endYear - startYear + 1 }, (_, i) => startYear + i);
 }
 
@@ -10677,7 +10683,7 @@ function renderEvalTable() {
     const cls = yr > currentYear ? 'yr-future' : yr === currentYear ? 'yr-current' : '';
     let flags = '';
     if (yr === currentYear)      flags += '<span class="retire-flag">📅</span>';
-    if (yr === _eMyRetireYr) flags += '<span class="retire-flag">🏁</span>';
+    if (yr === _eMyRetireYr || (yr === _eMyRetireYr - 1 && !years.includes(_eMyRetireYr))) flags += '<span class="retire-flag">🏁</span>';
     h += `<th class="${cls}">${yr}${yr > lastRecYear && yr !== currentYear ? '(예상)' : ''}${flags}</th>`;
   }
   h += '</tr></thead>';
@@ -11537,7 +11543,8 @@ function renderAnnualCharts() {
       if (!chartArea || !scales.x) return;
       const markers = [
         { yr: currentYear,       color: '#6366f1', lbl: '📅' },
-        { yr: wdPlan?.periods?.[0]?.startYear, color: '#f59e0b', lbl: '🏁' }
+        // 🏁 인출 시작 — 기간이 그 전년도에서 끝나면 마지막 적립 연도(=인출 직전 잔액)에 표시
+        { yr: (() => { const w = wdPlan?.periods?.[0]?.startYear; return (w && !years.includes(w) && years.includes(w - 1)) ? w - 1 : w; })(), color: '#f59e0b', lbl: '🏁' }
       ];
       c.save();
       for (const m of markers) {
