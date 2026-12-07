@@ -3559,11 +3559,8 @@ registerMobileTooltipDismiss();
 
     <!-- 은퇴연도 / 수익률 입력 바 -->
     <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#f0f9ff;border:1px solid #bae6fd;border-radius:8px;margin-bottom:8px;font-size:12px;color:var(--muted)">
-      <label style="display:flex;align-items:center;gap:3px"><span style="color:#1d4ed8;font-weight:600">📅 적립예상</span>
-        <input type="text" inputmode="numeric" id="ayr_simEndYear" data-iux-year min="2025" max="2100" step="1"
-               style="width:62px;padding:2px 5px;border:1px solid #bfdbfe;border-radius:4px;font-size:12px;background:#eff6ff;margin:0 2px"
-               oninput="saveAnnualSimEndYear()">년까지
-      </label>
+      <span style="display:flex;align-items:center;gap:3px" title="적립 계획 중 가장 늦게 끝나는 연도 (계획을 편집하면 바뀝니다)"><span style="color:#1d4ed8;font-weight:600">📅 적립</span>
+        <b id="ayr_planEndYear" style="color:var(--text)">-</b></span>
       <label style="display:flex;align-items:center;gap:3px">예상수익률
         <input type="text" inputmode="decimal" id="projRate" min="0" max="50" step="0.5" value="7"
                style="width:52px;padding:2px 5px;border:1px solid #cbd5e1;border-radius:4px;font-size:12px;margin:0 2px"
@@ -4527,7 +4524,7 @@ InputUX.ageProvider = function () {
   }
 })();
 
-const APP_VERSION = 'MyGP v0.821';
+const APP_VERSION = 'MyGP v0.822';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -9959,9 +9956,7 @@ function openAnnualPlanModal() {
   if (mplanEl) mplanEl.style.display = 'none';
   const mplanBtn = document.getElementById('mplanToggleBtn');
   if (mplanBtn) { mplanBtn.classList.remove('open'); const ch = mplanBtn.querySelector('.apt-chevron'); if (ch) ch.style.transform = ''; }
-  // 적립예상 시뮬레이션 종료연도 동기화
-  const simEndEl = document.getElementById('ayr_simEndYear');
-  if (simEndEl) { simEndEl.value = annualPlan?.simEndYear || (new Date().getFullYear() + 10); simEndEl.setAttribute('data-iux-year-base', Number(appSettings.myBirthYear) || 0); }
+  _renderPlanEndYear();
   renderMonthlyPlanList();
   updateMplanCountBadge();
   renderPrincipalTable();
@@ -10001,14 +9996,14 @@ function scrollAnnualToCurrentYear() {
   }
 }
 
-function saveAnnualSimEndYear() {
-  const yr = parseInt(document.getElementById('ayr_simEndYear')?.value) || 0;
-  if (yr >= 2025) annualPlan.simEndYear = yr;
-  else annualPlan.simEndYear = 0;
-  localStorage.setItem(ANNUAL_PLAN_KEY, JSON.stringify(annualPlan));
-  renderPrincipalTable();
-  renderEvalTable();
-  renderAnnualCharts();
+// 적립 계획 중 가장 늦은 종료 연도 표시 (읽기 전용)
+function _renderPlanEndYear() {
+  const el = document.getElementById('ayr_planEndYear');
+  if (!el) return;
+  const ends = (annualPlan.monthlyPlans || []).filter(p => (p.monthlyAmt || 0) > 0).map(p => Number(p.endYear) || 0).filter(y => y > 0);
+  if (!ends.length) { el.textContent = '계획 없음'; return; }
+  const y = Math.max(...ends), by = Number(appSettings.myBirthYear) || 0;
+  el.textContent = `${y}년까지` + (by > 0 ? ` (${y - by}세)` : '');
 }
 
 function saveAnnualPlan() {
@@ -10019,6 +10014,7 @@ function saveAnnualPlan() {
   renderEvalTable();
   renderAnnualCharts();
   renderAccSummary();
+  _renderPlanEndYear();
 }
 
 // Year range for the plan tables
@@ -10039,8 +10035,6 @@ function getPlanYearRange() {
   }
   const retireYr = wdPlan?.periods?.[0]?.startYear;
   if (retireYr > 2020) endYear = Math.max(endYear, retireYr);
-  const simEnd = annualPlan?.simEndYear;
-  if (simEnd > 2020) endYear = Math.max(endYear, simEnd);
   return Array.from({ length: endYear - startYear + 1 }, (_, i) => startYear + i);
 }
 
@@ -10930,6 +10924,7 @@ function _calcMplanTotals(p) {
 }
 
 function renderMonthlyPlanList() {
+  try { _renderPlanEndYear(); } catch (_) {}
   updateMplanCountBadge();
   const wrap = document.getElementById('monthlyPlanList');
   if (!wrap) return;
