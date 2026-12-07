@@ -1,5 +1,5 @@
 // MyPM Service Worker
-const CACHE_NAME = 'mypm-v0.828';
+const CACHE_NAME = 'mypm-v0.831';
 
 const BASE = '/my-ps/';
 
@@ -13,9 +13,9 @@ const ASSETS = [
   BASE + 'js/ticker-search.js',
   BASE + 'js/api.js',
   BASE + 'js/input-ux.js',
-  BASE + 'js/market-core.js?v=0.828',
-  BASE + 'js/chart-bottom-tip.js?v=0.828',
-  BASE + 'market.css?v=0.828',
+  BASE + 'js/market-core.js?v=0.831',
+  BASE + 'js/chart-bottom-tip.js?v=0.831',
+  BASE + 'market.css?v=0.831',
   BASE + 'tickers.json',
   BASE + 'etf_distributions.json',
   BASE + 'manifest.json',
