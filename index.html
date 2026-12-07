@@ -19,6 +19,7 @@
 <script>try{if(new URLSearchParams(location.search).get('openSettings')==='1')document.documentElement.classList.add('cfg-direct');}catch(e){}</script>
 <style>html.cfg-direct::before{content:'';position:fixed;inset:0;background:#fff;z-index:999;pointer-events:none}</style>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" crossorigin="anonymous"></script>
+<script src="js/chart-bottom-tip.js?v=0.828"></script>
 <script>
 // Chart.js 가 로드 실패해도 페이지가 깨지지 않도록 가드
 window.__chartJsCDN = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js';
@@ -30,7 +31,7 @@ window.ensureChartJs = function() {
     const s = document.createElement('script');
     s.src = window.__chartJsCDN + '?retry=' + Date.now();
     s.crossOrigin = 'anonymous';
-    s.onload = () => { window.__chartJsLoading = null; registerMobileTooltipDismiss(); res(); };
+    s.onload = () => { window.__chartJsLoading = null; registerMobileTooltipDismiss(); window.chartBottomTip?.install(); res(); };
     s.onerror = () => { window.__chartJsLoading = null; rej(new Error('Chart.js load failed')); };
     document.head.appendChild(s);
   });
@@ -1351,6 +1352,8 @@ registerMobileTooltipDismiss();
   .wd-table .wd-sub { padding-left: 1px; padding-right: 1px; }
   .wd-table td.wd-dual [onclick] { cursor: pointer; }
   .wd-table .wd-bal-row td { background: #f8fafc; color: #64748b; font-weight: 600; }
+  .qwd-sel { padding:2px 4px; font-size:11px; border:1px solid #93c5fd; border-radius:4px; background:#eff6ff; color:#1d4ed8; font-weight:600; cursor:pointer; max-width:100%; }
+  .qwd-sel.sm { font-weight:500; background:#fff; color:#334155; border-color:#cbd5e1; }
   .qwd-vb { display:inline-block; margin-left:3px; padding:0 5px; border-radius:8px; font-size:10px; font-weight:600; line-height:16px; cursor:help; white-space:nowrap; }
   .qwd-vb.pv { background:#ecfdf5; color:#047857; border:1px solid #a7f3d0; }
   .qwd-vb.nm { background:#f1f5f9; color:#475569; border:1px solid #cbd5e1; }
@@ -4557,7 +4560,7 @@ InputUX.ageProvider = function () {
   }
 })();
 
-const APP_VERSION = 'MyGP v0.827';
+const APP_VERSION = 'MyGP v0.828';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -10064,7 +10067,10 @@ function getPlanYearRange() {
   }
   startYear = Math.min(startYear, currentYear - 1);
   const plans = annualPlan.monthlyPlans || [];
-  const wdStart = planDepositCutoffYear();   // 인출 시작 연도 (없으면 Infinity)
+  // 적립이 끝나는 해 = 사람별 인출 시작 연도 중 가장 늦은 해 (배우자가 늦게 시작하면 그 전년도까지 표시)
+  const _ps = wdPersonStartYears();
+  const _g = planDepositCutoffYear();
+  const wdStart = isFinite(_g) ? Math.max(_g, ...[_ps.my, _ps.wife].filter(y => isFinite(y))) : _g;
   let endYear;
   if (isFinite(wdStart) && wdStart > currentYear) {
     // 적립 기간 = 인출 시작 전년도까지. '인출 후에도 계속 적립' 계획만 그 종료 연도까지 연장
@@ -10123,14 +10129,52 @@ function _annualDepDate(p, year) {
   return new Date(year, (p.startMonth || 1) - 1, p.startDay || 1);
 }
 
-// 계획별 마감: '인출 시작 이후에도 입금 계속'(continueAfterWd) 이 켜진 계획은 마감 없음
+// 계획별 마감: '인출 시작 이후에도 입금 계속'(continueAfterWd) 이 켜진 계획은 마감 없음.
+//   마감 연도는 그 계좌 주인(본인/배우자)이 처음 인출하는 해 — 배우자가 늦게 인출을 시작하면 그 전년도까지 적립
 function planCutoffFor(p) {
-  return p && p.continueAfterWd ? Infinity : planDepositCutoffYear();
+  return p && p.continueAfterWd ? Infinity : planDepositCutoffYear(p && p.accId);
 }
-function planDepositCutoffYear() {
+function _isWifeAccId(id) {
+  return WIFE_ACC_IDS.includes(id) || (appSettings?.wife?.extraAccounts || []).some(e => e.id === id);
+}
+function planDepositCutoffYear(accId) {
   let y = 0;
   try { y = Number(wdPlan?.periods?.[0]?.startYear) || 0; } catch (_) { /* wdPlan 선언 전(초기화 중) */ }
+  if (accId && y > 0) {
+    const ps = wdPersonStartYears();
+    const py = _isWifeAccId(accId) ? ps.wife : ps.my;
+    if (isFinite(py) && py > y) return py;
+  }
   return y > 0 ? y : Infinity;
+}
+// 사람별 '처음 인출하는 해' — 구간 설정에서 그 사람 몫이 0보다 큰 첫 구간의 시작 연도 (없으면 Infinity)
+var _wdPsCache = { key: '', val: null };
+function wdPersonStartYears(wp) {
+  let periods = [];
+  try { periods = (wp || wdPlan)?.periods || []; } catch (_) { return { my: Infinity, wife: Infinity }; }
+  const hasWife = !!appSettings?.hasWife;
+  const key = JSON.stringify([periods.map(p => [p.startYear, p.type, p.wifeContrib, p.totalAmount, p.myAmount, p.wifeAmount, p.wifeRatio]), hasWife]);
+  if (_wdPsCache.key === key) return _wdPsCache.val;
+  let my = Infinity, wife = Infinity;
+  const sorted = periods.slice().filter(p => Number(p.startYear) > 0).sort((a, b) => a.startYear - b.startYear);
+  for (const p of sorted) {
+    const t = p.type || 'fixed', c = p.wifeContrib || 'fixed';
+    const tot = Number(p.totalAmount) || 0;
+    let m, w;
+    if (t === 'pct' || t === 'drain') { m = true; w = hasWife; }
+    else if (!hasWife) { m = tot > 0; w = false; }
+    else if (c === 'topup') { const ma = Number(p.myAmount) || 0; m = ma > 0 && tot > 0; w = tot - ma > 0; }
+    else if (c === 'ratio') { const r = Number(p.wifeRatio ?? 50); m = tot > 0 && r < 100; w = tot > 0 && r > 0; }
+    else if (c === 'drain') { m = tot > 0; w = true; }
+    else { const wa = Number(p.wifeAmount) || 0; w = wa > 0; m = tot - wa > 0; }
+    if (m && !isFinite(my)) my = p.startYear;
+    if (w && !isFinite(wife)) wife = p.startYear;
+  }
+  // 아무도 인출하지 않는 설정(모두 0)이면 첫 구간 시작을 기준으로
+  if (!isFinite(my) && !isFinite(wife) && sorted.length) my = sorted[0].startYear;
+  const val = { my, wife };
+  _wdPsCache = { key, val };
+  return val;
 }
 
 function _planPeriodsInYear(p, year) {
@@ -10236,7 +10280,7 @@ function getIsaTransfers() {
   if (!plans.length) return [];
   const lastRec = monthlyRecords.length ? monthlyRecords[monthlyRecords.length - 1] : null;
   const txns = depositData.transactions || [];
-  const key = JSON.stringify([plans, annualPlan.projRate, planDepositCutoffYear(), monthlyRecords.length,
+  const key = JSON.stringify([plans, annualPlan.projRate, planDepositCutoffYear(), wdPersonStartYears(), monthlyRecords.length,
     lastRec, txns.length, txns.reduce((s, t) => s + (Number(t.amount) || 0) + (Number(t.anse) || 0), 0)]);
   if (_isaTrCache.key === key) return _isaTrCache.list;
   const cy = new Date().getFullYear();
@@ -10524,8 +10568,10 @@ function renderEvalTable() {
   const lastRecYear = recYears[0] || (currentYear - 1);
 
   // 은퇴연도 (나/아내 통합)
-  const _eMyRetireYr   = wdPlan?.periods?.[0]?.startYear || 9999;
-  const _eWifeRetireYr = _eMyRetireYr;
+  const _ePs = wdPersonStartYears();
+  const _eG = wdPlan?.periods?.[0]?.startYear || 9999;
+  const _eMyRetireYr   = isFinite(_ePs.my) ? _ePs.my : _eG;         // 본인이 처음 인출하는 해
+  const _eWifeRetireYr = isFinite(_ePs.wife) ? _ePs.wife : _eG;     // 배우자가 처음 인출하는 해
 
   // 최신 record 날짜 (timestamp)
   const lastRecDateT = _getLastRecDateT();
@@ -10980,7 +11026,7 @@ function renderMonthlyPlanList() {
     sumRemaining += totals.remaining;
     const badge = p._fromWizard ? '<span class="ob-plan-badge">마법사</span>' : '';
     const anseStr = (p.monthlyAnse||0) > 0 && !isIsaAccount(p.accId) ? ` · 안세공 ${p.monthlyAnse.toLocaleString('ko-KR')}만` : '';
-    const _cut = planDepositCutoffYear();
+    const _cut = planDepositCutoffYear(p.accId);
     const cutNote = p.endYear < _cut ? ''
       : p.continueAfterWd
         ? `<div class="mplan-cut-note cont">▶ 인출 시작(${_cut}년) 이후에도 입금 반영</div>`
@@ -17829,7 +17875,14 @@ function insertWdPeriod(insertIdx) {
   const prevP = periods[insertIdx - 1];
   const nextP = periods[insertIdx];
   const newStart = prevP ? prevP.startYear + 1 : Math.max(cy + 2, (nextP?.startYear || cy+3) - 1);
-  periods.splice(insertIdx, 0, { startYear: newStart, type: 'fixed', totalAmount: 1000, wifeAmount: 333, myAmount: 667, wifeContrib: 'fixed', wifeRatio: 50, pct: 4, publicPensionMode: _wdPensionMode(), _v2: true });
+  // 시작연도만 규칙대로, 나머지 값은 바로 옆(앞 구간, 없으면 뒤 구간) 구간을 그대로 복사
+  const src = prevP || nextP;
+  const np = src ? JSON.parse(JSON.stringify(src))
+    : { type: 'fixed', totalAmount: 1000, wifeAmount: 333, myAmount: 667, wifeContrib: 'fixed', wifeRatio: 50, pct: 4, _v2: true };
+  delete np._drainState; delete np.endYear;
+  np.startYear = newStart;
+  np.publicPensionMode = _wdPensionMode();
+  periods.splice(insertIdx, 0, np);
   wdPlan.periods = periods;
   renderWdPeriods();
   renderQuickPeriods();
@@ -18054,6 +18107,24 @@ function autoConsolidateForSim(nonDcIds, state, pp1Key, pp2Key) {
   return { pp2Ids, pp1Ids, totalAnse, pp2Total, pp1Total };
 }
 
+// 계좌의 initYr 연말 상태(연간계획 값) — 인출 시뮬레이션 시작 잔액 계산용
+function _wdAccStateAt(accId, initYr) {
+  const currentYear = new Date().getFullYear();
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const isCur = initYr + 1 === currentYear;
+  const initEnd = isCur ? todayStr : `${initYr}-12-31`;
+  const total = isCur ? (computeAccountValue(accId) || computeAccStartBal(accId, initYr)) : computeAccStartBal(accId, initYr);
+  let anse;
+  if (DC_ACC_IDS.has(accId)) anse = 0;
+  else if (initYr > currentYear) anse = Math.min(getAccAnseWonAt(accId, initYr), total);
+  else anse = Math.min(getAccFundSources(accId, initEnd).anse, total);
+  let dcPrincipal = 0;
+  if (DC_ACC_IDS.has(accId)) {
+    dcPrincipal = initYr > currentYear ? Math.min(getCellManwon(accId, initYr) * 1_000_000, total)
+      : Math.min(getAccFundSources(accId, initEnd).retire, total);
+  }
+  return { anse, dcPrincipal, regular: Math.max(0, total - anse - dcPrincipal), total };
+}
 async function computeWithdrawalSim() {
   window._wdDebugLines = []; // 매 실행마다 로그 초기화
   const wp = wdPlan;
@@ -18322,6 +18393,34 @@ async function computeWithdrawalSim() {
       // wdcons가 1개뿐이면 autoConsolidate 불필요 (이미 단일 계좌)
     }
   }
+  if (autoConsolidateLog) { autoConsolidateLog.myYear = startYear; autoConsolidateLog.wifeYear = startYear; }
+  // 늦게 인출을 시작하는 사람(첫 구간에서 그 사람 몫이 0): 그 사람 계좌는 처음 인출하는 해의 전년도까지
+  //   연간계획(적립·운용)을 따르고, 그 해에 그 잔액으로 합류 + (설정 시) 그때 계좌통합
+  const lateStart = {};
+  const _ps = wdPersonStartYears(wp);
+  const _late = [];
+  if (isFinite(_ps.my) && _ps.my > startYear) _late.push({ who: 'my', year: _ps.my });
+  if (appSettings.hasWife && isFinite(_ps.wife) && _ps.wife > startYear) _late.push({ who: 'wife', year: _ps.wife });
+  for (const L of _late) {
+    const ids = L.who === 'wife' ? allAccIds.filter(id => !myWithdrawIds.includes(id)) : myWithdrawIds.slice();
+    const st = {};
+    for (const id of ids) st[id] = _wdAccStateAt(id, L.year - 1);
+    const doCons = L.who === 'wife' ? wp.wifeAutoConsolidate : wp.myAutoConsolidate;
+    let log = null;
+    if (doCons) {
+      const nonDc = ids.filter(id => !DC_ACC_IDS.has(id) && !isIsaAccount(id));
+      const wdc = nonDc.filter(id => id.startsWith(L.who === 'wife' ? 'wdcons_wife_' : 'wdcons_my_'));
+      const keys = wdc.length >= 2 ? [wdc[0], wdc[1]] : L.who === 'wife' ? ['wife_pension1', 'wife_pension2'] : ['pension1', 'pension2'];
+      if (wdc.length !== 1) log = autoConsolidateForSim(nonDc, st, keys[0], keys[1]);
+    }
+    for (const id of ids) {
+      state[id] = { anse: 0, dcPrincipal: 0, regular: 0, total: 0 };
+      lateStart[id] = { year: L.year, state: st[id] || { anse: 0, dcPrincipal: 0, regular: 0, total: 0 } };
+    }
+    if (!autoConsolidateLog) autoConsolidateLog = { my: null, wife: null };
+    autoConsolidateLog[L.who] = log;
+    autoConsolidateLog[L.who + 'Year'] = L.year;
+  }
   const initState = {};
   for (const accId of allAccIds) initState[accId] = { ...state[accId] };
 
@@ -18342,6 +18441,7 @@ async function computeWithdrawalSim() {
   const _isaTrGrow = t => Math.pow(1 + r, _isaTrYearFrac(t.T));
   for (const accId of allAccIds) {
     for (const yr of years) {
+      if (lateStart[accId] && yr < lateStart[accId].year) continue;   // 합류 전 적립은 합류 잔액에 이미 포함
       let depositWon = getMonthlyPlanYearEndValueWon(accId, yr, r);
       let totMw  = getMonthlyPlanIncrManwon(accId, yr);
       let anseMw = getMonthlyPlanAnseIncrManwon(accId, yr);
@@ -18375,6 +18475,7 @@ async function computeWithdrawalSim() {
   for (const t of _isaTrs) {
     if (t.year < startYear || !years.includes(t.year) || !(t.X > 0)) continue;
     const dest = _isaTrDest(t.to);
+    if (lateStart[dest] && t.year < lateStart[dest].year) continue;   // 합류 전 이전분은 합류 잔액에 포함
     if (!allAccIds.includes(dest)) continue;
     const won = t.X * _isaTrGrow(t);
     _addDep(dest, t.year, won, won * (t.anse / t.X));
@@ -18397,12 +18498,13 @@ async function computeWithdrawalSim() {
     periods: (wp.periods || []).map(p => ({ ...p, publicPensionMode: _wdPensionMode(wp) })),
     maxYear: _maxYear,
     allAccIds, myWithdrawIds,
-    activeWifeIds: _noIsa(getActiveWifeAccIds()),
+    activeWifeIds: allAccIds.filter(id => !myWithdrawIds.includes(id)),  // 통합 대상(wife_pension1/2) 포함
     wifeBaseAccIds: WIFE_ACC_IDS,
     wifeExtraIds,
     dcAccIds: [...DC_ACC_IDS],
     initState,
     depositPlan,
+    lateStart: Object.keys(lateStart).length ? lateStart : undefined,
     housing:     appSettings.housing?.use ? { ...appSettings.housing } : undefined,
     health:      _healthCfg().use ? _healthCfg() : undefined,
     myPension:   _pcfg(myPersonCfg),
@@ -18559,8 +18661,24 @@ function _qwdRefreshValBadges(idx) {
 function _qwdTypeLabel(t) {
   return t === 'pct' ? '인출율' : t === 'nominal' ? '고정금액' : t === 'drain' ? '소진 최대' : '고정가치';
 }
+// 아내 고정·본인 고정 금액의 기준 (현재가치/명목금액) — 미설정이면 구간 유형을 따름
+function _qwdSplitValOf(p, type) { return p.splitValType || ((type || p.type) === 'nominal' ? 'nominal' : 'pv'); }
+function _qwdSplitValSel(idx, v) {
+  return `<select id="qwdP${idx}_splitVal" class="qwd-sel sm" onchange="saveQuickWdPlan()" title="이 금액을 오늘 돈 가치로 볼지(매년 물가만큼 증가), 명목 금액 그대로 쓸지">
+    <option value="pv"${v !== 'nominal' ? ' selected' : ''}>현재가치</option><option value="nominal"${v === 'nominal' ? ' selected' : ''}>명목금액</option></select>`;
+}
+function _qwdWifeCfgHtml(idx, p, wc, type, endYr) {
+  const is = 'padding:2px 4px;border:1px solid #cbd5e1;border-radius:3px;font-size:11px';
+  const wt = getWifeTitle();
+  const sv = _qwdSplitValSel(idx, _qwdSplitValOf(p, type));
+  if (wc === 'topup') return `<span style="color:var(--muted);font-size:11px;display:inline-flex;align-items:center;gap:3px;flex-wrap:wrap">본인 <input id="qwdP${idx}_myAmt" type="text" inputmode="numeric" min="0" step="1" value="${p.myAmount||0}" style="width:46px;${is}" oninput="saveQuickWdPlan()">만/월 ${sv} · 나머지는 ${wt}</span>`;
+  if (wc === 'ratio') return `<span style="color:var(--muted);font-size:11px">${wt} <input id="qwdP${idx}_wifeRatio" type="text" inputmode="numeric" min="0" max="100" step="1" value="${p.wifeRatio||50}" style="width:40px;${is}" oninput="saveQuickWdPlan()">% · 나머지는 본인</span>`;
+  if (wc === 'drain') return _qwdWifeDrainCfgHtml(idx, p, endYr);
+  return `<span style="color:var(--muted);font-size:11px;display:inline-flex;align-items:center;gap:3px;flex-wrap:wrap">${wt} <input id="qwdP${idx}_wifeAmt" type="text" inputmode="numeric" min="0" step="1" value="${p.wifeAmount||0}" style="width:46px;${is}" oninput="saveQuickWdPlan()">만/월 ${sv} · 나머지는 본인</span>`;
+}
 function _qwdWifeContribLabel(c) {
-  return c === 'topup' ? '본인 고정' : c === 'ratio' ? '일정비율' : c === 'drain' ? '소진 최대' : '아내 고정';
+  const wt = getWifeTitle();
+  return c === 'topup' ? '본인 고정액' : c === 'ratio' ? '비율로 나눔' : c === 'drain' ? `${wt} 소진 최대` : `${wt} 고정액`;
 }
 // 'XX년 소진' 해(서버가 이분탐색으로 찾은 최대 월액, 현재가치) 표시 문구
 function _qwdDrainResText(p, which) {
@@ -18680,13 +18798,7 @@ function renderQuickPeriodCard(idx, period, hasWife, endYr) {
   const wc = p.wifeContrib || 'fixed';
   const inStyle = 'padding:2px 4px;border:1px solid #cbd5e1;border-radius:3px;font-size:11px';
   const btnAct = 'padding:2px 7px;font-size:11px;border-radius:4px;border:1px solid #3b82f6;cursor:pointer;background:#3b82f6;color:#fff;';
-  const wifeCfgHtml = wc === 'topup'
-    ? `<span style="color:var(--muted);font-size:11px">본인 <input id="qwdP${idx}_myAmt" type="text" inputmode="numeric" min="0" step="1" value="${p.myAmount||0}" style="width:46px;${inStyle}" oninput="saveQuickWdPlan()">만/월${_qwdValBadge(idx, pType)} · 나머지는 아내</span>`
-    : wc === 'ratio'
-    ? `<span style="color:var(--muted);font-size:11px">아내 <input id="qwdP${idx}_wifeRatio" type="text" inputmode="numeric" min="0" max="100" step="1" value="${p.wifeRatio||50}" style="width:40px;${inStyle}" oninput="saveQuickWdPlan()">%</span>`
-    : wc === 'drain'
-    ? _qwdWifeDrainCfgHtml(idx, p, endYr)
-    : `<span style="color:var(--muted);font-size:11px">아내 <input id="qwdP${idx}_wifeAmt" type="text" inputmode="numeric" min="0" step="1" value="${p.wifeAmount||0}" style="width:46px;${inStyle}" oninput="saveQuickWdPlan()">만/월${_qwdValBadge(idx, pType)} · 나머지는 본인</span>`;
+  const wifeCfgHtml = _qwdWifeCfgHtml(idx, p, wc, pType, endYr);
   const wcLabel = _qwdWifeContribLabel(wc);
   const _qwdMinYr = (idx === 0) ? (getMinPeriodStartYear() || 2000) : 2000;
   const _qwdHint  = (idx === 0) ? _minStartHint() : '';
@@ -18700,7 +18812,9 @@ function renderQuickPeriodCard(idx, period, hasWife, endYr) {
              onblur="onQwdStartYearBlur(${idx})">년
       <span id="qwdP${idx}_endYrLbl" style="color:var(--muted)">(~${endYr}년)</span>
       ${_qwdHint ? `<span style="font-size:10px;color:var(--muted)">· ${_qwdHint}</span>` : ''}
-      <button id="qwdP${idx}_typeBt" data-type="${pType}" onclick="cycleQwdType(${idx})" style="${btnAct}">${typeLabel}</button>
+      <select id="qwdP${idx}_typeBt" data-type="${pType}" class="qwd-sel" onchange="setQwdType(${idx}, this.value)" title="인출 방식">
+        ${[['fixed','고정가치 (현재가치)'],['nominal','고정금액 (명목)'],['drain','소진 최대'],['pct','인출율 (%)']].map(([v,l]) => `<option value="${v}"${v === pType ? ' selected' : ''}>${l}</option>`).join('')}
+      </select>
       <span id="qwdP${idx}_totalAmtSpan" style="display:${isFix&&!isDrain?'inline-flex':'none'};align-items:center;gap:2px;color:var(--muted)">총인출 <input id="qwdP${idx}_totalAmt" type="text" inputmode="numeric" min="0" step="1" value="${p.totalAmount||0}" style="width:52px;${inStyle}" oninput="saveQuickWdPlan()">만/월${_qwdValBadge(idx, pType)}</span>
       <span id="qwdP${idx}_pctSpan" style="display:${isFix?'none':'inline-flex'};align-items:center;gap:2px;color:var(--muted)">인출율 <input id="qwdP${idx}_pct" type="text" inputmode="decimal" min="0" max="20" step="0.1" value="${p.pct||4}" style="width:46px;${inStyle}" oninput="saveQuickWdPlan()">%</span>
       <button onclick="removeWdPeriod(${idx})" style="margin-left:auto;padding:2px 6px;font-size:11px;background:#fee2e2;border:1px solid #fca5a5;border-radius:4px;cursor:pointer;color:#dc2626">삭제</button>
@@ -18717,10 +18831,12 @@ function renderQuickPeriodCard(idx, period, hasWife, endYr) {
       </div>
       <div id="qwdP${idx}_drainRes" class="qwd-drain-res">${_qwdDrainSumText(p, hasWife)}</div>
     </div>
-    <!-- 행2: 배우자 기여방식 (고정 모드 + 배우자 있음, 소진최대 제외) -->
+    <!-- 행2: 부부 인출 배분 (고정 모드 + 배우자 있음, 소진최대 제외) -->
     ${hasWife ? `<div id="qwdP${idx}_wifeRow" style="display:${isFix&&!isDrain?'flex':'none'};align-items:center;gap:4px;flex-wrap:wrap;margin-top:4px">
-      <span style="color:var(--muted);font-size:11px">배우자 기여방식</span>
-      <button id="qwdP${idx}_wifeContribBt" data-contrib="${wc}" onclick="cycleQwdWifeContrib(${idx})" style="${btnAct}">${wcLabel}</button>
+      <span style="color:var(--muted);font-size:11px" title="총인출을 본인·${getWifeTitle()} 계좌에서 어떻게 나눠 꺼낼지">인출 배분</span>
+      <select id="qwdP${idx}_wifeContribBt" data-contrib="${wc}" class="qwd-sel" onchange="setQwdWifeContrib(${idx}, this.value)">
+        ${['fixed','topup','ratio','drain'].map(v => `<option value="${v}"${v === wc ? ' selected' : ''}>${_qwdWifeContribLabel(v)}</option>`).join('')}
+      </select>
       <div id="qwdP${idx}_wifeCfg" style="display:inline-flex;align-items:center">${wifeCfgHtml}</div>
     </div>` : ''}
   </div>`;
@@ -18801,13 +18917,10 @@ function toggleWdGlobalPensionMode() {
     renderWithdrawalPlan();
   }
 }
-function cycleQwdType(idx) {
-  const btn = document.getElementById(`qwdP${idx}_typeBt`);
-  if (!btn) return;
-  const order = ['fixed', 'nominal', 'drain', 'pct'];
-  const next = order[(order.indexOf(btn.dataset.type || 'fixed') + 1) % order.length];
-  btn.dataset.type = next;
-  btn.textContent = _qwdTypeLabel(next);
+function setQwdType(idx, next) {
+  const sel = document.getElementById(`qwdP${idx}_typeBt`);
+  if (!sel) return;
+  sel.dataset.type = next;
   const totalSpan = document.getElementById(`qwdP${idx}_totalAmtSpan`);
   const pctSpan   = document.getElementById(`qwdP${idx}_pctSpan`);
   const wifeRow   = document.getElementById(`qwdP${idx}_wifeRow`);
@@ -18819,30 +18932,16 @@ function cycleQwdType(idx) {
   _qwdRefreshValBadges(idx);
   saveQuickWdPlan();
 }
-function cycleQwdWifeContrib(idx) {
-  const btn = document.getElementById(`qwdP${idx}_wifeContribBt`);
-  if (!btn) return;
-  const order = ['fixed', 'topup', 'ratio', 'drain'];
-  const next = order[(order.indexOf(btn.dataset.contrib || 'fixed') + 1) % order.length];
-  btn.dataset.contrib = next;
-  btn.textContent = _qwdWifeContribLabel(next);
+function setQwdWifeContrib(idx, next) {
+  const sel = document.getElementById(`qwdP${idx}_wifeContribBt`);
+  if (!sel) return;
+  sel.dataset.contrib = next;
   const p = (wdPlan.periods || [])[idx] || {};
-  const is = 'padding:2px 4px;border:1px solid #cbd5e1;border-radius:3px;font-size:11px';
+  const type = document.getElementById(`qwdP${idx}_typeBt`)?.dataset.type || p.type;
+  const periods = wdPlan.periods || [];
+  const endYr = periods[idx + 1]?.startYear ? periods[idx + 1].startYear - 1 : wdMaxYear(appSettings.myBirthYear || 0);
   const wifeCfg = document.getElementById(`qwdP${idx}_wifeCfg`);
-  if (wifeCfg) {
-    if (next === 'topup') {
-      wifeCfg.innerHTML = `<span style="color:var(--muted);font-size:11px;margin-left:4px">본인 <input id="qwdP${idx}_myAmt" type="text" inputmode="numeric" min="0" step="1" value="${p.myAmount||0}" style="width:46px;${is}" oninput="saveQuickWdPlan()">만/월${_qwdValBadge(idx, document.getElementById(`qwdP${idx}_typeBt`)?.dataset.type)} · 나머지는 아내</span>`;
-    } else if (next === 'ratio') {
-      wifeCfg.innerHTML = `<span style="color:var(--muted);font-size:11px;margin-left:4px">아내 <input id="qwdP${idx}_wifeRatio" type="text" inputmode="numeric" min="0" max="100" step="1" value="${p.wifeRatio||50}" style="width:40px;${is}" oninput="saveQuickWdPlan()">%</span>`;
-    } else if (next === 'drain') {
-      const periods = wdPlan.periods || [];
-      const myBY = appSettings.myBirthYear || 0;
-      const endYr = periods[idx + 1]?.startYear ? periods[idx + 1].startYear - 1 : wdMaxYear(myBY);
-      wifeCfg.innerHTML = _qwdWifeDrainCfgHtml(idx, p, endYr);
-    } else {
-      wifeCfg.innerHTML = `<span style="color:var(--muted);font-size:11px;margin-left:4px">아내 <input id="qwdP${idx}_wifeAmt" type="text" inputmode="numeric" min="0" step="1" value="${p.wifeAmount||0}" style="width:46px;${is}" oninput="saveQuickWdPlan()">만/월${_qwdValBadge(idx, document.getElementById(`qwdP${idx}_typeBt`)?.dataset.type)} · 나머지는 본인</span>`;
-    }
-  }
+  if (wifeCfg) wifeCfg.innerHTML = _qwdWifeCfgHtml(idx, p, next, type, endYr);
   saveQuickWdPlan();
 }
 function onQwdStartYearChange(idx) {
@@ -18896,7 +18995,9 @@ function readQuickPeriodsFromForm() {
     const myAmtEl     = document.getElementById(`qwdP${i}_myAmt`);
     const myAmount    = type === 'drain' ? (p.myAmount ?? 0)
       : myAmtEl   ? (parseFloat(myAmtEl.value)   || 0) : (contrib === 'topup' ? (p.myAmount   ?? 0) : totalAmount - wifeAmount);
-    return { ...p, startYear, type, totalAmount, wifeAmount, myAmount, drainYear, wifeDrainYear,
+    const svEl = document.getElementById(`qwdP${i}_splitVal`);
+    const splitValType = svEl ? svEl.value : p.splitValType;
+    return { ...p, startYear, type, totalAmount, wifeAmount, myAmount, drainYear, wifeDrainYear, splitValType,
              wifeContrib: contrib, wifeRatio: n(`qwdP${i}_wifeRatio`) || p.wifeRatio || 50,
              pct: n(`qwdP${i}_pct`) || p.pct || 4,
              publicPensionMode: _wdPensionMode() };
@@ -20135,6 +20236,29 @@ function _wdTblHeader(mode) {
     + `<div class="wd-tbl-seg">${b('wd','인출')}${b('bal','잔액')}${b('both','함께')}</div></div>`;
 }
 
+// 늦게 합류하는 계좌: 합류 연도 전에는 표에 숫자를 넣지 않음
+function _wdLate(sim) {
+  const LS = sim.lateStart || {};
+  return {
+    notYet: (yr, id) => !!(LS[id] && yr < LS[id].year),
+    initOf: id => (LS[id] && LS[id].state) || sim.initState[id] || { anse: 0, dcPrincipal: 0, regular: 0, total: 0 },
+    has: id => !!(LS[id] && (LS[id].state?.total || 0) > 0),
+    joinYr: id => LS[id]?.year,
+  };
+}
+// 계좌통합 실행 연도 표시 행 (나/배우자 각자 처음 인출하는 해)
+function _wdConsRowHtml(sim) {
+  const log = autoConsolidateLog || {};
+  const virt = !!(wdConsolidated && wdConsolidated.startYear === sim.startYear);
+  const marks = {};
+  const add = (yr, t) => { if (yr) (marks[yr] = marks[yr] || []).push(t); };
+  if (log.my || virt) add(log.myYear || sim.startYear, '나');
+  if (appSettings.hasWife && (log.wife || virt)) add(log.wifeYear || sim.startYear, getWifeTitle());
+  if (!Object.keys(marks).length) return '';
+  let h = `<tr class="wd-age-row"><td style="font-size:11px;color:#7c3aed">🔀 계좌통합</td><td class="wd-c2"></td><td></td>`;
+  for (const yr of sim.years) h += `<td style="font-size:10px;color:#7c3aed;font-weight:700;white-space:nowrap" title="${marks[yr] ? `${marks[yr].join('·')} 계좌통합 실행 (전년도 말 잔액 기준)` : ''}">${marks[yr] ? marks[yr].join('·') : ''}</td>`;
+  return h + '</tr>';
+}
 function renderWdWithdrawTable(sim) {
   _wdTblSim = sim;
   const mode = _wdTblMode();
@@ -20156,8 +20280,9 @@ function renderWdWithdrawTable(sim) {
   const _hasPlanInPeriod = id => (annualPlan.monthlyPlans || []).some(p =>
     p.accId === id && p.startYear <= _simEnd && p.endYear >= startYear
   );
+  const _L = _wdLate(sim);
   const dispAccIds = allAccIds.filter(id =>
-    (initState[id] && initState[id].total > 0) || _hasPlanInPeriod(id)
+    (initState[id] && initState[id].total > 0) || _L.has(id) || _hasPlanInPeriod(id)
   );
   const accName = id => ((isConsolidated || isAutoConsolidated) && consNameMap[id]) ? consNameMap[id] : getAccName(id);
   const mv = (won) => Math.round(won / 1_000_000).toString();
@@ -20191,7 +20316,7 @@ function renderWdWithdrawTable(sim) {
       : _wdBalWasZero(prevWon) ? `<div class="wdc-b">&nbsp;</div>` : `<div class="wdc-b">(0)</div>`;
     return `<td class="wd-dual"${bg}>${w}${b}</td>`;
   };
-  const accCell = (yr, won, wdType, balType, accId, balKey) => both
+  const accCell = (yr, won, wdType, balType, accId, balKey) => _L.notYet(yr, accId) ? blankTd : both
     ? dualCell(yr, m(won), wdType, balType, accId, balances?.[yr]?.[accId]?.[balKey] ?? 0,
         balances?.[yr - 1] ? (balances[yr - 1][accId]?.[balKey] ?? 0) : (initState[accId]?.[balKey] ?? 0))
     : tapCell(yr, m(won), wdType, accId);
@@ -20202,6 +20327,7 @@ function renderWdWithdrawTable(sim) {
     for (const yr of years) h += `<td style="font-size:11px;color:#6b7280">${yr - _myBY1}</td>`;
     h += '</tr>';
   }
+  h += _wdConsRowHtml(sim);
   h += '</thead><tbody>';
 
   // 나/아내 공적연금 행
@@ -20221,8 +20347,8 @@ function renderWdWithdrawTable(sim) {
 
   // 계좌별 행
   for (const accId of dispAccIds) {
-    const nm = accName(accId);
-    const init = initState[accId];
+    const nm = accName(accId) + (_L.joinYr(accId) ? `<span style="display:block;font-size:9.5px;color:#7c3aed">${_L.joinYr(accId)}년 합류</span>` : '');
+    const init = _L.initOf(accId);
 
     if (DC_ACC_IDS.has(accId)) {
       h += `<tr class="wd-acc-row wd-dc"><td rowspan="2">${_wdWrapName(nm)}</td>
@@ -20241,7 +20367,7 @@ function renderWdWithdrawTable(sim) {
   }
 
   // 합계·요약행
-  const totalInit = dispAccIds.reduce((s, id) => s + initState[id].total, 0);
+  const totalInit = dispAccIds.reduce((s, id) => s + _L.initOf(id).total, 0);
   h += `<tr class="wd-total-row"><td>사적연금 소계</td><td class="wd-c2"></td><td class="wd-init">${mv(totalInit)}</td>`;
   for (const yr of years) h += tapCell(yr, mv(summary[yr].totalPriv), 'total-priv');
   h += '</tr>';
@@ -20298,8 +20424,9 @@ function renderWdBalanceTable(sim) {
   const _hasPlanInPeriod = id => (annualPlan.monthlyPlans || []).some(p =>
     p.accId === id && p.startYear <= _simEnd && p.endYear >= startYear
   );
+  const _L = _wdLate(sim);
   const dispAccIds = allAccIds.filter(id =>
-    (initState[id] && initState[id].total > 0) || _hasPlanInPeriod(id)
+    (initState[id] && initState[id].total > 0) || _L.has(id) || _hasPlanInPeriod(id)
   );
   const accName = id => ((isConsolidated || isAutoConsolidated) && consNameMap[id]) ? consNameMap[id] : getAccName(id);
   const mv = (won) => Math.round(won / 1_000_000).toString();
@@ -20314,7 +20441,7 @@ function renderWdBalanceTable(sim) {
   const cell = (yr, content) => balances[yr] === null ? blankTd : `<td>${content}</td>`;
   const currYrBal = new Date().getFullYear();
   const tapBalCell = (yr, type, accId, content, isWife) => {
-    if (balances[yr] === null) return blankTd;
+    if (balances[yr] === null || _L.notYet(yr, accId)) return blankTd;
     if (isWife && yr < startYear) return `<td style="color:#e5e7eb">—</td>`;
     if (typeof content === 'string' && content.includes('color:#9ca3af')) return `<td>${content}</td>`;
     const bg = yr === currYrBal ? 'background:#fffbeb;' : '';
@@ -20334,11 +20461,12 @@ function renderWdBalanceTable(sim) {
     for (const yr of years) h += `<td style="font-size:11px;color:#6b7280">${yr - _myBY2}</td>`;
     h += '</tr>';
   }
+  h += _wdConsRowHtml(sim);
   h += '</thead><tbody>';
 
   for (const accId of dispAccIds) {
-    const nm = accName(accId);
-    const init = initState[accId];
+    const nm = accName(accId) + (_L.joinYr(accId) ? `<span style="display:block;font-size:9.5px;color:#7c3aed">${_L.joinYr(accId)}년 합류</span>` : '');
+    const init = _L.initOf(accId);
     const isWife = WIFE_ACC_IDS.includes(accId) || wifeExtraSet.has(accId);
 
     if (DC_ACC_IDS.has(accId)) {
@@ -20358,7 +20486,7 @@ function renderWdBalanceTable(sim) {
   }
 
   const myAccIds   = dispAccIds.filter(id => !WIFE_ACC_IDS.includes(id) && !wifeExtraSet.has(id));
-  const totalInit  = dispAccIds.reduce((s, id) => s + initState[id].total, 0);
+  const totalInit  = dispAccIds.reduce((s, id) => s + _L.initOf(id).total, 0);
   h += `<tr class="wd-total-row"><td>총 잔액</td><td class="wd-c2"></td><td class="wd-init">${mv(totalInit)}</td>`;
   for (const yr of years) {
     if (balances[yr] === null) { h += blankTd; continue; }

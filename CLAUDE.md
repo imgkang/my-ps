@@ -4,6 +4,10 @@
 - **화면 구성(레이아웃/UI)이 바뀌면 항상 스크린샷을 먼저 보여줄 것**
   - Playwright(전역 설치) + Chromium(`/opt/pw-browsers`)으로 캡처
   - 로컬 정적 서버로 띄운 뒤 해당 화면을 캡처하여 `SendUserFile`로 전달
+- **그래프 툴팁은 항상 화면 하단 패널에 표시** (그래프 위에 떠 있는 툴팁 금지)
+  - `js/chart-bottom-tip.js` 가 `Chart.defaults.plugins.tooltip` 을 `enabled:false` + `external`(하단 패널)로 전역 설정
+  - 새 그래프는 `tooltip.callbacks`(title/label)만 지정하면 자동으로 하단 표시. `enabled:true` 나 별도 떠 있는 툴팁을 넣지 말 것
+  - Chart.js 를 쓰는 새 HTML 페이지는 chart.js 바로 다음에 `js/chart-bottom-tip.js?v=` 를 로드할 것
 
 ## 커밋 방식
 - 변경 요청 완료 시 **main 브랜치에 직접 커밋 후 push**
@@ -18,7 +22,7 @@
 - 작업 완료 후 커밋된 버전 번호를 사용자에게 알릴 것
 
 ## 현재 버전
-`v0.827` (MyPM / NonK / KDeal 공통)
+`v0.828` (MyPM / NonK / KDeal 공통)
 
 ## 가족여행 앱(/trip) 버전 — MyPM 과 별도 관리
 - 여행앱은 MyPM 과 **완전히 별개 프로그램**. 버전도 따로 매긴다.

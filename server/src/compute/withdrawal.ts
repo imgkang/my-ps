@@ -25,6 +25,7 @@ export interface Period {
   drainYear?: number;       // type='drain': 이 연도 말까지 사적자산 소진
   wifeDrainYear?: number;   // wifeContrib='drain': 배우자 계좌 소진 연도
   wifeRatio?: number;       // %
+  splitValType?: string;    // 아내 고정·본인 고정 금액 기준: 'pv'(현재가치, 물가 반영) | 'nominal'(명목). 미설정이면 구간 유형을 따름
   pct?: number;             // 인출율 %
   publicPensionMode?: string; // 'include' | 'add'
 }
@@ -116,6 +117,8 @@ export interface WithdrawalInput {
   maxYear: number; // 마지막 구간 종료연도 파생용 (_maxYear)
 
   allAccIds: string[];
+  // 늦게 인출을 시작하는 사람의 계좌: year 해 시작 시점에 state 로 합류 (그 전에는 0, 표시 안 함)
+  lateStart?: Record<string, { year: number; state: AccState }>;
   myWithdrawIds: string[];
   activeWifeIds: string[];
   wifeBaseAccIds: string[]; // WIFE_ACC_IDS
@@ -163,6 +166,7 @@ export interface WithdrawalResult {
   allAccIds: string[];
   startYear: number;
   wifeExtraIds: string[];
+  lateStart?: Record<string, { year: number; state: AccState }>;
   debug?: string[];
   drainSolved?: DrainSolved[];
 }
@@ -244,6 +248,14 @@ export function simulateWithdrawal(input: WithdrawalInput): WithdrawalResult {
         retireTax: 0, pensionTax: 0, npTax: 0, totalTax: 0, shortfall: 0, inflFactor: 1 };
       balances[yr] = null; // null = 연간계획 미표시 (blank)
       continue;
+    }
+
+    // 0. 늦게 시작하는 사람의 계좌 합류 (전년도 말 연간계획 잔액, 계좌통합 반영)
+    if (input.lateStart) {
+      for (const accId of allAccIds) {
+        const ls = input.lateStart[accId];
+        if (ls && ls.year === yr) state[accId] = { ...ls.state };
+      }
     }
 
     // 1. 수익률 적용
@@ -436,14 +448,16 @@ export function simulateWithdrawal(input: WithdrawalInput): WithdrawalResult {
           const netPrivateNeeded = Math.max(0, totalNetTarget - pubContrib);
           let myNetNeeded: number, wifeNetNeeded: number;
           if (hasWife && yr >= startYear) {
-            // 고정액은 총인출과 같은 기준: 고정가치 구간=현재가치(물가 반영), 고정금액 구간=명목
+            // 고정액 기준: splitValType 이 있으면 그것(현재가치/명목), 없으면 총인출과 같은 기준
+            const splitInfl = activePeriod.splitValType === 'nominal' ? 1
+              : activePeriod.splitValType === 'pv' ? Math.pow(1 + inf, yr - todayYear) : inflFactor;
             if (wifeContribMode === 'topup') {
-              const myNetFixed = (activePeriod.myAmount || 0) * 120_000 * inflFactor;
+              const myNetFixed = (activePeriod.myAmount || 0) * 120_000 * splitInfl;
               myNetNeeded = Math.min(netPrivateNeeded, myNetFixed);
               wifeNetNeeded = Math.max(0, netPrivateNeeded - myNetNeeded);
               _fixedSide = 'my'; _fixedNet = myNetNeeded;
             } else {
-              const wifeNetFixed = (activePeriod.wifeAmount || 0) * 120_000 * inflFactor;
+              const wifeNetFixed = (activePeriod.wifeAmount || 0) * 120_000 * splitInfl;
               wifeNetNeeded = Math.min(netPrivateNeeded, wifeNetFixed);
               myNetNeeded = Math.max(0, netPrivateNeeded - wifeNetNeeded);
               _fixedSide = 'wife'; _fixedNet = wifeNetNeeded;
@@ -632,7 +646,7 @@ export function simulateWithdrawal(input: WithdrawalInput): WithdrawalResult {
     for (const accId of allAccIds) balances[yr]![accId] = { ...state[accId] };
   }
 
-  return { years, withdrawals, balances, summary, initState, allAccIds, startYear, wifeExtraIds, debug };
+  return { years, withdrawals, balances, summary, initState, allAccIds, startYear, wifeExtraIds, lateStart: input.lateStart, debug };
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
