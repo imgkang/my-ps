@@ -427,7 +427,29 @@ export function simulateWithdrawal(input: WithdrawalInput): WithdrawalResult {
         // 포함 모드: 공적연금 세후 + 주택연금 − 건강보험료 (보험료만큼 계좌에서 더 인출)
         const pubNet = (myPublicInc - myPubTax + wifePublicInc - wifePubTax) + housingInc - healthIns;
         const pubContrib = (activePeriod.publicPensionMode || 'include') === 'include' ? pubNet : 0;
-        if (activePeriod.type === 'drain' && (activePeriod.publicPensionMode || 'include') === 'include') {
+        if (activePeriod.type === 'nominal') {
+          // 고정금액(명목) 구간 = 세전 기준: 입력 금액을 계좌에서 그대로 인출하고 세금은 그 안에서 낸다
+          //   (포함 모드면 공적연금·주택연금 세전 수령액만큼 계좌 인출을 줄임)
+          const pubGross = (activePeriod.publicPensionMode || 'include') === 'include'
+            ? myPublicInc + wifePublicInc + housingInc : 0;
+          const privGross = Math.max(0, totalNetTarget - pubGross);
+          if (hasWife && yr >= startYear) {
+            const splitInfl = activePeriod.splitValType === 'pv' ? Math.pow(1 + inf, yr - todayYear) : 1;
+            if (wifeContribMode === 'ratio') {
+              wifeRemaining = privGross * (activePeriod.wifeRatio || 50) / 100;
+              myRemaining = privGross - wifeRemaining;
+            } else if (wifeContribMode === 'topup') {
+              myRemaining = Math.min(privGross, (activePeriod.myAmount || 0) * 120_000 * splitInfl);
+              wifeRemaining = privGross - myRemaining;
+            } else {
+              wifeRemaining = Math.min(privGross, (activePeriod.wifeAmount || 0) * 120_000 * splitInfl);
+              myRemaining = privGross - wifeRemaining;
+            }
+          } else {
+            myRemaining = privGross;
+            wifeRemaining = 0;
+          }
+        } else if (activePeriod.type === 'drain' && (activePeriod.publicPensionMode || 'include') === 'include') {
           // 소진최대 + 공적연금포함: 사람별 (계좌 + 본인 공적연금) 세후 실수령을 매년 일정하게.
           //   연금 개시 전에는 계좌에서 더, 개시 후에는 연금만큼 덜 인출한다.
           const wifeT = hasWife && yr >= startYear
@@ -550,7 +572,8 @@ export function simulateWithdrawal(input: WithdrawalInput): WithdrawalResult {
 
     // 고정금액 구간에서 세후 실수령액 = target 2차 보정 (pct 모드는 gross 직접 계산이므로 불필요)
     const _activePeriod2p = yr >= startYear ? periodsWithEnd.find((p) => yr >= p.startYear && yr <= p.derivedEndYear) : null;
-    const _2passActive = yr >= startYear && (!_activePeriod2p || _activePeriod2p.type !== 'pct');
+    // pct·명목(세전 기준) 구간은 gross 를 직접 정하므로 세후 보정 불필요
+    const _2passActive = yr >= startYear && (!_activePeriod2p || (_activePeriod2p.type !== 'pct' && _activePeriod2p.type !== 'nominal'));
     if (_2passActive) {
       const _priv1 = allAccIds.reduce((s, id) =>
         s + withdrawals[yr][id].anseOut + withdrawals[yr][id].dcOut + withdrawals[yr][id].regularOut, 0);
@@ -634,7 +657,9 @@ export function simulateWithdrawal(input: WithdrawalInput): WithdrawalResult {
       retireTaxRateEff: rTR,
       // 공적연금가산(고정·소진 구간): 목표는 '계좌 세후 실수령'이므로 공적연금을 빼고 비교한다.
       //   (연금까지 더해 비교하면 계좌가 바닥나도 연금만큼의 부족이 가려진다)
-      shortfall: yr >= startYear
+      shortfall: yr >= startYear && _activePeriod2p?.type === 'nominal'
+        ? Math.max(0, target - totalPriv - (_addMode ? 0 : myPublicInc + wifePublicInc + housingInc))
+        : yr >= startYear
         ? (_addMode
           ? Math.max(0, target - (totalPriv - totalRT - totalPT))
           : Math.max(0, target - (totalPriv + myPublicInc + wifePublicInc + housingInc - totalRT - totalPT - npTax - healthIns)))

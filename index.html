@@ -19,7 +19,7 @@
 <script>try{if(new URLSearchParams(location.search).get('openSettings')==='1')document.documentElement.classList.add('cfg-direct');}catch(e){}</script>
 <style>html.cfg-direct::before{content:'';position:fixed;inset:0;background:#fff;z-index:999;pointer-events:none}</style>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" crossorigin="anonymous"></script>
-<script src="js/chart-bottom-tip.js?v=0.829"></script>
+<script src="js/chart-bottom-tip.js?v=0.830"></script>
 <script>
 // Chart.js 가 로드 실패해도 페이지가 깨지지 않도록 가드
 window.__chartJsCDN = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js';
@@ -4255,6 +4255,39 @@ registerMobileTooltipDismiss();
   </div>
 </div>
 
+<!-- 구간 인출 방식 도움말 (세전/세후 기준) -->
+<div class="modal-backdrop" id="wdTypeHelpModal" style="z-index:1200" onclick="if(event.target.id==='wdTypeHelpModal')closeWdTypeHelp()">
+  <div class="modal" style="max-width:440px;max-height:85vh;display:flex;flex-direction:column">
+    <div class="modal-header" style="flex-shrink:0">
+      <div><h2>💡 구간 인출 방식</h2></div>
+      <button class="close-btn" onclick="closeWdTypeHelp()" aria-label="닫기">×</button>
+    </div>
+    <div class="wd-help" style="overflow-y:auto;flex:1;font-size:12.5px;color:#334155;line-height:1.65;padding:0 2px 6px">
+      <table class="wh-t">
+        <thead><tr><th>방식</th><th>금액 기준</th><th>세금</th></tr></thead>
+        <tbody>
+          <tr><td><b>고정가치</b><br><span class="m">(현재가치)</span></td><td class="m">올해 돈 가치. 매년 물가만큼 올려서 인출</td><td><b style="color:#15803d">세후</b><br><span class="m">손에 쥐는 실수령액이 입력 금액이 되도록 세금만큼 더 인출</span></td></tr>
+          <tr><td><b>고정금액</b><br><span class="m">(명목)</span></td><td class="m">입력한 금액 그대로. 물가 상승 미반영</td><td><b style="color:#b45309">세전</b><br><span class="m">계좌에서 입력 금액만 인출하고, 세금은 그 안에서 냄 → 실수령액은 세금만큼 적음</span></td></tr>
+          <tr><td><b>소진 최대</b></td><td class="m">지정 연도까지 다 쓰는 최대 금액(현재가치)</td><td><b style="color:#15803d">세후</b></td></tr>
+          <tr><td><b>인출율</b></td><td class="m">매년 연초 잔액 × %</td><td><b style="color:#b45309">세전</b></td></tr>
+        </tbody>
+      </table>
+      <div class="wh-h">예) 월 400만 설정, 그 해 세금 연 300만</div>
+      <ul style="margin:0 0 8px;padding-left:18px">
+        <li><b>고정가치</b>: 계좌에서 연 5,100만 인출 → 세금 300만 → 실수령 <b>4,800만</b></li>
+        <li><b>고정금액</b>: 계좌에서 연 <b>4,800만</b> 인출 → 세금 300만 → 실수령 4,500만</li>
+      </ul>
+      <div class="wh-h">공적연금 포함 모드</div>
+      <div class="m" style="margin-bottom:8px">고정가치는 공적연금 <b>세후</b> 수령액만큼, 고정금액은 공적연금·주택연금 <b>세전</b> 수령액만큼 계좌 인출을 줄입니다.</div>
+      <div class="wh-h">인출 배분 (나·배우자)</div>
+      <div class="m">고정액·비율로 나눌 때도 구간 방식의 기준을 따릅니다. 고정금액 구간이면 각자의 몫도 <b>세전</b>(계좌 인출액) 기준이고, 고정가치 구간이면 <b>세후</b> 기준입니다. 고정액 옆의 현재가치/명목금액은 물가 반영 여부만 정합니다.</div>
+    </div>
+    <div class="modal-actions" style="flex-shrink:0">
+      <button class="btn-primary" style="width:100%" onclick="closeWdTypeHelp()">확인</button>
+    </div>
+  </div>
+</div>
+
 <!-- 인출방식 도움말 팝업 -->
 <div class="modal-backdrop" id="wdMethodHelpModal" onclick="if(event.target.id==='wdMethodHelpModal')closeWdMethodHelp()">
   <div class="modal" style="max-width:380px;max-height:80vh;display:flex;flex-direction:column">
@@ -4560,7 +4593,7 @@ InputUX.ageProvider = function () {
   }
 })();
 
-const APP_VERSION = 'MyGP v0.829';
+const APP_VERSION = 'MyGP v0.830';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -17623,6 +17656,8 @@ function openWdSettingsModal() {
 }
 function closeWdSettingsModal() { document.getElementById('wdSettingsModal').classList.remove('open'); }
 function handleWdSettingsBackdropClick(e) { if (e.target.id === 'wdSettingsModal') closeWdSettingsModal(); }
+function openWdTypeHelp()  { document.getElementById('wdTypeHelpModal').classList.add('open'); }
+function closeWdTypeHelp() { document.getElementById('wdTypeHelpModal').classList.remove('open'); }
 function openWdMethodHelp()  { document.getElementById('wdMethodHelpModal').classList.add('open'); }
 function closeWdMethodHelp() { document.getElementById('wdMethodHelpModal').classList.remove('open'); }
 function openScoreHelp() {
@@ -18672,8 +18707,8 @@ function renderQuickPeriods() {
 function _qwdValBadge(idx, type) {
   const pv = type !== 'nominal';
   return `<span class="qwd-vb ${pv ? 'pv' : 'nm'}" data-qwd-vb="${idx}" title="${pv
-    ? `${new Date().getFullYear()}년 돈 가치 기준 — 매년 물가만큼 올려서 인출`
-    : '명목 금액 그대로 — 물가 상승 미반영'}">${pv ? '현재가치' : '명목금액'}</span>`;
+    ? `${new Date().getFullYear()}년 돈 가치 기준 — 매년 물가만큼 올려서 인출 · 세후(실수령) 기준`
+    : '명목 금액 그대로 — 물가 상승 미반영 · 세전(계좌 인출액) 기준, 세금은 이 금액 안에서 냄'}">${pv ? '현재가치·세후' : '명목·세전'}</span>`;
 }
 function _qwdRefreshValBadges(idx) {
   const type = document.getElementById(`qwdP${idx}_typeBt`)?.dataset.type || 'fixed';
@@ -18835,7 +18870,7 @@ function renderQuickPeriodCard(idx, period, hasWife, endYr) {
       ${_qwdHint ? `<span style="font-size:10px;color:var(--muted)">· ${_qwdHint}</span>` : ''}
       <select id="qwdP${idx}_typeBt" data-type="${pType}" class="qwd-sel" onchange="setQwdType(${idx}, this.value)" title="인출 방식">
         ${[['fixed','고정가치 (현재가치)'],['nominal','고정금액 (명목)'],['drain','소진 최대'],['pct','인출율 (%)']].map(([v,l]) => `<option value="${v}"${v === pType ? ' selected' : ''}>${l}</option>`).join('')}
-      </select>
+      </select><span role="button" tabindex="0" class="np-tax-q" style="margin-left:0" title="인출 방식 도움말" onclick="openWdTypeHelp()">?</span>
       <span id="qwdP${idx}_totalAmtSpan" style="display:${isFix&&!isDrain?'inline-flex':'none'};align-items:center;gap:2px;color:var(--muted)">총인출 <input id="qwdP${idx}_totalAmt" type="text" inputmode="numeric" min="0" step="1" value="${p.totalAmount||0}" style="width:52px;${inStyle}" oninput="saveQuickWdPlan()">만/월${_qwdValBadge(idx, pType)}</span>
       <span id="qwdP${idx}_pctSpan" style="display:${isFix?'none':'inline-flex'};align-items:center;gap:2px;color:var(--muted)">인출율 <input id="qwdP${idx}_pct" type="text" inputmode="decimal" min="0" max="20" step="0.1" value="${p.pct||4}" style="width:46px;${inStyle}" oninput="saveQuickWdPlan()">%</span>
       <button onclick="removeWdPeriod(${idx})" style="margin-left:auto;padding:2px 6px;font-size:11px;background:#fee2e2;border:1px solid #fca5a5;border-radius:4px;cursor:pointer;color:#dc2626">삭제</button>
