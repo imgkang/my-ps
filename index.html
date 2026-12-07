@@ -19,7 +19,7 @@
 <script>try{if(new URLSearchParams(location.search).get('openSettings')==='1')document.documentElement.classList.add('cfg-direct');}catch(e){}</script>
 <style>html.cfg-direct::before{content:'';position:fixed;inset:0;background:#fff;z-index:999;pointer-events:none}</style>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" crossorigin="anonymous"></script>
-<script src="js/chart-bottom-tip.js?v=0.832"></script>
+<script src="js/chart-bottom-tip.js?v=0.833"></script>
 <script>
 // Chart.js 가 로드 실패해도 페이지가 깨지지 않도록 가드
 window.__chartJsCDN = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js';
@@ -4595,7 +4595,7 @@ InputUX.ageProvider = function () {
   }
 })();
 
-const APP_VERSION = 'MyGP v0.832';
+const APP_VERSION = 'MyGP v0.833';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -19567,7 +19567,7 @@ async function runWdCompare() {
   }
   _wdcLast = items;
   _wdcRenderResult(items);
-  // 2단계: 수익률이 낮아질 때 (−1%p, −2%p)
+  // 2단계: 수익률이 달라질 때 (−1·−2%p 먼저 — 요약에 쓰임, 그다음 +1·+2%p)
   for (const d of WDC_STRESS) {
     for (const it of items) {
       if (!it.r) continue;
@@ -19581,7 +19581,7 @@ async function runWdCompare() {
   }
   _wdcRenderResult(items);
 }
-const WDC_STRESS = [-1, -2];
+const WDC_STRESS = [-1, -2, 1, 2];
 // 마지막 잔액 판정: 비교용 숫자(v, 클수록 좋음)·표시 HTML·바닥 나이
 function _wdcEnd(r, by) {
   const d = r.m.depletedYear, ea = r.endAge;
@@ -19700,7 +19700,7 @@ function _wdcRenderResult(items) {
   if (!diffN && !_wdcShowSame) it2 += `<tr><td colspan="${items.length + 1}" style="color:var(--muted)">입력값이 모두 같습니다.</td></tr>`;
   it2 += '</tbody></table>';
   const noPlan = items.filter(it => it.r && !it.r.hasPlan).map(it => escapeHtml(it.name));
-  // 수익률이 낮아지면
+  // 수익률이 달라지면 (+2 · +1 · 기대 · −1 · −2 순으로 표시)
   const stDone = ok.every(it => it.stress && WDC_STRESS.every(d => d in it.stress));
   let stt = `<table class="wdc-tbl">${head}<tbody>`;
   const stRow = (lbl, get) => {
@@ -19715,13 +19715,14 @@ function _wdcRenderResult(items) {
       return `<td class="${!allSame && es[i].v === best ? 'best' : ''}">${es[i].t}${mon}</td>`;
     }).join('')}</tr>`;
   };
+  WDC_STRESS.filter(d => d > 0).sort((a, b) => b - a).forEach(d => stRow(`+${d}%p 높을 때`, it => it.stress && it.stress[d]));
   stRow(`기대 수익률<span class="sub" style="display:block;font-size:10.5px;color:#94a3b8">${[...new Set(ok.map(it => it.r.rate + '%'))].join(' / ')}</span>`, it => it.r);
-  WDC_STRESS.forEach(d => stRow(`${d}%p 낮을 때`, it => it.stress && it.stress[d]));
-  stt += `</tbody></table><div class="wdc-note">인출 기간 수익률만 낮춰 다시 계산 · '소진 최대' 구간은 대신 받는 금액이 줄어듭니다(월 평균 표시)</div>`;
+  WDC_STRESS.filter(d => d < 0).sort((a, b) => b - a).forEach(d => stRow(`${d}%p 낮을 때`, it => it.stress && it.stress[d]));
+  stt += `</tbody></table><div class="wdc-note">인출 기간 수익률만 바꿔 다시 계산 · '소진 최대' 구간은 잔액 대신 받는 금액이 달라집니다(월 평균 표시)</div>`;
   body.innerHTML =
     (stDone ? `<div class="wdc-sec">💡 한 줄 요약</div>${_wdcSummary(items, by)}` : '')
     + `<div class="wdc-sec">📊 핵심 지표</div>${mt}`
-    + `<div class="wdc-sec">📉 수익률이 낮아지면 <span style="font-weight:400;font-size:11px;color:var(--muted)">(마지막 잔액, 오늘 돈 가치)</span></div>${stt}`
+    + `<div class="wdc-sec">📈 수익률이 달라지면 <span style="font-weight:400;font-size:11px;color:var(--muted)">(마지막 잔액, 오늘 돈 가치)</span></div>${stt}`
     + `<div class="wdc-sec">💴 연도별 월 세후 수령액 <span style="font-weight:400;font-size:11px;color:var(--muted)">(만원, 오늘 돈 가치)</span></div><div class="wdc-chart"><canvas id="wdcNetChart"></canvas></div>`
     + `<div class="wdc-sec">🏦 연도별 남은 잔액 <span style="font-weight:400;font-size:11px;color:var(--muted)">(억원, 오늘 돈 가치)</span></div><div class="wdc-chart"><canvas id="wdcBalChart"></canvas></div>`
     + `<div class="wdc-sec" style="display:flex;align-items:center;gap:8px">🔍 무엇이 다른가 <span style="font-weight:400;font-size:11px;color:var(--muted)">${diffN}개 항목 다름</span>`
@@ -19735,13 +19736,15 @@ function _wdcRenderResult(items) {
     if (!el) return;
     _wdcCharts.push(new Chart(el, {
       type: 'line',
-      data: { labels: xl, datasets: ok.map(it => ({ label: it.name, data: allYears.map(y => it.r[key][y] ?? null),
-        borderColor: it.color, backgroundColor: it.color, borderWidth: 2, pointRadius: 0, pointHoverRadius: 3, tension: 0.2, spanGaps: false })) },
+      // 값이 같으면 선이 겹쳐 하나만 보이므로: 첫 시나리오는 굵은 실선, 다음부터는 가는 점선(겹쳐도 둘 다 보임)
+      data: { labels: xl, datasets: ok.map((it, i) => ({ label: it.name, data: allYears.map(y => it.r[key][y] ?? null),
+        borderColor: it.color, backgroundColor: it.color, borderWidth: i === 0 ? 4 : 2, borderDash: i === 0 ? [] : (i === 1 ? [7, 5] : [2, 4]),
+        order: -i, pointRadius: 0, pointHoverRadius: 3, tension: 0.2, spanGaps: false })) },
       options: { responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
-        plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, font: { size: 11 } } },
+        plugins: { legend: { position: 'bottom', labels: { boxWidth: 18, boxHeight: 2, font: { size: 11 }, sort: (a, b) => a.datasetIndex - b.datasetIndex } },
           tooltip: { callbacks: { label: c => `${c.dataset.label}: ${c.parsed.y == null ? '-' : (key === 'bal' ? c.parsed.y.toFixed(1) : f(c.parsed.y))}${unit}` } } },
         scales: { x: { ticks: { font: { size: 10 }, maxRotation: 0, autoSkip: true, maxTicksLimit: 8 } },
-          y: { beginAtZero: true, ticks: { font: { size: 10 } } } } }
+          y: { beginAtZero: true, grace: '8%', ticks: { font: { size: 10 } } } } }
     }));
   };
   mk('wdcNetChart', 'net', '만');
