@@ -4161,6 +4161,37 @@ registerMobileTooltipDismiss();
   .wd-help .wh-box.g { background:#f0fdf4; border-left:3px solid #22c55e; }
   .wd-help .wh-box.b { background:#eff6ff; border-left:3px solid #3b82f6; }
 </style>
+<div class="modal-backdrop" id="wdCmpModal" onclick="if(event.target.id==='wdCmpModal')closeWdCompare()">
+  <div class="modal" style="max-width:760px;width:100%;max-height:92vh;display:flex;flex-direction:column">
+    <div class="modal-header" style="flex-shrink:0">
+      <div><h2>⚖️ 시나리오 비교</h2><div style="font-size:11.5px;color:var(--muted);margin-top:2px">지금 계좌 잔액에서 각 시나리오의 인출설정·가정·적립계획으로 다시 계산합니다 (오늘 돈 가치)</div></div>
+      <button class="close-btn" onclick="closeWdCompare()" aria-label="닫기">×</button>
+    </div>
+    <div style="overflow-y:auto;flex:1;padding:0 2px 8px">
+      <div id="wdCmpPick" class="wdc-pick"></div>
+      <div id="wdCmpBody"></div>
+    </div>
+  </div>
+</div>
+<style>
+  .wdc-pick { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin:4px 0 10px; }
+  .wdc-chip { display:inline-flex; align-items:center; gap:5px; padding:6px 10px; border:1.5px solid #e2e8f0; border-radius:999px; background:#fff; font-size:13px; cursor:pointer; user-select:none; }
+  .wdc-chip.on { border-color:var(--c,#2563eb); background:#f8fafc; font-weight:600; }
+  .wdc-chip .dot { width:9px; height:9px; border-radius:50%; background:var(--c,#cbd5e1); }
+  .wdc-chip:not(.on) .dot { background:#e2e8f0; }
+  .wdc-sec { font-size:13px; font-weight:700; color:#0f172a; margin:14px 0 6px; }
+  .wdc-tbl { width:100%; border-collapse:collapse; font-size:12.5px; table-layout:fixed; }
+  .wdc-tbl th, .wdc-tbl td { padding:7px 6px; border-bottom:1px solid #eef2f7; text-align:right; vertical-align:top; }
+  .wdc-tbl th:first-child, .wdc-tbl td:first-child { text-align:left; color:#475569; width:34%; }
+  .wdc-tbl thead th { font-size:12.5px; color:#0f172a; border-bottom:2px solid #e2e8f0; }
+  .wdc-tbl thead th .dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:4px; vertical-align:middle; }
+  .wdc-tbl td.best { font-weight:800; color:#047857; background:#ecfdf5; }
+  .wdc-tbl td .sub { display:block; font-size:10.5px; color:#94a3b8; font-weight:400; }
+  .wdc-tbl.inputs td { text-align:left; }
+  .wdc-tbl.inputs td.diff { background:#fffbeb; }
+  .wdc-chart { position:relative; height:220px; }
+  .wdc-note { font-size:11px; color:#94a3b8; margin-top:4px; }
+</style>
 <div class="modal-backdrop" id="wdScenSaveModal" onclick="if(event.target.id==='wdScenSaveModal')closeWdScenSave()">
   <div class="modal" style="max-width:420px;max-height:85vh;display:flex;flex-direction:column">
     <div class="modal-header" style="flex-shrink:0">
@@ -4524,7 +4555,7 @@ InputUX.ageProvider = function () {
   }
 })();
 
-const APP_VERSION = 'MyGP v0.825';
+const APP_VERSION = 'MyGP v0.826';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -5121,7 +5152,7 @@ function loadAppSettings() {
     return result;
   } catch(_) { return getDefaultAppSettings(); }
 }
-function saveAppSettings() { localStorage.setItem(APP_SETTINGS_KEY, JSON.stringify(appSettings)); scheduleBackendAutoSave(); }
+function saveAppSettings() { if (window._obPreviewing) return; localStorage.setItem(APP_SETTINGS_KEY, JSON.stringify(appSettings)); scheduleBackendAutoSave(); }
 let appSettings = loadAppSettings();
 (function() {
   try {
@@ -10008,6 +10039,7 @@ function _renderPlanEndYear() {
 }
 
 function saveAnnualPlan() {
+  if (window._obPreviewing) return;   // 미리보기·비교 계산 중 임시 설정은 저장하지 않음
   const projRate = Number(document.getElementById('projRate').value) || 7;
   annualPlan = { format: 2, projRate, monthlyPlans: annualPlan.monthlyPlans || [], simEndYear: annualPlan.simEndYear || 0 };
   localStorage.setItem(ANNUAL_PLAN_KEY, JSON.stringify(annualPlan));
@@ -14168,6 +14200,7 @@ function loadWdPlan() {
   } catch(_) { return getWdDefaults(); }
 }
 function saveWdPlan() {
+  if (window._obPreviewing) return;   // 미리보기·비교 계산 중 임시 설정은 저장하지 않음
   localStorage.setItem(WITHDRAWAL_KEY, JSON.stringify(wdPlan));
   scheduleBackendAutoSave();
   if (typeof applyWithdrawalTabVisibility === 'function') applyWithdrawalTabVisibility();
@@ -19165,7 +19198,7 @@ function _wdSetBaseScenName(n) { try { if (n) localStorage.setItem(WD_BASE_SCEN_
 // 시나리오에 함께 저장하는 적립계획(월 적립 계획 목록) 사본
 function _scenPlanSnap() { return JSON.parse(JSON.stringify(annualPlan || { monthlyPlans: [] })); }
 // 시나리오의 설정 중 가정 항목(연금 수령·주택연금·건보·퇴직소득세율)만 현재 설정에 적용
-function _applyScenarioAssumptions(sa) {
+function _applyScenarioAssumptions(sa, noSave) {
   const cp = v => (v && typeof v === 'object') ? JSON.parse(JSON.stringify(v)) : v;
   ['my', 'wife'].forEach(who => {
     const src = sa && sa[who]; if (!src || !appSettings[who]) return;
@@ -19174,7 +19207,7 @@ function _applyScenarioAssumptions(sa) {
   });
   if (sa && sa.housing && typeof sa.housing === 'object') appSettings.housing = cp(sa.housing);
   if (sa && sa.health && typeof sa.health === 'object') appSettings.health = { ...(appSettings.health || {}), ...cp(sa.health) };
-  saveAppSettings();
+  if (!noSave) saveAppSettings();
 }
 function loadWdScenario(idx) {
   const list = loadWdScenarios();
@@ -19225,6 +19258,230 @@ function loadWdScenario(idx) {
   renderWithdrawalPlan();
 }
 
+// ===== ⚖️ 시나리오 비교 =====
+const WDC_COLORS = ['#2563eb', '#f97316', '#10b981'];
+let _wdcSel = [];          // 선택 키: 'cur' 또는 시나리오 인덱스(문자열)
+let _wdcCharts = [];
+let _wdcShowSame = false;
+let _wdcLast = null;
+function _wdcOptions() {
+  const list = loadWdScenarios();
+  const opts = list.map((sc, i) => ({ key: String(i), name: sc.name, sc }));
+  if (_wdSelectedScenIdx == null) opts.unshift({ key: 'cur', name: '현재 설정', sc: null });
+  return opts;
+}
+function openWdCompare() {
+  const opts = _wdcOptions();
+  const valid = new Set(opts.map(o => o.key));
+  _wdcSel = _wdcSel.filter(k => valid.has(k));
+  if (_wdcSel.length < 2) {
+    const first = _wdSelectedScenIdx != null ? String(_wdSelectedScenIdx) : 'cur';
+    _wdcSel = [first, ...opts.map(o => o.key).filter(k => k !== first)].filter(k => valid.has(k)).slice(0, 2);
+  }
+  document.getElementById('wdCmpModal')?.classList.add('open');
+  _wdcRenderPick();
+  runWdCompare();
+}
+function closeWdCompare() {
+  document.getElementById('wdCmpModal')?.classList.remove('open');
+  _wdcCharts.forEach(c => { try { c.destroy(); } catch (_) {} }); _wdcCharts = [];
+}
+function _wdcRenderPick() {
+  const box = document.getElementById('wdCmpPick');
+  if (!box) return;
+  box.innerHTML = _wdcOptions().map(o => {
+    const i = _wdcSel.indexOf(o.key);
+    const c = i >= 0 ? WDC_COLORS[i] : '';
+    return `<span class="wdc-chip${i >= 0 ? ' on' : ''}" style="${c ? '--c:' + c : ''}" onclick="toggleWdCmpSel('${o.key}')"><span class="dot"></span>${escapeHtml(o.name)}</span>`;
+  }).join('') + `<span style="font-size:11px;color:var(--muted)">최대 3개</span>`;
+}
+function toggleWdCmpSel(key) {
+  const i = _wdcSel.indexOf(key);
+  if (i >= 0) _wdcSel.splice(i, 1);
+  else { if (_wdcSel.length >= 3) { alert('최대 3개까지 비교할 수 있습니다.'); return; } _wdcSel.push(key); }
+  _wdcRenderPick();
+  runWdCompare();
+}
+// 현재 전역 설정(시나리오 적용 상태)의 입력 요약 — [라벨, 표시값]
+function _wdcInputs() {
+  const by = Number(appSettings.myBirthYear) || 0;
+  const age = y => by > 0 && y ? ` (${y - by}세)` : '';
+  const f = v => Math.round(Number(v) || 0).toLocaleString('ko-KR');
+  const ps = (wdPlan.periods || []).slice().sort((a, b) => (a.startYear || 0) - (b.startYear || 0));
+  const start = ps[0]?.startYear || wdPlan.startYear;
+  const pDesc = ps.map(p => {
+    const amt = p.type === 'drain' ? '소진 최대' : p.type === 'pct' ? `잔액의 ${p.pct || 4}%`
+      : `월 ${f(p.totalAmount)}만${p.type === 'nominal' ? '(명목)' : ''}`;
+    return `${p.startYear}~ ${amt}`;
+  }).join('<br>') || '-';
+  const np = who => { const n = appSettings[who]?.np; return n && n.use !== false && n.monthlyManwon ? `${n.startYear || '-'}년~ 월 ${f(n.monthlyManwon)}만` : '없음'; };
+  const hs = appSettings.housing;
+  const plans = (annualPlan.monthlyPlans || []).filter(p => (p.monthlyAmt || 0) > 0);
+  const cy = new Date().getFullYear();
+  const live = plans.filter(p => (Number(p.endYear) || 0) >= cy && (p.startYear || 0) < planCutoffFor(p));
+  const planEnd = live.length ? Math.max(...live.map(p => Math.min(Number(p.endYear) || 0, planCutoffFor(p) - 1))) : 0;
+  const byAcc = {};
+  live.forEach(p => { byAcc[p.accId] = (byAcc[p.accId] || 0) + (p.monthlyAmt || 0); });
+  const planDesc = live.length
+    ? `월 ${f(Object.values(byAcc).reduce((a, b) => a + b, 0))}만 · ${planEnd}년까지<br><span style="font-size:11px;color:#64748b">${Object.entries(byAcc).map(([id, v]) => `${escapeHtml(getAccName(id))} ${f(v)}`).join(', ')}</span>`
+    : '없음';
+  const rows = [
+    ['인출 시작', start ? `${start}년${age(start)}` : '-'],
+    ['인출 방식', pDesc],
+    ['계산 종료 나이', `${wdEndAge()}세`],
+    ['예상 수익률', `${wdPlan.returnRate ?? '-'}%`],
+    ['물가상승률', `${wdPlan.inflation ?? '-'}%`],
+    ['국민연금(본인)', np('my')],
+  ];
+  if (appSettings.hasWife) rows.push([`국민연금(${escapeHtml(appSettings.wifeTitle || '배우자')})`, np('wife')]);
+  rows.push(['주택연금', hs?.use ? `${hs.startYear || '-'}년~ 월 ${f(hs.monthlyManwon)}만` : '없음']);
+  rows.push(['앞으로 적립', planDesc]);
+  return rows;
+}
+// 한 시나리오를 (저장 없이) 전역에 잠시 적용해 다시 계산 → 지표·연도별 시리즈
+async function _wdcRunOne(sc) {
+  const snapAS = JSON.stringify(appSettings), snapWP = JSON.stringify(wdPlan), snapAP = JSON.stringify(annualPlan);
+  const snapSim = _lastWdSim;
+  window._obPreviewing = true;   // 계산 중 자동저장 차단
+  try {
+    if (sc) {
+      if (sc.wdPlan) wdPlan = { ...getWdDefaults(), ...JSON.parse(JSON.stringify(sc.wdPlan)) };
+      if (sc.appSettings) _applyScenarioAssumptions(sc.appSettings, true);
+      if (sc.annualPlan && typeof sc.annualPlan === 'object') {
+        annualPlan = JSON.parse(JSON.stringify(sc.annualPlan));
+        if (!Array.isArray(annualPlan.monthlyPlans)) annualPlan.monthlyPlans = [];
+      }
+      wdPlan.myBirthYear = appSettings.myBirthYear; wdPlan.myBirthMonth = appSettings.myBirthMonth;
+      wdPlan.wifeBirthYear = appSettings.wifeBirthYear; wdPlan.wifeBirthMonth = appSettings.wifeBirthMonth;
+    }
+    _lastWdSim = null;
+    const sim = await computeWithdrawalSim();
+    if (!sim || _wdSimOffline) return null;
+    const m = computeWdMetrics(sim);
+    const inf = (wdPlan.inflation || 2.2) / 100, cy = new Date().getFullYear();
+    const ys = sim.years.filter(yr => sim.balances[yr] !== null && sim.summary[yr]);
+    const disc = yr => Math.pow(1 + inf, yr - cy);
+    const net = {}, bal = {};
+    let netPV = 0, taxPV = 0, minV = Infinity, minYr = null;
+    ys.forEach(yr => {
+      const sm = sim.summary[yr];
+      const n = (sm.totalInc - sm.totalTax) / disc(yr);
+      netPV += n; taxPV += (sm.totalTax || 0) / disc(yr);
+      net[yr] = Math.round(n / 12 / 10000);
+      if (n < minV) { minV = n; minYr = yr; }
+      bal[yr] = Math.round(sim.allAccIds.reduce((s, id) => s + (sim.balances[yr]?.[id]?.total || 0), 0) / disc(yr) / 1e6) / 100;
+    });
+    return { m, net, bal, years: ys, netPV, taxPV, minYr, minM: Math.round(minV / 12 / 10000),
+             endAge: wdEndAge(), inputs: _wdcInputs(), hasPlan: !sc || !!sc.annualPlan };
+  } catch (e) {
+    console.warn('[wdCompare]', e);
+    return null;
+  } finally {
+    appSettings = JSON.parse(snapAS); wdPlan = JSON.parse(snapWP); annualPlan = JSON.parse(snapAP);
+    _lastWdSim = snapSim;
+    window._obPreviewing = false;
+  }
+}
+let _wdcSeq = 0, _wdcQueue = Promise.resolve();
+async function runWdCompare() {
+  const body = document.getElementById('wdCmpBody');
+  if (!body) return;
+  _wdcCharts.forEach(c => { try { c.destroy(); } catch (_) {} }); _wdcCharts = [];
+  if (_wdcSel.length < 2) { body.innerHTML = '<div style="padding:24px 4px;color:var(--muted);font-size:13px">비교할 시나리오를 2개 이상 고르세요.</div>'; return; }
+  const seq = ++_wdcSeq;
+  body.innerHTML = '<div style="padding:24px 4px;color:var(--muted);font-size:13px">⏳ 지금 데이터로 다시 계산하는 중…</div>';
+  const opts = _wdcOptions();
+  const items = _wdcSel.map((k, i) => { const o = opts.find(x => x.key === k); return { key: k, name: o ? o.name : k, sc: o ? o.sc : null, color: WDC_COLORS[i] }; });
+  for (const it of items) {
+    // 계산은 전역 설정을 잠시 바꾸므로 반드시 하나씩 (선택을 빨리 바꿔도 겹치지 않게)
+    const pr = _wdcQueue.then(() => seq === _wdcSeq ? _wdcRunOne(it.sc) : null);
+    _wdcQueue = pr.catch(() => null);
+    it.r = await pr;
+    if (seq !== _wdcSeq) return;
+  }
+  _wdcLast = items;
+  _wdcRenderResult(items);
+}
+function toggleWdCmpSame() { _wdcShowSame = !_wdcShowSame; if (_wdcLast) _wdcRenderResult(_wdcLast); }
+function _wdcRenderResult(items) {
+  const body = document.getElementById('wdCmpBody');
+  if (!body) return;
+  _wdcCharts.forEach(c => { try { c.destroy(); } catch (_) {} }); _wdcCharts = [];
+  const ok = items.filter(it => it.r);
+  if (ok.length < items.length) {
+    const bad = items.filter(it => !it.r).map(it => escapeHtml(it.name)).join(', ');
+    if (ok.length < 2) { body.innerHTML = `<div style="padding:24px 4px;color:#dc2626;font-size:13px">계산하지 못했습니다 (${bad}). 로그인·온라인 상태인지 확인하세요.</div>`; return; }
+  }
+  const by = Number(appSettings.myBirthYear) || 0;
+  const f = v => Math.round(v).toLocaleString('ko-KR');
+  const eok = won => (won / 1e8).toFixed(1) + '억';
+  const head = `<thead><tr><th></th>${items.map(it => `<th><span class="dot" style="background:${it.color}"></span>${escapeHtml(it.name)}</th>`).join('')}</tr></thead>`;
+  // 지표 행: val(r) → 숫자(비교용), txt(r) → 표시, better: 'hi' | 'lo'
+  const endTxt = r => {
+    const d = r.m.depletedYear, ea = r.endAge;
+    if (d != null && by > 0 && d - by < ea) return { v: -(ea - (d - by)) * 1e9, t: `<span style="color:#dc2626">${d - by}세(${d}년) 바닥</span>` };
+    return { v: r.m.pvBalance * 1e6, t: `${(r.m.pvBalance / 100).toFixed(1)}억 남음<span class="sub">${ea}세 기준</span>` };
+  };
+  const metrics = [
+    ['평균 월 세후 수령', r => r.m.monthlyNetManwon, r => `${f(r.m.monthlyNetManwon)}만`, 'hi'],
+    ['가장 적게 받는 해', r => r.minM, r => `${f(r.minM)}만<span class="sub">${r.minYr || '-'}년${by > 0 && r.minYr ? ` (${r.minYr - by}세)` : ''}</span>`, 'hi'],
+    ['평생 받는 세후 총액', r => r.netPV, r => eok(r.netPV), 'hi'],
+    ['세금+건보료 총액', r => r.taxPV, r => eok(r.taxPV), 'lo'],
+    ['실효세율', r => r.m.effectiveTaxRate, r => `${r.m.effectiveTaxRate}%`, 'lo'],
+    ['마지막 잔액', r => endTxt(r).v, r => endTxt(r).t, 'hi'],
+  ];
+  let mt = `<table class="wdc-tbl">${head}<tbody>`;
+  metrics.forEach(([lbl, val, txt, dir]) => {
+    const vs = items.map(it => it.r ? val(it.r) : null);
+    const nums = vs.filter(v => v != null);
+    const best = nums.length ? (dir === 'hi' ? Math.max(...nums) : Math.min(...nums)) : null;
+    const allSame = nums.every(v => Math.abs(v - nums[0]) < 1e-9);
+    mt += `<tr><td>${lbl}</td>${items.map((it, i) => it.r
+      ? `<td class="${!allSame && vs[i] === best ? 'best' : ''}">${txt(it.r)}</td>` : '<td>-</td>').join('')}</tr>`;
+  });
+  mt += '</tbody></table><div class="wdc-note">모두 오늘 돈 가치 · 세금과 건강보험료를 뺀 금액 · 더 나은 쪽을 초록으로 표시</div>';
+  // 입력 차이
+  const labels = (ok[0].r.inputs || []).map(x => x[0]);
+  let diffN = 0;
+  let it2 = `<table class="wdc-tbl inputs">${head}<tbody>`;
+  labels.forEach((lbl, li) => {
+    const vals = items.map(it => it.r ? ((it.r.inputs[li] || [])[1] ?? '-') : '-');
+    const differ = vals.some(v => v !== vals[0]);
+    if (differ) diffN++;
+    if (!differ && !_wdcShowSame) return;
+    it2 += `<tr><td>${lbl}</td>${vals.map(v => `<td class="${differ ? 'diff' : ''}">${v}</td>`).join('')}</tr>`;
+  });
+  if (!diffN && !_wdcShowSame) it2 += `<tr><td colspan="${items.length + 1}" style="color:var(--muted)">입력값이 모두 같습니다.</td></tr>`;
+  it2 += '</tbody></table>';
+  const noPlan = items.filter(it => it.r && !it.r.hasPlan).map(it => escapeHtml(it.name));
+  body.innerHTML =
+    `<div class="wdc-sec">📊 핵심 지표</div>${mt}`
+    + `<div class="wdc-sec">💴 연도별 월 세후 수령액 <span style="font-weight:400;font-size:11px;color:var(--muted)">(만원, 오늘 돈 가치)</span></div><div class="wdc-chart"><canvas id="wdcNetChart"></canvas></div>`
+    + `<div class="wdc-sec">🏦 연도별 남은 잔액 <span style="font-weight:400;font-size:11px;color:var(--muted)">(억원, 오늘 돈 가치)</span></div><div class="wdc-chart"><canvas id="wdcBalChart"></canvas></div>`
+    + `<div class="wdc-sec" style="display:flex;align-items:center;gap:8px">🔍 무엇이 다른가 <span style="font-weight:400;font-size:11px;color:var(--muted)">${diffN}개 항목 다름</span>`
+    + `<button class="wd-scen-btn" style="margin-left:auto" onclick="toggleWdCmpSame()">${_wdcShowSame ? '다른 것만' : '모두 보기'}</button></div>${it2}`
+    + (noPlan.length ? `<div class="wdc-note" style="color:#d97706">⚠️ ${noPlan.join(', ')}: 예전에 저장돼 적립계획이 없어 현재 적립계획으로 계산했습니다.</div>` : '');
+  if (typeof Chart === 'undefined') return;
+  const allYears = [...new Set(ok.flatMap(it => it.r.years))].sort((a, b) => a - b);
+  const xl = allYears.map(y => by > 0 ? `${y}(${y - by})` : String(y));
+  const mk = (id, key, unit) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    _wdcCharts.push(new Chart(el, {
+      type: 'line',
+      data: { labels: xl, datasets: ok.map(it => ({ label: it.name, data: allYears.map(y => it.r[key][y] ?? null),
+        borderColor: it.color, backgroundColor: it.color, borderWidth: 2, pointRadius: 0, pointHoverRadius: 3, tension: 0.2, spanGaps: false })) },
+      options: { responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
+        plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, font: { size: 11 } } },
+          tooltip: { callbacks: { label: c => `${c.dataset.label}: ${c.parsed.y == null ? '-' : (key === 'bal' ? c.parsed.y.toFixed(1) : f(c.parsed.y))}${unit}` } } },
+        scales: { x: { ticks: { font: { size: 10 }, maxRotation: 0, autoSkip: true, maxTicksLimit: 8 } },
+          y: { beginAtZero: true, ticks: { font: { size: 10 } } } } }
+    }));
+  };
+  mk('wdcNetChart', 'net', '만');
+  mk('wdcBalChart', 'bal', '억');
+}
+
 const WD_SCEN_VIEW_KEY = 'mypm_wd_scen_view_v1';
 function _wdScenView() { try { return localStorage.getItem(WD_SCEN_VIEW_KEY) === 'table' ? 'table' : 'dd'; } catch (_) { return 'dd'; } }
 function toggleWdScenView() {
@@ -19247,6 +19504,7 @@ function _wdScenBarHtml(list) {
     : `<span style="flex:1"></span>`;
   return `<div class="wd-scen-bar"><span class="wd-scen-title">🗂️ 시나리오</span>${dd}`
     + `<button class="wd-scen-btn" onclick="promptSaveWdScenario()">💾 현재 저장</button>`
+    + (list.length >= 1 ? `<button class="wd-scen-btn" onclick="openWdCompare()" title="시나리오를 지금 데이터로 다시 계산해 나란히 비교">⚖️ 비교</button>` : '')
     + (list.length ? `<button class="wd-scen-btn${view === 'table' ? ' on' : ''}" onclick="toggleWdScenView()" title="시나리오별 지표를 표로 비교">${view === 'table' ? '▾ 드롭다운' : '📋 비교 표'}</button>` : '')
     + `</div>`;
 }
