@@ -14,6 +14,7 @@ import { listTripMembers, addTripMember, removeTripMember, isTripAdminEmail, tri
 import { runBench, storeSnapshot, latestSnapshot, history, withDeltas, frontendCompare } from '../bench/index.js';
 import { computeScores, WINDOW_DAYS } from '../engagement.js';
 import { recordSnapshotsNow } from '../weekly-snapshots.js';
+import { getLevelRules, setLevelRules, DEFAULT_LEVEL_RULES } from '../level-rules.js';
 
 // 큰 로그 파일에서 끝부분 maxBytes 만 읽어온다 (전체 로딩 방지).
 function tailBytes(path: string, maxBytes: number): string {
@@ -278,6 +279,21 @@ export default async function adminRoutes(app: FastifyInstance) {
       `powershell -NoProfile -Command "Stop-ScheduledTask ${task}; Start-ScheduledTask ${task}"`,
       (err) => { if (err) app.log.error(`[admin] ${task} 재시작 실패: ${err.message}`); }
     );
+  });
+
+  // ── 사용 수준 승급 추천 기준 ──
+  // GET /api/level-rules  — 앱이 읽는 공개 설정 (민감정보 없음, 로그인 불필요)
+  app.get('/api/level-rules', async () => ({ rules: getLevelRules() }));
+  // GET/PUT /api/admin/level-rules?token=...  body: { rules: { '2': {...}, '3': {...} } }
+  app.get('/api/admin/level-rules', async (req, reply) => {
+    if (!checkToken(req, reply)) return;
+    return { rules: getLevelRules(), defaults: DEFAULT_LEVEL_RULES };
+  });
+  app.put('/api/admin/level-rules', async (req, reply) => {
+    if (!checkToken(req, reply)) return;
+    const rules = setLevelRules((req.body as any)?.rules);
+    app.log.info(`[admin] 승급 추천 기준 변경: ${JSON.stringify(rules)}`);
+    return { ok: true, rules };
   });
 
   // ── 로그인 허용목록(테스터 관리) ──
