@@ -19,7 +19,7 @@
 <script>try{if(new URLSearchParams(location.search).get('openSettings')==='1')document.documentElement.classList.add('cfg-direct');}catch(e){}</script>
 <style>html.cfg-direct::before{content:'';position:fixed;inset:0;background:#fff;z-index:999;pointer-events:none}</style>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" crossorigin="anonymous"></script>
-<script src="js/chart-bottom-tip.js?v=0.833"></script>
+<script src="js/chart-bottom-tip.js?v=0.834"></script>
 <script>
 // Chart.js 가 로드 실패해도 페이지가 깨지지 않도록 가드
 window.__chartJsCDN = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js';
@@ -4172,6 +4172,7 @@ registerMobileTooltipDismiss();
     </div>
     <div style="overflow-y:auto;flex:1;padding:0 2px 8px">
       <div id="wdCmpPick" class="wdc-pick"></div>
+      <div id="wdCmpEdit"></div>
       <div id="wdCmpBody"></div>
     </div>
   </div>
@@ -4183,6 +4184,15 @@ registerMobileTooltipDismiss();
   .wdc-chip .dot { width:9px; height:9px; border-radius:50%; background:var(--c,#cbd5e1); }
   .wdc-chip:not(.on) .dot { background:#e2e8f0; }
   .wdc-sec { font-size:13px; font-weight:700; color:#0f172a; margin:14px 0 6px; }
+  .wdc-edit { border:1.5px solid #bfdbfe; background:#f8fbff; border-radius:10px; padding:8px 10px; margin:0 0 6px; font-size:12px; color:#475569; }
+  .wdc-edit-h { display:flex; align-items:center; gap:6px; font-weight:700; color:#1e3a8a; cursor:pointer; user-select:none; }
+  .wdc-ep { display:flex; flex-wrap:wrap; align-items:center; gap:4px 6px; padding:6px 0; border-top:1px dashed #dbeafe; }
+  .wdc-ep:first-of-type { border-top:none; }
+  .wdc-edit input.wdc-in { width:50px; padding:3px 5px; border:1px solid #cbd5e1; border-radius:4px; font-size:12px; }
+  .wdc-edit input.wdc-in.y { width:46px; }
+  .wdc-edit select.wdc-ed-sel { width:auto; padding:3px 4px; border:1px solid #93c5fd; border-radius:4px; font-size:12px; background:#fff; color:#1e40af; }
+  .wdc-at { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:0 0 8px; font-size:12px; color:#475569; }
+  .wdc-at input { width:50px; padding:3px 5px; border:1px solid #cbd5e1; border-radius:4px; font-size:12px; }
   .wdc-tbl { width:100%; border-collapse:collapse; font-size:12.5px; table-layout:fixed; }
   .wdc-tbl th, .wdc-tbl td { padding:7px 6px; border-bottom:1px solid #eef2f7; text-align:right; vertical-align:top; }
   .wdc-tbl th:first-child, .wdc-tbl td:first-child { text-align:left; color:#475569; width:34%; }
@@ -4595,7 +4605,7 @@ InputUX.ageProvider = function () {
   }
 })();
 
-const APP_VERSION = 'MyGP v0.833';
+const APP_VERSION = 'MyGP v0.834';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -19425,6 +19435,7 @@ function loadWdScenario(idx) {
 // ===== ⚖️ 시나리오 비교 =====
 const WDC_COLORS = ['#2563eb', '#f97316', '#10b981'];
 let _wdcSel = [];          // 선택 키: 'cur' 또는 시나리오 인덱스(문자열)
+let _wdcEndAge = null;     // 비교 시점(본인 나이) — 비교하는 모든 시나리오에 같이 적용. null = 각 시나리오의 계산종료 나이
 let _wdcCharts = [];
 let _wdcShowSame = false;
 let _wdcLast = null;
@@ -19438,17 +19449,112 @@ function openWdCompare() {
   const opts = _wdcOptions();
   const valid = new Set(opts.map(o => o.key));
   _wdcSel = _wdcSel.filter(k => valid.has(k));
+  // 열었던 시나리오를 수정한 상태면 기본 비교 = 현재 설정 vs 원래 시나리오
+  const _bn = _wdSelectedScenIdx == null ? _wdBaseScenName() : '';
+  const _bi = _bn ? loadWdScenarios().findIndex(sc => sc.name === _bn) : -1;
+  if (_bi >= 0) _wdcSel = ['cur', String(_bi)];
+  else if (_wdSelectedScenIdx != null && _wdcSel[0] !== String(_wdSelectedScenIdx)) {
+    // 열린 시나리오는 항상 맨 왼쪽
+    const k0 = String(_wdSelectedScenIdx);
+    _wdcSel = [k0, ..._wdcSel.filter(k => k !== k0)].slice(0, 3);
+  }
   if (_wdcSel.length < 2) {
     const first = _wdSelectedScenIdx != null ? String(_wdSelectedScenIdx) : 'cur';
     _wdcSel = [first, ...opts.map(o => o.key).filter(k => k !== first)].filter(k => valid.has(k)).slice(0, 2);
   }
   document.getElementById('wdCmpModal')?.classList.add('open');
+  _wdcEdited = false;
   _wdcRenderPick();
+  _wdcRenderEdit();
   runWdCompare();
 }
 function closeWdCompare() {
   document.getElementById('wdCmpModal')?.classList.remove('open');
   _wdcCharts.forEach(c => { try { c.destroy(); } catch (_) {} }); _wdcCharts = [];
+  if (_wdcEdited) {
+    // 비교 화면에서 바꾼 인출 설정을 본 화면에 반영 (진행 중인 비교 계산이 끝난 뒤)
+    _wdcEdited = false; _wdcSeq++;
+    _wdcQueue = _wdcQueue.then(() => { loadQuickWdValues(); return renderWithdrawalPlan(); }).catch(() => null);
+  }
+}
+
+// ── 비교 화면에서 맨 왼쪽(현재 설정 / 열린 시나리오)의 인출 설정을 바꿔 보기 ──
+//   바꾼 값은 '현재 설정'(실제 인출계획)에 바로 반영되고, 원래 시나리오와 다시 비교한다.
+let _wdcEdited = false, _wdcEditOpen = true, _wdcEditTimer = null;
+function _wdcEditable() {
+  const k = _wdcSel[0];
+  return k === 'cur' || (k != null && _wdSelectedScenIdx != null && k === String(_wdSelectedScenIdx));
+}
+function toggleWdcEdit() { _wdcEditOpen = !_wdcEditOpen; _wdcRenderEdit(); }
+function _wdcRenderEdit() {
+  const box = document.getElementById('wdCmpEdit');
+  if (!box) return;
+  if (!_wdcEditable()) { box.innerHTML = ''; return; }
+  const name = _wdcSel[0] === 'cur' ? '현재 설정' : (loadWdScenarios()[_wdSelectedScenIdx]?.name || '현재 설정');
+  const head = `<div class="wdc-edit-h" onclick="toggleWdcEdit()"><span style="color:${WDC_COLORS[0]}">●</span>✏️ ${escapeHtml(name)} 인출 설정 바꿔 보기
+    <span style="margin-left:auto;font-weight:400;color:#64748b">${_wdcEditOpen ? '접기 ▲' : '펼치기 ▼'}</span></div>`;
+  if (!_wdcEditOpen) { box.innerHTML = `<div class="wdc-edit">${head}</div>`; return; }
+  const hasWife = !!appSettings.hasWife, wt = getWifeTitle();
+  const by = Number(appSettings.myBirthYear) || 0;
+  const endYr = wdMaxYear(by);
+  const sel = (i, f, cur, list) => `<select class="wdc-ed-sel" onchange="wdcEditSet(${i},'${f}',this.value)">${list.map(([v, l]) => `<option value="${v}"${v === cur ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
+  const inp = (i, f, v, cls = '') => `<input class="wdc-in ${cls}" type="text" inputmode="decimal" value="${v ?? ''}" onchange="wdcEditSet(${i},'${f}',this.value)">`;
+  const rows = (wdPlan.periods || []).map((p, i) => {
+    const t = p.type || 'fixed';
+    let h = `<div class="wdc-ep"><b style="color:#334155">구간${i + 1}</b>${inp(i, 'startYear', p.startYear, 'y')}년~ `
+      + sel(i, 'type', t, [['fixed', '고정가치(세후)'], ['nominal', '고정금액(명목·세전)'], ['drain', '소진 최대'], ['pct', '인출율']]);
+    if (t === 'fixed' || t === 'nominal') h += ` 월 ${inp(i, 'totalAmount', p.totalAmount || 0)}만`;
+    else if (t === 'pct') h += ` 잔액의 ${inp(i, 'pct', p.pct || 4)}%`;
+    else h += ` ${inp(i, 'drainYear', p.drainYear || endYr, 'y')}년까지 소진`;
+    if (hasWife && t !== 'pct') {
+      const c = p.wifeContrib || 'fixed';
+      const sv = p.splitValType || (t === 'nominal' ? 'nominal' : 'pv');
+      const svSel = sel(i, 'splitValType', sv, [['pv', t === 'nominal' ? '현재가치(세전)' : '현재가치(세후)'], ['nominal', '명목(세전)']]);
+      h += `<span style="flex-basis:100%;height:0"></span><span style="color:#64748b">인출 배분</span>`
+        + sel(i, 'wifeContrib', c, [['fixed', `${wt} 고정액`], ['topup', '본인 고정액'], ['ratio', '비율로 나눔'], ['drain', `${wt} 소진 최대`]]);
+      if (c === 'fixed') h += ` ${wt} ${inp(i, 'wifeAmount', p.wifeAmount || 0)}만/월 ${svSel}`;
+      else if (c === 'topup') h += ` 본인 ${inp(i, 'myAmount', p.myAmount || 0)}만/월 ${svSel}`;
+      else if (c === 'ratio') h += ` ${wt} ${inp(i, 'wifeRatio', p.wifeRatio ?? 50)}%`;
+      else h += ` ${inp(i, 'wifeDrainYear', p.wifeDrainYear || endYr, 'y')}년까지 소진`;
+    }
+    return h + '</div>';
+  }).join('');
+  const common = `<div class="wdc-ep"><span>수익률 ${inp(-1, 'returnRate', wdPlan.returnRate)}%</span><span>물가 ${inp(-1, 'inflation', wdPlan.inflation)}%</span></div>`;
+  box.innerHTML = `<div class="wdc-edit">${head}${rows}${common}
+    <div style="font-size:10.5px;color:#94a3b8;margin-top:4px">바꾸면 '현재 설정'에 바로 반영돼 다시 비교합니다 (원래 시나리오는 그대로 — 저장하려면 시나리오 저장)</div></div>`;
+}
+function wdcEditSet(i, f, raw) {
+  const num = Number(String(raw).replace(/[^\d.\-]/g, ''));
+  // 비교 계산이 전역 설정을 잠시 바꾸므로, 수정도 같은 줄(queue)에서 계산 사이에 적용
+  _wdcQueue = _wdcQueue.then(() => {
+    if (i < 0) {
+      if (isFinite(num) && num >= 0) wdPlan[f] = num;
+    } else {
+      const p = (wdPlan.periods || [])[i];
+      if (!p) return;
+      if (['type', 'wifeContrib', 'splitValType'].includes(f)) p[f] = raw;
+      else if (isFinite(num) && num >= 0) p[f] = f === 'startYear' || /DrainYear|drainYear/.test(f) ? Math.round(num) : num;
+      if (f === 'type' || f === 'wifeContrib') delete p._drainState;
+      if (f === 'type' && raw === 'nominal' && !p.splitValType) p.splitValType = 'nominal';
+      if (f === 'startYear') wdPlan.periods.sort((a, b) => (a.startYear || 0) - (b.startYear || 0));
+      const st = Math.min(...wdPlan.periods.map(x => x.startYear || Infinity));
+      if (isFinite(st)) wdPlan.startYear = st;
+    }
+    saveWdPlan();
+    _wdcEdited = true;
+    if (_wdSelectedScenIdx != null) {
+      // 열린 시나리오를 바꿨으므로 '수정됨' → 맨 왼쪽은 현재 설정, 원래 시나리오를 옆에 둔다
+      const base = String(_wdSelectedScenIdx);
+      _wdSelectedScenIdx = null;
+      _wdcSel[0] = 'cur';
+      if (!_wdcSel.includes(base)) _wdcSel = ['cur', base, ..._wdcSel.slice(1)].slice(0, 3);
+    }
+  }).catch(e => console.warn('[wdcEdit]', e));
+  _wdcQueue.then(() => {
+    _wdcRenderPick(); _wdcRenderEdit();
+    clearTimeout(_wdcEditTimer);
+    _wdcEditTimer = setTimeout(runWdCompare, 250);
+  });
 }
 function _wdcRenderPick() {
   const box = document.getElementById('wdCmpPick');
@@ -19457,13 +19563,25 @@ function _wdcRenderPick() {
     const i = _wdcSel.indexOf(o.key);
     const c = i >= 0 ? WDC_COLORS[i] : '';
     return `<span class="wdc-chip${i >= 0 ? ' on' : ''}" style="${c ? '--c:' + c : ''}" onclick="toggleWdCmpSel('${o.key}')"><span class="dot"></span>${escapeHtml(o.name)}</span>`;
-  }).join('') + `<span style="font-size:11px;color:var(--muted)">최대 3개</span>`;
+  }).join('') + `<span style="font-size:11px;color:var(--muted)">최대 3개</span>`
+    + `<div class="wdc-at" style="flex-basis:100%;margin:4px 0 0">📍 비교 시점 <span style="color:#64748b">본인</span>
+      <input type="text" inputmode="numeric" value="${_wdcEndAge || ''}" placeholder="${wdEndAge()}" onchange="setWdcEndAge(this.value)">세
+      <span style="font-size:11px;color:#94a3b8">${_wdcEndAge ? '모든 시나리오에 같이 적용' : '비우면 각 시나리오의 계산종료 나이'}</span>
+      ${_wdcEndAge ? `<span role="button" onclick="setWdcEndAge('')" style="font-size:11px;color:#2563eb;cursor:pointer;text-decoration:underline">원래대로</span>` : ''}</div>`;
+}
+function setWdcEndAge(v) {
+  const a = Math.round(Number(String(v).replace(/[^\d]/g, '')));
+  _wdcEndAge = a >= 70 && a <= 120 ? a : null;
+  if (String(v).trim() && !_wdcEndAge) alert('비교 시점은 70~120세로 입력하세요.');
+  _wdcRenderPick();
+  runWdCompare();
 }
 function toggleWdCmpSel(key) {
   const i = _wdcSel.indexOf(key);
   if (i >= 0) _wdcSel.splice(i, 1);
   else { if (_wdcSel.length >= 3) { alert('최대 3개까지 비교할 수 있습니다.'); return; } _wdcSel.push(key); }
   _wdcRenderPick();
+  _wdcRenderEdit();
   runWdCompare();
 }
 // 현재 전역 설정(시나리오 적용 상태)의 입력 요약 — [라벨, 표시값]
@@ -19518,6 +19636,7 @@ async function _wdcRunOne(sc, rateDelta) {
       wdPlan.myBirthYear = appSettings.myBirthYear; wdPlan.myBirthMonth = appSettings.myBirthMonth;
       wdPlan.wifeBirthYear = appSettings.wifeBirthYear; wdPlan.wifeBirthMonth = appSettings.wifeBirthMonth;
     }
+    if (_wdcEndAge) wdPlan.endAge = _wdcEndAge;   // 비교 시점: 모든 시나리오에 같은 계산종료 나이
     if (rateDelta) wdPlan.returnRate = Math.max(0, (Number(wdPlan.returnRate) || 4) + rateDelta);
     _lastWdSim = null;
     const sim = await computeWithdrawalSim();
