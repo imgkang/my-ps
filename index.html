@@ -29,7 +29,7 @@
 </style>
 <script>try{var _fs=(JSON.parse(localStorage.getItem('pension_app_settings_v1')||'{}')||{}).fontScale;if(_fs==='s'||_fs==='l')document.documentElement.classList.add('fs-'+_fs);}catch(e){}</script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" crossorigin="anonymous"></script>
-<script src="js/chart-bottom-tip.js?v=0.844"></script>
+<script src="js/chart-bottom-tip.js?v=0.845"></script>
 <script>
 // Chart.js 가 로드 실패해도 페이지가 깨지지 않도록 가드
 window.__chartJsCDN = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js';
@@ -1517,10 +1517,15 @@ registerMobileTooltipDismiss();
     color: #374151; padding: 8px 12px; background: #f8fafc; border-radius: 6px; margin-bottom: 12px; }
   .wd-info-bar b { color: #1e40af; }
   .wd-info-row { display: flex; flex-wrap: wrap; gap: 3px 10px; align-items: center; }
-  .wd-toggle-btn { display:flex; align-items:center; gap:8px; width:100%; background:#f8fafc;
-    border:1px solid #e2e8f0; border-radius:6px; padding:7px 12px; font-size:var(--f12,12px);
-    font-weight:600; color:#374151; cursor:pointer; text-align:left; }
-  .wd-toggle-btn:hover { background:#f1f5f9; }
+  .wd-toggle-btn { display:flex; align-items:center; gap:8px; width:100%; background:#fff;
+    border:1px solid #e2e8f0; border-radius:14px; padding:11px 14px; font-size:var(--f13,13px);
+    font-weight:700; color:#0f172a; cursor:pointer; text-align:left; box-shadow:0 1px 3px rgba(15,23,42,0.05); }
+  .wd-toggle-btn:hover { background:#f8fafc; }
+  /* ── 인출계획 카드형: 그래프 카드 ── */
+  .wd-cc { background:#fff; border:1px solid #e2e8f0; border-radius:16px; padding:12px 12px 8px; min-width:0;
+    box-shadow:0 1px 3px rgba(15,23,42,0.05); }
+  .wd-pv-btn { font-size:var(--f11-5,11.5px); padding:3px 10px; border:none; border-radius:999px; background:#f1f5f9;
+    color:#475569; font-weight:600; cursor:pointer; white-space:nowrap; }
   .wd-scenario-table { width:100%; border-collapse:collapse; font-size:var(--f11,11px); }
   .wd-scenario-table th { background:#f1f5f9; padding:4px 8px; text-align:right; font-weight:600;
     color:#475569; border:1px solid #e2e8f0; white-space:nowrap; }
@@ -3822,8 +3827,11 @@ registerMobileTooltipDismiss();
     <!-- 시나리오 (기본: 드롭다운 / 전환: 비교 표) -->
     <div id="wdScenarioWrap" style="margin-bottom:10px"></div>
 
+    <!-- 브리핑 (결과 요약 카드 — 맨 위) -->
+    <div id="wdBriefingBar" class="wdb" style="display:none"></div>
+
     <!-- 인터랙티브 시나리오 카드 -->
-    <div id="qwd_card" style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:10px 14px;margin-bottom:10px;font-size:var(--f12,12px)">
+    <div id="qwd_card" style="background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:12px 14px;margin-bottom:10px;font-size:var(--f12,12px);box-shadow:0 1px 3px rgba(15,23,42,0.05)">
       <button type="button" id="qwd_cardToggle" onclick="toggleQwdCard()">
         <span class="qc-title">⚙️ 인출 상세설정</span>
         <span id="qwd_cardSum" class="qc-sum"></span>
@@ -3857,42 +3865,39 @@ registerMobileTooltipDismiss();
 
     <!-- 인출 순서·전략 안내 (모달) -->
     <div style="margin-bottom:8px">
-      <button onclick="toggleWdHelp()" style="width:100%;display:flex;align-items:center;justify-content:space-between;padding:7px 12px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;font-size:var(--f12,12px);font-weight:600;color:#475569;cursor:pointer;text-align:left">
+      <button onclick="toggleWdHelp()" style="width:100%;display:flex;align-items:center;justify-content:space-between;padding:10px 14px;background:#fff;border:1px solid #e2e8f0;border-radius:14px;font-size:var(--f12,12px);font-weight:600;color:#475569;cursor:pointer;text-align:left">
         <span>💡 계좌 인출 순서·전략 안내</span>
         <span style="color:#94a3b8">보기 ›</span>
       </button>
     </div>
 
-    <!-- 브리핑 바 -->
-    <div id="wdBriefingBar" class="wdb" style="display:none"></div>
-
     <!-- 인출 계획 차트 -->
-    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px;margin-bottom:14px;flex-shrink:0">
-      <div>
+    <div class="wd-charts" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px;margin-bottom:12px;flex-shrink:0">
+      <div class="wd-cc">
         <div style="display:grid;grid-template-columns:1fr auto;align-items:center;gap:6px;margin:0 0 6px;min-width:0">
-          <h3 style="margin:0;font-size:var(--f13,13px);color:#374151;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">📊 계좌별 연간 인출액</h3>
-          <button id="wdChart4PVBtn" onclick="toggleWdChartPV(4)" style="font-size:var(--f11,11px);padding:2px 8px;border:1px solid #d1d5db;border-radius:4px;background:#f9fafb;cursor:pointer">명목금액</button>
+          <h3 style="margin:0;font-size:var(--f14,14px);font-weight:800;color:#0f172a;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">📊 계좌별 연간 인출액</h3>
+          <button id="wdChart4PVBtn" onclick="toggleWdChartPV(4)" class="wd-pv-btn">명목금액</button>
         </div>
         <div style="position:relative;height:200px"><canvas id="wdChart4"></canvas></div>
       </div>
-      <div>
+      <div class="wd-cc">
         <div style="display:grid;grid-template-columns:1fr auto;align-items:center;gap:6px;margin:0 0 6px;min-width:0">
-          <h3 style="margin:0;font-size:var(--f13,13px);color:#374151;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">📊 계좌별 잔액 추이</h3>
-          <button id="wdChart5PVBtn" onclick="toggleWdChartPV(5)" style="font-size:var(--f11,11px);padding:2px 8px;border:1px solid #d1d5db;border-radius:4px;background:#f9fafb;cursor:pointer">명목금액</button>
+          <h3 style="margin:0;font-size:var(--f14,14px);font-weight:800;color:#0f172a;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">📊 계좌별 잔액 추이</h3>
+          <button id="wdChart5PVBtn" onclick="toggleWdChartPV(5)" class="wd-pv-btn">명목금액</button>
         </div>
         <div style="position:relative;height:200px"><canvas id="wdChart5"></canvas></div>
       </div>
-      <div>
+      <div class="wd-cc">
         <div style="display:grid;grid-template-columns:1fr auto;align-items:center;gap:6px;margin:0 0 6px;min-width:0">
-          <h3 style="margin:0;font-size:var(--f13,13px);color:#374151;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">📊 계좌별 연간 세금액</h3>
-          <button id="wdChart3PVBtn" onclick="toggleWdChartPV(3)" style="font-size:var(--f11,11px);padding:2px 8px;border:1px solid #d1d5db;border-radius:4px;background:#f9fafb;cursor:pointer">명목금액</button>
+          <h3 style="margin:0;font-size:var(--f14,14px);font-weight:800;color:#0f172a;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">📊 계좌별 연간 세금액</h3>
+          <button id="wdChart3PVBtn" onclick="toggleWdChartPV(3)" class="wd-pv-btn">명목금액</button>
         </div>
         <div style="position:relative;height:200px"><canvas id="wdChart3"></canvas></div>
       </div>
-      <div>
+      <div class="wd-cc">
         <div style="display:grid;grid-template-columns:1fr auto;align-items:center;gap:6px;margin:0 0 6px;min-width:0">
-          <h3 id="wdChart2Title" style="margin:0;font-size:var(--f13,13px);color:#374151;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">📊 잔액 추이</h3>
-          <button id="wdChart2PVBtn" onclick="toggleWdChartPV(2)" style="font-size:var(--f11,11px);padding:2px 8px;border:1px solid #d1d5db;border-radius:4px;background:#f9fafb;cursor:pointer">명목금액</button>
+          <h3 id="wdChart2Title" style="margin:0;font-size:var(--f14,14px);font-weight:800;color:#0f172a;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">📊 잔액 추이</h3>
+          <button id="wdChart2PVBtn" onclick="toggleWdChartPV(2)" class="wd-pv-btn">명목금액</button>
         </div>
         <div style="position:relative;height:200px"><canvas id="wdChart2"></canvas></div>
       </div>
@@ -4762,7 +4767,7 @@ InputUX.ageProvider = function () {
   }
 })();
 
-const APP_VERSION = 'MyGP v0.844';
+const APP_VERSION = 'MyGP v0.845';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -20354,9 +20359,8 @@ function _wdSyncPVBtn(n) {
   const btn = document.getElementById(`wdChart${n}PVBtn`);
   if (!btn) return;
   btn.textContent = on ? '현재가치' : '명목금액';
-  btn.style.background  = on ? '#fef2f2' : '#f9fafb';
+  btn.style.background  = on ? '#fef2f2' : '';
   btn.style.color       = on ? '#b91c1c' : '';
-  btn.style.borderColor = on ? '#fca5a5' : '#d1d5db';
   btn.style.fontWeight  = on ? '700'      : '';
 }
 function _wdSyncAllPVBtns() { for (let n = 1; n <= 5; n++) _wdSyncPVBtn(n); }
