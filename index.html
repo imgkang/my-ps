@@ -29,7 +29,7 @@
 </style>
 <script>try{var _fs=(JSON.parse(localStorage.getItem('pension_app_settings_v1')||'{}')||{}).fontScale;if(_fs==='s'||_fs==='l')document.documentElement.classList.add('fs-'+_fs);}catch(e){}</script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" crossorigin="anonymous"></script>
-<script src="js/chart-bottom-tip.js?v=0.845"></script>
+<script src="js/chart-bottom-tip.js?v=0.846"></script>
 <script>
 // Chart.js 가 로드 실패해도 페이지가 깨지지 않도록 가드
 window.__chartJsCDN = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js';
@@ -710,12 +710,26 @@ registerMobileTooltipDismiss();
   }
   .detail-summary .stat-label { font-size:var(--f11,11px); color: var(--muted); text-transform: uppercase; letter-spacing: 0.3px; }
   .detail-summary .stat-value { font-size:var(--f17,17px); font-weight: 700; margin-top: 4px; }
-  .pf-hero { padding: 22px 24px 18px; margin-bottom: 10px; background: #e8f8ef; }
-  .pf-hero-value-row { display: flex; align-items: baseline; gap: 8px; margin-bottom: 10px; }
+  .pf-hero { padding: 16px 18px 14px; margin-bottom: 10px; background: #fff; border: 1px solid #e2e8f0; border-radius: 16px;
+    box-shadow: 0 1px 3px rgba(15,23,42,0.05); }
+  .pf-hero-lbl { font-size:var(--f12,12px); color: #64748b; font-weight: 600; }
+  .pf-hero-value-row { display: flex; align-items: baseline; gap: 8px; margin: 2px 0 10px; }
   .pf-hero-value {
-    font-size:var(--f38,38px); font-weight: 800; color: var(--text);
-    font-variant-numeric: tabular-nums; letter-spacing: -1px; line-height: 1.1;
+    font-size:var(--f30,30px); font-weight: 800; color: #0f172a;
+    font-variant-numeric: tabular-nums; letter-spacing: -0.6px; line-height: 1.15;
   }
+  .pf-hero-value small { font-size: 0.55em; font-weight: 600; color: #475569; margin-left: 2px; }
+  .pf-hero-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  @media (min-width: 900px) { .pf-hero-tiles { grid-template-columns: repeat(4, 1fr); } }
+  .pf-ht { background: #f8fafc; border-radius: 12px; padding: 9px 12px; min-width: 0; }
+  .pf-ht-l { font-size:var(--f11-5,11.5px); color: #64748b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pf-ht-v { font-size:var(--f17,17px); font-weight: 800; font-variant-numeric: tabular-nums; margin-top: 2px; white-space: nowrap; }
+  .pf-ht-s { font-size:var(--f12,12px); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .pf-hold-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 12px 10px 6px; margin-bottom: 12px;
+    box-shadow: 0 1px 3px rgba(15,23,42,0.05); overflow: hidden; }
+  #panel-portfolio > .card { border: 1px solid #e2e8f0; border-radius: 16px; box-shadow: 0 1px 3px rgba(15,23,42,0.05); padding: 16px; }
+  #panel-portfolio > .card > h2 { font-size:var(--f15,15px); font-weight: 800; color: #0f172a; }
+  #panel-portfolio .btn-account-view { background: #f8fafc; border: 1px solid #f1f5f9; border-radius: 12px; }
   .pf-hero-unit { font-size:var(--f13,13px); font-weight: 500; color: var(--muted); }
   .pf-hero-row {
     font-size:var(--f17,17px); font-weight: 600;
@@ -725,7 +739,7 @@ registerMobileTooltipDismiss();
   .pf-hero-label { font-size:var(--f12,12px); font-weight: 500; color: var(--text); }
   .pf-hero-since {
     margin-top: 10px; padding-top: 10px;
-    border-top: 1px solid #b2dfc5;
+    border-top: 1px solid #f1f5f9;
     line-height: 1.8; word-break: keep-all;
   }
   .pf-hero-since-static { font-size:var(--f12,12px); color: var(--muted); }
@@ -4767,7 +4781,7 @@ InputUX.ageProvider = function () {
   }
 })();
 
-const APP_VERSION = 'MyGP v0.845';
+const APP_VERSION = 'MyGP v0.846';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -9182,6 +9196,14 @@ function render() {
   const fmtT  = n => Math.round(n / 1000).toLocaleString('ko-KR');
   const fmtTS = (n, sign) => (sign || (n >= 0 ? '+' : '')) + Math.round(n / 1000).toLocaleString('ko-KR');
   const fmtPct = (v, s) => v != null ? `(${s || (v >= 0 ? '+' : '')}${v.toFixed(2)}%)` : '';
+  // 히어로 손익 타일: 라벨 · 금액(억/만) · 수익률
+  const _heroTile = (lbl, v, r) => {
+    if (v == null || isNaN(v)) return `<div class="pf-ht"><div class="pf-ht-l">${lbl}</div><div class="pf-ht-v">-</div></div>`;
+    const cls = v > 0 ? 'diff-positive' : (v < 0 ? 'diff-negative' : '');
+    const amt = (v > 0 ? '+' : '') + formatKRWShort(v) + '원';
+    return `<div class="pf-ht"><div class="pf-ht-l">${lbl}</div><div class="pf-ht-v ${cls}">${amt}</div>`
+      + `<div class="pf-ht-s ${cls}">${r != null && !isNaN(r) ? (r > 0 ? '+' : '') + r.toFixed(2) + '%' : '&nbsp;'}</div></div>`;
+  };
 
   // 첫 입금일 & 연평균수익률
   const _allTxns = (depositData.transactions || []).filter(t => t.amount > 0 && t.date);
@@ -9213,14 +9235,16 @@ function render() {
   // Hero 요약 카드
   let html = `
     <div class="card pf-hero">
+      <div class="pf-hero-lbl">총 평가액</div>
       <div class="pf-hero-value-row">
-        <div class="pf-hero-value">${fmtT(totalValue)}</div>
-        <div class="pf-hero-unit">(천원)</div>
+        <div class="pf-hero-value">${Math.round(totalValue).toLocaleString('ko-KR')}<small>원</small></div>
       </div>
-      <div class="pf-hero-row ${dayChangeCls}"><span>${fmtTS(totalDayChange)} ${fmtPct(totalDayRate)}</span><span class="pf-hero-label">${fmtHeroAsOf(_snapPricedAt) || '오늘'}</span></div>
-      <div class="pf-hero-row ${thisMonCls}"><span>${thisMonChange != null ? fmtTS(thisMonChange, thisMonSign) + ' ' + fmtPct(thisMonRate, thisMonRate != null && thisMonRate >= 0 ? '+' : '') : '-'}</span><span class="pf-hero-label">${thisMonLabel}</span></div>
-      <div class="pf-hero-row ${thisYrCls}"><span>${thisYrChange != null ? fmtTS(thisYrChange, thisYrSign) + ' ' + fmtPct(thisYrRate, thisYrRate != null && thisYrRate >= 0 ? '+' : '') : '-'}</span><span class="pf-hero-label">${_cy}년</span></div>
-      <div class="pf-hero-row ${profitCls}"><span>${totalGrandPricipal > 0 ? fmtTS(totalProfit, profitSign) + ' ' + fmtPct(totalProfitRate, profitSign) : '-'}</span><span class="pf-hero-label">누적</span></div>
+      <div class="pf-hero-tiles">
+        ${_heroTile(fmtHeroAsOf(_snapPricedAt) || '오늘', totalDayChange, totalDayRate)}
+        ${_heroTile(thisMonLabel.replace(/^\d+년 /, ''), thisMonChange, thisMonRate)}
+        ${_heroTile(`${_cy}년`, thisYrChange, thisYrRate)}
+        ${_heroTile('누적', totalGrandPricipal > 0 ? totalProfit : null, totalProfitRate)}
+      </div>
       ${sinceHtml}
     </div>
     <div style="display:flex;justify-content:flex-end;margin-bottom:8px">
@@ -9351,8 +9375,8 @@ function buildHoldingsGroupedNarrow(items, colCtx, cashAccountCount, g) {
   const head = `<tr><th class="cd-th-left"><div>종목명</div><div class="cd-h2">보유수량</div></th>`
     + C.map(c => `<th><div>${c.h1}</div><div class="cd-h2">${c.h2 || '&nbsp;'}</div></th>`).join('')
     + (g.edit ? '<th></th>' : '') + `</tr>`;
-  return _pfGroupBar(g)
-    + `<div class="detail-table-wrap" style="border:none"><table class="pf-cond-table pf-grp-table"><thead>${head}</thead><tbody>${rows}</tbody><tfoot>${foot}</tfoot></table></div>`;
+  return `<div class="pf-hold-card">` + _pfGroupBar(g)
+    + `<div class="detail-table-wrap" style="border:none;margin-bottom:0"><table class="pf-cond-table pf-grp-table"><thead>${head}</thead><tbody>${rows}</tbody><tfoot>${foot}</tfoot></table></div></div>`;
 }
 
 // ===== Lv3 숙련: 그룹 버튼 + 2줄 표 (PC·휴대폰 동일) =====
