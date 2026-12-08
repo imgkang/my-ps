@@ -29,7 +29,7 @@
 </style>
 <script>try{var _fs=(JSON.parse(localStorage.getItem('pension_app_settings_v1')||'{}')||{}).fontScale;if(_fs==='s'||_fs==='l')document.documentElement.classList.add('fs-'+_fs);}catch(e){}</script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" crossorigin="anonymous"></script>
-<script src="js/chart-bottom-tip.js?v=0.842"></script>
+<script src="js/chart-bottom-tip.js?v=0.843"></script>
 <script>
 // Chart.js 가 로드 실패해도 페이지가 깨지지 않도록 가드
 window.__chartJsCDN = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js';
@@ -555,6 +555,37 @@ registerMobileTooltipDismiss();
   .rec-acc-tbl tr.active { background: #fef2f2; }
   .rec-acc-tbl tr.active td.nm { color: #dc2626; font-weight: 800; box-shadow: inset 3px 0 0 #dc2626; }
   .rec-acc-tbl tr.total td { font-weight: 700; }
+  /* ── 계좌기록 카드형 ── */
+  .rec-hero { background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 16px 18px 14px;
+    margin-bottom: 12px; box-shadow: 0 1px 3px rgba(15,23,42,0.05); }
+  .rec-hero:empty { display: none; }
+  .rh-lbl { font-size:var(--f12,12px); color: #64748b; font-weight: 600; display: flex; align-items: center; gap: 6px; }
+  .rh-all { margin-left: auto; border: none; background: #f1f5f9; color: #475569; border-radius: 999px; padding: 3px 10px;
+    font-size:var(--f11-5,11.5px); cursor: pointer; }
+  .rh-v { font-size:var(--f28,28px); font-weight: 800; color: #0f172a; letter-spacing: -0.5px; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .rh-v small { font-size: 0.6em; font-weight: 600; color: #475569; margin-left: 2px; }
+  .rh-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .rh-chips .dchip.pos { background: #f0fdf4; color: #15803d; }
+  .rh-chips .dchip.neg { background: #fef2f2; color: #dc2626; }
+  #panel-records .rec-chart-wrap { background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 12px 10px 8px;
+    margin-bottom: 12px; box-shadow: 0 1px 3px rgba(15,23,42,0.05); }
+  .rec-acc-card { border-color: #e2e8f0; border-radius: 16px; padding: 12px 12px 6px; margin-bottom: 12px; }
+  .rac-list { display: flex; flex-direction: column; }
+  .rac-row { display: flex; align-items: center; gap: 10px; padding: 10px 6px; border-top: 1px solid #f1f5f9; cursor: pointer; border-radius: 10px; }
+  .rac-row:first-child { border-top: none; }
+  .rac-row.active { background: #fef2f2; border-top-color: transparent; }
+  .rac-row.active .nm { color: #dc2626; }
+  .rac-row.zero { opacity: 0.55; }
+  .rac-l { flex: 1; min-width: 0; }
+  .rac-l .nm { font-size:var(--f14,14px); font-weight: 700; color: #0f172a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rac-row .sub { font-size:var(--f11-5,11.5px); color: #94a3b8; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .rac-r { text-align: right; flex-shrink: 0; }
+  .rac-r .v { font-size:var(--f16,16px); font-weight: 800; color: #0f172a; font-variant-numeric: tabular-nums; }
+  .rac-r .sub.pos { color: #16a34a; } .rac-r .sub.neg { color: #dc2626; }
+  .rac-x { color: #94a3b8; margin-left: 2px; }
+  #panel-records .records-list-wrap { background: #fff; border-color: #e2e8f0; border-radius: 14px; }
+  #panel-records .records-year-summary { background: #f8fafc; border-top: 1px solid #e2e8f0; border-bottom: 1px solid #e2e8f0; }
+  #panel-records .records-year-summary > :first-child { background: #f8fafc; }
   .rec-acc-tbl .pos { color: #16a34a; } .rec-acc-tbl .neg { color: #dc2626; }
   .rec-acc-btns {
     display: flex; flex-wrap: wrap; justify-content: center; gap: 6px;
@@ -3579,6 +3610,9 @@ registerMobileTooltipDismiss();
     <button id="recFormToggleBtn" class="btn-primary" onclick="openRecForm()" style="padding:8px 16px;font-size:var(--f13,13px);font-weight:600;flex-shrink:0">➕ 새기록 수동 추가</button>
   </div>
 
+    <!-- 현재 평가액 (큰 숫자 카드) -->
+    <div class="rec-hero" id="recHero"></div>
+
     <!-- 계좌 잔액 추이 차트 -->
     <div class="rec-chart-wrap" id="recChartWrap">
       <div style="position:relative;height:200px"><canvas id="recChart"></canvas></div>
@@ -3593,7 +3627,7 @@ registerMobileTooltipDismiss();
 
     <!-- 계좌별 현황 카드 (현재값, 행 선택 → 그래프 계좌 전환) -->
     <div class="rec-acc-card">
-      <div class="rec-acc-card-title">📊 계좌별 현황 <small>현재 · 행을 누르면 그 계좌 그래프</small></div>
+      <div class="rec-acc-card-title">📊 계좌별 현황 <small>누르면 그 계좌만 보기</small></div>
       <div class="rec-acc-tbl-wrap" id="recAccBtns"></div>
     </div>
 
@@ -4710,7 +4744,7 @@ InputUX.ageProvider = function () {
   }
 })();
 
-const APP_VERSION = 'MyGP v0.842';
+const APP_VERSION = 'MyGP v0.843';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -8191,28 +8225,36 @@ function renderRecAccBtns() {
   };
   const pct = v => v == null ? '-' : `${v >= 0 ? '+' : ''}${v.toFixed(1)}%`;
   const cls = v => v == null ? '' : (v >= 0 ? 'pos' : 'neg');
-  const row = (id, name, value, principal, xirr, extra) => {
-    const profit = value - principal;
-    const rate = principal > 0 ? profit / principal * 100 : null;
-    const x = xirr != null ? xirr * 100 : null;
-    const active = (_recAccFilter || null) === id;
-    return `<tr class="${extra || ''}${active ? ' active' : ''}" onclick="setRecAccFilter(${id ? `'${id}'` : 'null'})">
-      <td class="nm">${active ? '▶ ' : ''}${name}</td>
-      <td><div>${formatMil(value)}</div><div class="sub">${formatMil(principal)}</div></td>
-      <td class="${cls(profit)}"><div>${formatMilSigned(profit)}</div><div class="sub">${pct(rate)}</div></td>
-      <td class="${cls(x)}">${pct(x)}</td>
-    </tr>`;
-  };
   let tv = 0, tp = 0;
-  const body = accs.map(a => {
+  const items = accs.map(a => {
     const v = computeAccountValue(a.id), p = getAccountNetTotal(a.id);
     tv += v; tp += p;
-    return row(a.id, getAccName(a.id), v, p, xirrOf(a.id));
-  }).join('');
-  el.innerHTML = `<table class="rec-acc-tbl">
-    <thead><tr><th>계좌 <span style="font-weight:400">(백만원)</span></th><th>평가액<div class="sub">원금</div></th><th>누적손익<div class="sub">누적손익률</div></th><th>XIRR</th></tr></thead>
-    <tbody>${row(null, '전체', tv, tp, xirrOf(null), 'total')}${body}</tbody>
-  </table>`;
+    return { id: a.id, name: getAccName(a.id), v, p, x: xirrOf(a.id) };
+  });
+  const sel = _recAccFilter ? items.find(i => i.id === _recAccFilter) : null;
+  // 위쪽 큰 숫자 카드: 전체(또는 고른 계좌)의 평가액·원금·손익·XIRR
+  const hero = document.getElementById('recHero');
+  if (hero) {
+    const h = sel || { name: '전체', v: tv, p: tp, x: xirrOf(null) };
+    const pf = h.v - h.p, rt = h.p > 0 ? pf / h.p * 100 : null, xx = h.x != null ? h.x * 100 : null;
+    hero.innerHTML = `<div class="rh-lbl">${sel ? `<span style="color:#dc2626">${h.name}</span> 평가액 <button class="rh-all" onclick="setRecAccFilter(null)">× 전체 보기</button>` : '전체 평가액'}</div>
+      <div class="rh-v">${Math.round(h.v).toLocaleString('ko-KR')}<small>원</small></div>
+      <div class="rh-chips">
+        <span class="dchip">원금 ${wonShort(h.p)}</span>
+        <span class="dchip ${cls(pf)}">손익 ${pf >= 0 ? '+' : ''}${wonShort(pf)}${rt != null ? ` (${pct(rt)})` : ''}</span>
+        ${xx != null ? `<span class="dchip ${cls(xx)}">연환산 ${pct(xx)}</span>` : ''}
+      </div>`;
+  }
+  // 계좌별 현황: 표 대신 카드 목록 (이름·원금 / 평가액·손익)
+  el.innerHTML = `<div class="rac-list">${items.map(i => {
+    const pf = i.v - i.p, rt = i.p > 0 ? pf / i.p * 100 : null, xx = i.x != null ? i.x * 100 : null;
+    const on = _recAccFilter === i.id;
+    return `<div class="rac-row${on ? ' active' : ''}${i.v || i.p ? '' : ' zero'}" onclick="setRecAccFilter('${i.id}')">
+      <div class="rac-l"><div class="nm">${i.name}</div><div class="sub">원금 ${wonShort(i.p)}</div></div>
+      <div class="rac-r"><div class="v">${wonShort(i.v)}</div>
+        <div class="sub ${cls(pf)}">${pf >= 0 ? '+' : ''}${wonShort(pf)}${rt != null ? ` · ${pct(rt)}` : ''}${xx != null ? ` <span class="rac-x">XIRR ${pct(xx)}</span>` : ''}</div></div>
+    </div>`;
+  }).join('')}</div>`;
 }
 function setRecAccFilter(accId) {
   _recAccFilter = (accId && _recAccFilter !== accId) ? accId : null;
