@@ -29,7 +29,7 @@
 </style>
 <script>try{var _fs=(JSON.parse(localStorage.getItem('pension_app_settings_v1')||'{}')||{}).fontScale;if(_fs==='s'||_fs==='l')document.documentElement.classList.add('fs-'+_fs);}catch(e){}</script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" crossorigin="anonymous"></script>
-<script src="js/chart-bottom-tip.js?v=0.864"></script>
+<script src="js/chart-bottom-tip.js?v=0.865"></script>
 <script>
 // Chart.js 가 로드 실패해도 페이지가 깨지지 않도록 가드
 window.__chartJsCDN = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js';
@@ -1205,6 +1205,19 @@ registerMobileTooltipDismiss();
   .transfer-info-grid.is-remain { background: #f0fdf4; border-color: #86efac; }
   .transfer-info-grid.is-remain span:nth-child(even) { color: #166534; }
   .txn-form label > span { font-weight: 500; color: var(--muted); }
+  @media (max-width: 480px) { .dep-btn-x { display: none; } #panel-deposit > .modal-header h2 { white-space: nowrap; } }
+  .recur-note { font-size:var(--f11,11px); color: #64748b; margin: -4px 0 8px; min-height: 1em; }
+  .recur-cash { display: flex; align-items: flex-start; gap: 6px; font-size:var(--f12,12px); color: #334155; margin: 4px 0 10px; cursor: pointer; }
+  .recur-cash small { color: #94a3b8; font-size:var(--f11,11px); }
+  .recur-prev { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 10px 12px; font-size:var(--f12,12px); color: #334155; margin-bottom: 10px; }
+  .recur-prev .rp-sum { display: flex; flex-wrap: wrap; gap: 4px 14px; font-weight: 600; }
+  .recur-prev .rp-sum b { font-size:var(--f14,14px); color: #0f172a; }
+  .recur-prev table { width: 100%; border-collapse: collapse; margin-top: 8px; font-variant-numeric: tabular-nums; }
+  .recur-prev th, .recur-prev td { padding: 3px 4px; text-align: right; border-top: 1px solid #e2e8f0; font-size:var(--f11-5,11.5px); }
+  .recur-prev th { color: #64748b; font-weight: 600; border-top: none; }
+  .recur-prev th:first-child, .recur-prev td:first-child { text-align: left; }
+  .recur-prev .rp-tbl { max-height: 180px; overflow-y: auto; }
+  .recur-prev .rp-warn { color: #b45309; margin-top: 6px; font-size:var(--f11-5,11.5px); }
   .txn-form select,
   .txn-form input[type="date"],
   .txn-form input[type="text"] {
@@ -3577,7 +3590,10 @@ registerMobileTooltipDismiss();
       <h2>계좌 입출금 관리</h2>
       <div class="modal-subtitle">계좌별 입금·출금 내역 (단위: 원)</div>
     </div>
-    <button class="btn-primary" onclick="openTxnEditor()" style="padding:8px 16px;font-size:var(--f13,13px);font-weight:600;flex-shrink:0">➕ 입출금 추가</button>
+    <div style="display:flex;gap:6px;flex-shrink:0">
+      <button class="btn-secondary" onclick="openRecurTxnEditor()" style="padding:8px 12px;font-size:var(--f13,13px);font-weight:600" title="매월 같은 날 같은 금액을 넣은 기록을 기간으로 한 번에 추가">🗓️ 적립식<span class="dep-btn-x"> 추가</span></button>
+      <button class="btn-primary" onclick="openTxnEditor()" style="padding:8px 14px;font-size:var(--f13,13px);font-weight:600">➕ 입출금<span class="dep-btn-x"> 추가</span></button>
+    </div>
   </div>
     <div class="dep-duo">
     <div class="dep-col-l">
@@ -3640,6 +3656,42 @@ registerMobileTooltipDismiss();
     <div class="modal-actions">
       <button class="btn-secondary" onclick="closeTxnEditor()">취소</button>
       <button class="btn-primary" onclick="saveTxn()">저장</button>
+    </div>
+  </div>
+</div>
+
+<!-- 적립식 입금 일괄 추가 -->
+<div class="modal-backdrop" id="recurTxnModal" onclick="if(event.target.id==='recurTxnModal')closeRecurTxnEditor()">
+  <div class="modal">
+    <div class="modal-header">
+      <div>
+        <h2>적립식 추가</h2>
+        <div class="modal-subtitle">매월 같은 날 넣은 입금을 기간으로 한 번에 기록합니다</div>
+      </div>
+      <button class="close-btn" onclick="closeRecurTxnEditor()" aria-label="닫기">×</button>
+    </div>
+    <div class="txn-form">
+      <label><span>계좌</span><select id="recurAcc" onchange="updateRecurPreview()"></select></label>
+      <label><span>첫 입금일</span><input type="date" data-iux-date id="recurStart" oninput="updateRecurPreview()" onchange="updateRecurPreview()"></label>
+      <label><span>마지막 입금일</span><input type="date" data-iux-date id="recurEnd" oninput="updateRecurPreview()" onchange="updateRecurPreview()"></label>
+      <label><span>매월 입금액 (원)</span><input type="text" id="recurAmt" inputmode="numeric" placeholder="예: 500,000" oninput="liveKRWInput(this); updateRecurPreview()"></label>
+      <label id="recurAnseModeRow"><span>안세공</span>
+        <select id="recurAnseMode" onchange="updateRecurPreview()">
+          <option value="none">없음 (전부 세액공제)</option>
+          <option value="fixed">매월 고정 금액</option>
+          <option value="limit">해마다 공제 한도 넘는 금액</option>
+        </select>
+      </label>
+      <label id="recurAnseRow" style="display:none"><span>매월 안세공 (원)</span><input type="text" id="recurAnse" inputmode="numeric" placeholder="예: 100,000" oninput="liveKRWInput(this); updateRecurPreview()"></label>
+      <label id="recurLimitRow" style="display:none"><span>연 공제 한도 (만원)</span><input type="text" id="recurLimit" inputmode="numeric" value="400" oninput="updateRecurPreview()"></label>
+    </div>
+    <div class="recur-note" id="recurDayNote"></div>
+    <label class="recur-cash"><input type="checkbox" id="recurCash" onchange="updateRecurPreview()">
+      <span>계좌 현금(예수금)에도 더하기 <small>— 지난 기록이면 끄세요(그 돈은 이미 투자돼 있음)</small></span></label>
+    <div class="recur-prev" id="recurPreview"></div>
+    <div class="modal-actions">
+      <button class="btn-secondary" onclick="closeRecurTxnEditor()">취소</button>
+      <button class="btn-primary" id="recurSaveBtn" onclick="saveRecurTxns()">추가</button>
     </div>
   </div>
 </div>
@@ -4871,7 +4923,7 @@ InputUX.ageProvider = function () {
   }
 })();
 
-const APP_VERSION = 'MyGP v0.864';
+const APP_VERSION = 'MyGP v0.865';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -6194,6 +6246,127 @@ function updateTxnAnseVisibility() {
   document.getElementById('txnAnseRow').style.display  = isDeposit ? '' : 'none';
   document.getElementById('txnAnseHint').style.display = isDeposit ? '' : 'none';
   if (!isDeposit) document.getElementById('txnAnse').value = '';
+}
+
+// ===== 적립식 입금 일괄 추가 =====
+// 첫 입금일의 '일'을 매월 이체일로 쓰고, 그 달에 없는 날(31일 등)은 말일로 맞춘다.
+function _recurDates(start, end) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/;
+  const a = m.exec(start || ''), b = m.exec(end || '');
+  if (!a || !b || end < start) return [];
+  const day = Number(a[3]);
+  const pad = x => String(x).padStart(2, '0');
+  const out = [];
+  let y = Number(a[1]), mo = Number(a[2]);
+  for (let k = 0; k < 1200; k++) {
+    const last = new Date(y, mo, 0).getDate();
+    const d = `${y}-${pad(mo)}-${pad(Math.min(day, last))}`;
+    if (d > end) break;
+    out.push(d);
+    if (++mo > 12) { mo = 1; y++; }
+  }
+  return out;
+}
+function _recurPlan() {
+  const accId = document.getElementById('recurAcc').value;
+  const dates = _recurDates(document.getElementById('recurStart').value, document.getElementById('recurEnd').value);
+  const num = id => Number(String(document.getElementById(id).value || '').replace(/[^\d]/g, '')) || 0;
+  const amt = num('recurAmt');
+  const isa = isIsaAccount(accId);
+  const mode = isa ? 'none' : document.getElementById('recurAnseMode').value;
+  const fixedAnse = Math.min(amt, num('recurAnse'));
+  const limit = num('recurLimit') * 10000;
+  const used = {};   // 연도별 이번 적립분 누적 입금 (한도 계산용)
+  const rows = dates.map(date => {
+    let anse = 0;
+    if (mode === 'fixed') anse = fixedAnse;
+    else if (mode === 'limit') {
+      const y = date.slice(0, 4), before = used[y] || 0;
+      anse = Math.max(0, Math.min(amt, before + amt - limit));
+      used[y] = before + amt;
+    }
+    return { date, amount: amt, anse };
+  });
+  return { accId, amt, mode, rows };
+}
+function openRecurTxnEditor() {
+  const sel = document.getElementById('recurAcc');
+  const _wdStarted = new Set([...(appSettings.my?.wdStartedAccIds||[]), ...(appSettings.wife?.wdStartedAccIds||[])]);
+  sel.innerHTML = getActiveAccounts().filter(a => !_wdStarted.has(a.id)).map(a => `<option value="${a.id}">${getAccName(a.id)}</option>`).join('');
+  const now = new Date(), pad = x => String(x).padStart(2, '0');
+  const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  document.getElementById('recurStart').value = `${now.getFullYear() - 1}-${pad(now.getMonth() + 1)}-25`;
+  document.getElementById('recurEnd').value = today;
+  document.getElementById('recurAmt').value = '';
+  document.getElementById('recurAnse').value = '';
+  document.getElementById('recurAnseMode').value = 'none';
+  document.getElementById('recurCash').checked = false;
+  updateRecurPreview();
+  document.getElementById('recurTxnModal').classList.add('open');
+}
+function closeRecurTxnEditor() { document.getElementById('recurTxnModal').classList.remove('open'); }
+function updateRecurPreview() {
+  const accId = document.getElementById('recurAcc').value;
+  const isa = isIsaAccount(accId);
+  document.getElementById('recurAnseModeRow').style.display = isa ? 'none' : '';
+  const mode = document.getElementById('recurAnseMode').value;
+  document.getElementById('recurAnseRow').style.display = !isa && mode === 'fixed' ? '' : 'none';
+  document.getElementById('recurLimitRow').style.display = !isa && mode === 'limit' ? '' : 'none';
+  const st = document.getElementById('recurStart').value;
+  const dd = Number((st || '').slice(8, 10));
+  document.getElementById('recurDayNote').textContent = dd
+    ? `매월 ${dd}일 입금${dd > 28 ? ' (그 날이 없는 달은 말일)' : ''}${!isa && mode === 'limit' ? ' · 한도는 이 적립분만 따져 계산(같은 해 다른 입금은 빼고 보세요)' : ''}`
+    : '';
+  const box = document.getElementById('recurPreview');
+  const { amt, rows } = _recurPlan();
+  const btn = document.getElementById('recurSaveBtn');
+  if (!rows.length || !amt) {
+    box.innerHTML = '<span style="color:#94a3b8">기간과 매월 입금액을 넣으면 추가될 기록을 미리 보여 드립니다.</span>';
+    btn.disabled = true; btn.textContent = '추가';
+    return;
+  }
+  const f = v => Math.round(v).toLocaleString('ko-KR');
+  const won = v => v >= 1e8 ? (v / 1e8).toFixed(2).replace(/\.?0+$/, '') + '억' : f(v / 1e4) + '만';
+  const tot = rows.reduce((s, r) => s + r.amount, 0), anse = rows.reduce((s, r) => s + r.anse, 0);
+  const byY = {};
+  rows.forEach(r => { const y = r.date.slice(0, 4); (byY[y] ||= { n: 0, a: 0, s: 0 }); byY[y].n++; byY[y].a += r.amount; byY[y].s += r.anse; });
+  const first = rows[0].date, last = rows[rows.length - 1].date;
+  const dup = depositData.transactions.filter(t => t.accId === accId && !t.transfer && Number(t.amount) > 0 && t.date >= first && t.date <= last).length;
+  box.innerHTML = `<div class="rp-sum"><span><b>${rows.length}</b>건</span><span>입금 <b>${won(tot)}</b>원</span>`
+    + (isa ? '' : `<span>안세공 <b>${won(anse)}</b>원</span>`) + `</div>`
+    + `<div style="color:#64748b;margin-top:2px">${first} ~ ${last}</div>`
+    + `<div class="rp-tbl"><table><thead><tr><th>연도</th><th>건수</th><th>입금</th>${isa ? '' : '<th>안세공</th>'}</tr></thead><tbody>`
+    + Object.keys(byY).map(y => `<tr><td>${y}</td><td>${byY[y].n}</td><td>${f(byY[y].a)}</td>${isa ? '' : `<td>${f(byY[y].s)}</td>`}</tr>`).join('')
+    + `</tbody></table></div>`
+    + (dup ? `<div class="rp-warn">⚠️ 이 계좌에 같은 기간 입금기록이 이미 ${dup}건 있습니다. 겹치지 않는지 확인하세요.</div>` : '');
+  btn.disabled = false; btn.textContent = `${rows.length}건 추가`;
+}
+function saveRecurTxns() {
+  const { accId, amt, rows } = _recurPlan();
+  if (!accId || !getActiveAccounts().find(a => a.id === accId)) { alert('계좌를 선택해 주세요.'); return; }
+  if (!amt) { alert('매월 입금액을 입력해 주세요.'); return; }
+  if (!rows.length) { alert('첫 입금일과 마지막 입금일을 확인해 주세요.'); return; }
+  const toCash = document.getElementById('recurCash').checked;
+  rows.forEach(r => {
+    const entry = { id: generateTxnId(), accId, date: r.date, amount: r.amount };
+    if (r.anse > 0) entry.anse = r.anse;
+    depositData.transactions.push(entry);
+    if (toCash) {
+      cashAccounts[accId] = (cashAccounts[accId] || 0) + r.amount;
+      cashAdjRecords.push({ id: generateTxnId(), date: r.date, accId, type: 'add', amount: r.amount, note: '납입', txnId: entry.id });
+    }
+  });
+  if (toCash) { saveCashAdjRecords(); persistCashAccounts(); }
+  saveDeposits();
+  closeRecurTxnEditor();
+  renderDepositTotals();
+  renderDepositList();
+  renderPortfolioChart();
+  render();
+  renderPrincipalTable();
+  renderEvalTable();
+  renderTradeList();
+  setTimeout(renderAnnualCharts, 50);
 }
 
 function openTxnEditor(editId) {
