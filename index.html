@@ -29,7 +29,7 @@
 </style>
 <script>try{var _fs=(JSON.parse(localStorage.getItem('pension_app_settings_v1')||'{}')||{}).fontScale;if(_fs==='s'||_fs==='l')document.documentElement.classList.add('fs-'+_fs);}catch(e){}</script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" crossorigin="anonymous"></script>
-<script src="js/chart-bottom-tip.js?v=0.843"></script>
+<script src="js/chart-bottom-tip.js?v=0.844"></script>
 <script>
 // Chart.js 가 로드 실패해도 페이지가 깨지지 않도록 가드
 window.__chartJsCDN = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js';
@@ -1308,6 +1308,18 @@ registerMobileTooltipDismiss();
     background: #f0f9ff;
     border-top: 20px solid #f3f4f6;
   }
+  /* ── 연간계획 카드형 ── */
+  #panel-annual .annual-plan-combined { background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; overflow: hidden;
+    padding: 4px 8px 6px; box-shadow: 0 1px 3px rgba(15,23,42,0.05); }
+  #panel-annual .apt-section-hdr, #panel-annual .apt-section-hdr.eval-hdr { background: #fff; border-top: none; border-bottom: 1px solid #f1f5f9;
+    padding: 10px 6px 8px; font-size:var(--f14,14px); font-weight: 800; color: #0f172a; }
+  #panel-annual .apt-toggle-btn { background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; color: #0f172a;
+    padding: 12px 14px; font-size:var(--f14,14px); box-shadow: 0 1px 3px rgba(15,23,42,0.05); }
+  #panel-annual .apt-toggle-btn:hover { background: #f8fafc; }
+  #panel-annual .pf-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 12px 14px; box-shadow: 0 1px 3px rgba(15,23,42,0.05); }
+  #panel-annual .mplan-card-add-btn { border-radius: 12px; background: #fff; margin-bottom: 10px; }
+  .an-hero-bar { display: flex; gap: 8px; align-items: center; flex-wrap: nowrap; white-space: nowrap; margin-top: 12px; padding-top: 10px;
+    border-top: 1px solid #f1f5f9; font-size:var(--f12-5,12.5px); color: #64748b; }
   .apt { border-collapse: collapse; font-size:var(--f12,12px); }
   .apt th, .apt td {
     padding: 5px 8px; white-space: nowrap;
@@ -3683,6 +3695,21 @@ registerMobileTooltipDismiss();
     </div>
   </div>
 
+    <!-- 큰 숫자 카드 + 적립·수익률 -->
+    <div class="rec-hero an-hero">
+      <div id="annualHeroBody"></div>
+    <!-- 은퇴연도 / 수익률 입력 바 -->
+    <div class="an-hero-bar">
+      <span style="display:flex;align-items:center;gap:3px" title="적립 계획 중 가장 늦게 끝나는 연도 (계획을 편집하면 바뀝니다)"><span style="color:#64748b">📅 적립</span>
+        <b id="ayr_planEndYear" style="color:var(--text)">-</b></span>
+      <label style="display:flex;align-items:center;gap:3px;margin-left:auto">수익률
+        <input type="text" inputmode="decimal" id="projRate" min="0" max="50" step="0.5" value="7"
+               style="width:52px;padding:3px 6px;border:1px solid #cbd5e1;border-radius:8px;font-size:var(--f13,13px);margin:0 2px;text-align:right"
+               oninput="annualPlan.projRate=Number(this.value)||7; saveAnnualPlan(); renderEvalTable(); renderAnnualCharts(); renderAccSummary()">%/년
+      </label>
+    </div>
+    </div>
+
     <!-- 계좌적립 계획 (접기/펼치기) -->
     <button class="apt-toggle-btn" id="mplanToggleBtn" onclick="toggleAptSection('mplanBody', this)">
       <i class="apt-chevron">▶</i> 📆 계좌 적립 계획 <span style="font-size:var(--f11,11px);font-weight:400;color:var(--muted)">(단위: 만원)</span><span id="mplanCountBadge" style="font-size:var(--f11,11px);font-weight:400;color:#4ade80;margin-left:4px"></span>
@@ -3694,31 +3721,22 @@ registerMobileTooltipDismiss();
       <button class="mplan-card-add-btn" onclick="openMplanForm(null,'annual')">+ 적립 계획 추가</button>
     </div>
 
-    <!-- 은퇴연도 / 수익률 입력 바 -->
-    <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#f0f9ff;border:1px solid #bae6fd;border-radius:8px;margin-bottom:8px;font-size:var(--f12,12px);color:var(--muted)">
-      <span style="display:flex;align-items:center;gap:3px" title="적립 계획 중 가장 늦게 끝나는 연도 (계획을 편집하면 바뀝니다)"><span style="color:#1d4ed8;font-weight:600">📅 적립</span>
-        <b id="ayr_planEndYear" style="color:var(--text)">-</b></span>
-      <label style="display:flex;align-items:center;gap:3px">예상수익률
-        <input type="text" inputmode="decimal" id="projRate" min="0" max="50" step="0.5" value="7"
-               style="width:52px;padding:2px 5px;border:1px solid #cbd5e1;border-radius:4px;font-size:var(--f12,12px);margin:0 2px"
-               oninput="annualPlan.projRate=Number(this.value)||7; saveAnnualPlan(); renderEvalTable(); renderAnnualCharts(); renderAccSummary()">%/년
-      </label>
-    </div>
-
     <div class="annual-plan-combined">
       <!-- 통합 차트 -->
       <div class="apt-section-hdr eval-hdr">📊 원금·평가금액·이익률 추이</div>
       <div style="position:relative;height:280px;margin-bottom:4px"><canvas id="annualCombinedChart"></canvas></div>
       <div style="position:relative;height:160px;margin-bottom:8px"><canvas id="annualRateChart"></canvas></div>
+    </div>
 
+    <div class="annual-plan-combined">
       <div class="annual-tables-scroll">
         <!-- 연간 기록 및 계획 표 (접기/펼치기) — 계좌별 평가액·원금·안세공·퇴직금·세공·운용수익 -->
-        <div class="plan-unit-note" style="margin-bottom:4px;margin-top:2px">* 회색 = 실적, 보라 = 예상, 예상 칸의 연회색 = 전년과 같은 값</div>
         <div class="apt-section-hdr apt-collapsible open" id="evalHdr" onclick="toggleAptSection('evalBody', this)">
           <i class="apt-chevron" style="transform:rotate(90deg)">▶</i> 📋 연간 기록 및 계획 <span style="font-size:var(--f11,11px);font-weight:400;color:var(--muted)">(단위: 백만원)</span>
           <button type="button" id="evalCompactBtn" class="ev-compact-btn" onclick="event.stopPropagation();toggleEvalCompact()">간단히</button>
         </div>
         <div id="evalBody">
+          <div class="plan-unit-note" style="margin:6px 6px 4px">* 회색 = 실적, 보라 = 예상, 예상 칸의 연회색 = 전년과 같은 값</div>
           <div class="annual-plan-wrap" id="evalTableWrap"></div>
         </div>
       </div>
@@ -4744,7 +4762,7 @@ InputUX.ageProvider = function () {
   }
 })();
 
-const APP_VERSION = 'MyGP v0.843';
+const APP_VERSION = 'MyGP v0.844';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -11734,6 +11752,31 @@ function renderPlanFutureSummary() {
   });
 }
 
+// 연간계획 상단 큰 숫자 카드 — 인출 시작 직전(없으면 표의 마지막 해) 예상 평가액
+function _renderAnnualHero(years, evalWon, prinMil, lastRecYear, currentYear) {
+  const el = document.getElementById('annualHeroBody');
+  if (!el) return;
+  const w = wdPlan?.periods?.[0]?.startYear;
+  let ty = (w && years.includes(w - 1)) ? w - 1 : years[years.length - 1];
+  let i = years.indexOf(ty);
+  while (i > 0 && evalWon[i] == null) i--;
+  if (i < 0 || evalWon[i] == null) { el.innerHTML = ''; return; }
+  ty = years[i];
+  const v = evalWon[i], p = (prinMil[i] || 0) * 1_000_000, gain = v - p;
+  const by = Number(appSettings.myBirthYear) || 0;
+  const ci = years.indexOf(currentYear);
+  const cur = ci >= 0 ? evalWon[ci] : null;
+  const isProj = ty > lastRecYear;
+  el.innerHTML = `
+    <div class="rh-lbl">${ty}년 말${by > 0 ? ` (${ty - by}세)` : ''} ${isProj ? '예상 ' : ''}평가액${w && ty === w - 1 ? ' <span style="color:#f59e0b">🏁 인출 직전</span>' : ''}</div>
+    <div class="rh-v">${Math.round(v).toLocaleString()}<small>원</small></div>
+    <div class="rh-chips">
+      <span class="dchip">원금 ${wonShort(p)}</span>
+      <span class="dchip ${gain >= 0 ? 'pos' : 'neg'}">수익 ${gain >= 0 ? '+' : '-'}${wonShort(Math.abs(gain))}</span>
+      ${cur != null && currentYear !== ty ? `<span class="dchip">올해 말 ${wonShort(cur)}</span>` : ''}
+    </div>`;
+}
+
 function renderAnnualCharts() {
   try { renderPlanFutureSummary(); } catch (e) { console.warn('planFuture', e); }
   const ctx = document.getElementById('annualCombinedChart');
@@ -11809,6 +11852,7 @@ function renderAnnualCharts() {
   }
 
   const { mil: evalAll, won: evalAllWon, carry: evalCarryWon } = computeEvalMil(allIds);
+  try { _renderAnnualHero(years, evalAllWon, prinAll, lastRecYear, currentYear); } catch (e) { console.warn('annualHero', e); }
 
   // 연간 이익률 (%) — 반올림 오차 방지를 위해 원(원화) 단위 미반올림 값으로 계산
   const profitRate = years.map((yr, i) => {
