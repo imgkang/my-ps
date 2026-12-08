@@ -29,7 +29,7 @@
 </style>
 <script>try{var _fs=(JSON.parse(localStorage.getItem('pension_app_settings_v1')||'{}')||{}).fontScale;if(_fs==='s'||_fs==='l')document.documentElement.classList.add('fs-'+_fs);}catch(e){}</script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" crossorigin="anonymous"></script>
-<script src="js/chart-bottom-tip.js?v=0.863"></script>
+<script src="js/chart-bottom-tip.js?v=0.864"></script>
 <script>
 // Chart.js 가 로드 실패해도 페이지가 깨지지 않도록 가드
 window.__chartJsCDN = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js';
@@ -1624,6 +1624,9 @@ registerMobileTooltipDismiss();
   .wd-scenario-table th:first-child { text-align:left; position: sticky; left: 0; z-index: 2; background: #f1f5f9; }
   .wd-scenario-table td { padding:4px 8px; text-align:right; border:1px solid #e2e8f0; white-space:nowrap; }
   .wd-scenario-table td:first-child { text-align:left; font-weight:600; position: sticky; left: 0; z-index: 1; background: #fff; cursor: pointer; }
+  .wd-scenario-table .wd-sc-mv { width: 24px; height: 22px; padding: 0; margin-right: 2px; border: 1px solid #cbd5e1; border-radius: 5px; background: #fff; color: #475569; font-size:var(--f10,10px); cursor: pointer; vertical-align: middle; }
+  .wd-scenario-table .wd-sc-mv:disabled { opacity: .3; cursor: default; }
+  .wd-scenario-table .wd-sc-mv:last-of-type { margin-right: 6px; }
   .wd-scenario-table .wd-sc-sub { display:block; font-size:var(--f10,10px); color:#94a3b8; font-weight:400; }
   .wd-scenario-table td:first-child:hover { background: #eff6ff !important; color: #1d4ed8; }
   .wd-scenario-table tr:nth-child(even) td { background:#f8fafc; }
@@ -4868,7 +4871,7 @@ InputUX.ageProvider = function () {
   }
 })();
 
-const APP_VERSION = 'MyGP v0.863';
+const APP_VERSION = 'MyGP v0.864';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -19890,6 +19893,19 @@ function deleteWdScenario(idx) {
   renderWdScenarioTable();
 }
 
+// 시나리오 순서 바꾸기 (비교 표의 ▲▼) — 선택된 시나리오 표시도 함께 따라간다
+function moveWdScenario(idx, dir) {
+  const list = loadWdScenarios();
+  const j = idx + dir;
+  if (!list[idx] || j < 0 || j >= list.length) return;
+  [list[idx], list[j]] = [list[j], list[idx]];
+  localStorage.setItem(WD_SCENARIO_KEY, JSON.stringify(list));
+  if (_wdSelectedScenIdx === idx) _wdSelectedScenIdx = j;
+  else if (_wdSelectedScenIdx === j) _wdSelectedScenIdx = idx;
+  scheduleBackendAutoSave();
+  renderWdScenarioTable();
+}
+
 let _wdSelectedScenIdx = null;
 let _lastWdSim = null;
 let _wdSimOffline = false;
@@ -20552,6 +20568,7 @@ function renderWdScenarioTable() {
       <td>${sc.savedAt}</td>
       <td>${_scStartYr}년</td>
       <td style="white-space:nowrap">
+        <button class="wd-sc-mv" onclick="moveWdScenario(${i},-1)" ${i === 0 ? 'disabled' : ''} title="위로" aria-label="위로">▲</button><button class="wd-sc-mv" onclick="moveWdScenario(${i},1)" ${i === list.length - 1 ? 'disabled' : ''} title="아래로" aria-label="아래로">▼</button>
         <button onclick="loadWdScenario(${i})" style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:4px;padding:2px 7px;font-size:var(--f11,11px);color:#1d4ed8;cursor:pointer;margin-right:4px">선택</button>
         <button class="tbl-icon-btn" onclick="deleteWdScenario(${i})" title="삭제">🗑️</button>
       </td>
