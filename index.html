@@ -29,7 +29,7 @@
 </style>
 <script>try{var _fs=(JSON.parse(localStorage.getItem('pension_app_settings_v1')||'{}')||{}).fontScale;if(_fs==='s'||_fs==='l')document.documentElement.classList.add('fs-'+_fs);}catch(e){}</script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" crossorigin="anonymous"></script>
-<script src="js/chart-bottom-tip.js?v=0.859"></script>
+<script src="js/chart-bottom-tip.js?v=0.862"></script>
 <script>
 // Chart.js 가 로드 실패해도 페이지가 깨지지 않도록 가드
 window.__chartJsCDN = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js';
@@ -1021,6 +1021,8 @@ registerMobileTooltipDismiss();
   .wdb-l { font-size:var(--f11-5,11.5px); color: #64748b; display: flex; align-items: center; gap: 4px; white-space: nowrap; }
   .wdb-v { font-size:var(--f22,22px); font-weight: 800; color: #0f172a; letter-spacing: -0.4px; margin-top: 3px;
     font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .wdb-v.wdb-wait { color: #94a3b8; letter-spacing: 0; }
+  .wdb-v.wdb-wait span { font-size: 0.62em; font-weight: 600; }
   .wdb-v small { font-size: 0.6em; font-weight: 600; color: #475569; margin-left: 2px; }
   .wdb-s { font-size:var(--f11,11px); color: #94a3b8; margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .wd-title-help { width: 22px; height: 22px; border-radius: 50%; border: 1px solid #cbd5e1; background: #fff; color: #64748b;
@@ -1622,6 +1624,7 @@ registerMobileTooltipDismiss();
   .wd-scenario-table th:first-child { text-align:left; position: sticky; left: 0; z-index: 2; background: #f1f5f9; }
   .wd-scenario-table td { padding:4px 8px; text-align:right; border:1px solid #e2e8f0; white-space:nowrap; }
   .wd-scenario-table td:first-child { text-align:left; font-weight:600; position: sticky; left: 0; z-index: 1; background: #fff; cursor: pointer; }
+  .wd-scenario-table .wd-sc-sub { display:block; font-size:var(--f10,10px); color:#94a3b8; font-weight:400; }
   .wd-scenario-table td:first-child:hover { background: #eff6ff !important; color: #1d4ed8; }
   .wd-scenario-table tr:nth-child(even) td { background:#f8fafc; }
   .wd-scenario-best { color:#059669 !important; font-weight:700 !important; }
@@ -3928,7 +3931,7 @@ registerMobileTooltipDismiss();
     <!-- 결과 요약 | 인출 상세설정 (넓은 화면에서 나란히) -->
     <div class="wd-duo">
     <!-- 브리핑 (결과 요약 카드 — 맨 위) -->
-    <div id="wdBriefingBar" class="wdb" style="display:none"></div>
+    <div id="wdBriefingBar" class="wdb"></div>
 
     <!-- 인터랙티브 시나리오 카드 -->
     <div id="qwd_card" style="background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:12px 14px;margin-bottom:10px;font-size:var(--f12,12px);box-shadow:0 1px 3px rgba(15,23,42,0.05)">
@@ -4865,7 +4868,7 @@ InputUX.ageProvider = function () {
   }
 })();
 
-const APP_VERSION = 'MyGP v0.859';
+const APP_VERSION = 'MyGP v0.862';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -14781,7 +14784,7 @@ function _minStartHint() {
   const who = (my > 0 && wife > 0)
     ? (my <= wife ? '본인' : (appSettings.wifeTitle || '아내'))
     : (my > 0 ? '본인' : (appSettings.wifeTitle || '아내'));
-  return `최소 ${min}년 (${who} 55세)`;
+  return `${min}년부터 인출 가능 (${who} 55세)`;
 }
 
 function openWithdrawalModal() {
@@ -19582,8 +19585,10 @@ function saveQuickWdPlan() {
 
 async function renderWithdrawalPlan() {
   window._wdDebugLines = []; // 시뮬레이션 실행 시 로그 초기화
+  // 계산을 기다리지 않는 고정 영역(시나리오 줄)은 먼저 그려 계산 뒤 화면 구조가 밀리지 않게 한다
+  if (!document.getElementById('wdScenarioWrap')?.innerHTML.trim()) { try { renderWdScenarioTable(); } catch (e) {} }
   const sim = await computeWithdrawalSim();
-  if (!sim) return;
+  if (!sim) { try { _wdBriefSkeleton('–'); } catch (e) {} return; }
   _lastWdSim = sim;
   try { applyWdDrainSolved(sim); } catch (e) { console.error('[applyWdDrainSolved]', e); }
   const _dbgBtn = document.getElementById('wdDbgBtn');
@@ -19668,6 +19673,10 @@ function computeWdMetrics(sim) {
     score: totalWithdraw + finalBalance - totalTax,
     survivabilityScore, monthlyNetManwon, minMonthlyNetManwon,
     effectiveTaxRate, depletedYear,
+    // 요약 카드와 같은 값(시나리오 표용): 계산종료 나이, 건강보험료·세금 현재가치 월평균(만원, 없으면 0)
+    endAge: wdEndAge(),
+    healthAvgM: Math.round((_wdHealthStats(sim)?.avg || 0) * 10) / 10,
+    taxAvgM: Math.round((_wdTaxStats(sim)?.avg || 0) * 10) / 10,
   };
 }
 
@@ -19681,7 +19690,9 @@ function renderWdBriefing(sim) {
   bar.style.display = 'block';
   const tile = (lbl, val, sub, extra = '') => `<div class="wdb-tile"><div class="wdb-l">${lbl}${extra}</div><div class="wdb-v">${val}</div>${sub ? `<div class="wdb-s">${sub}</div>` : ''}</div>`;
   const helpBtn = `<button class="wdb-q" onclick="openScoreHelp()" aria-label="생존점수 설명">?</button>`;
-  const rows = _wdHealthBriefHtml(sim) + _wdTaxBriefHtml(sim);
+  // 건강보험료·세금 타일은 값이 없어도 자리를 지켜 카드 구조가 바뀌지 않게 한다
+  const rows = (_wdHealthBriefHtml(sim) || tile('🏥 건강보험료', '–', '해당 없음'))
+             + (_wdTaxBriefHtml(sim) || tile('💸 예상 세금', '–', '해당 없음'));
   bar.innerHTML = `<div class="wdb-grid">`
     + tile('💴 세후 월 수령액', `${fmt(m.monthlyNetManwon)}<small>만원</small>`, `최저 ${fmt(m.minMonthlyNetManwon)}만원 · 오늘 돈 가치`)
     + tile(`🏦 ${wdEndAge()}세 잔액`, `${(m.pvBalance / 100).toFixed(1)}<small>억원</small>`, '오늘 돈 가치')
@@ -19689,38 +19700,65 @@ function renderWdBriefing(sim) {
     + tile('🧾 실효세율', `<span style="color:#dc2626">${m.effectiveTaxRate}</span><small>%</small>`, '인출액 대비 세금')
     + rows + `</div>`;
 }
+// 결과 요약 카드 골격: 계산 전에 같은 6칸·고정 글씨를 먼저 그려 두고 값 자리에 '(계산중)' 표시
+function _wdBriefSkeleton(val = '(계산중)') {
+  const bar = document.getElementById('wdBriefingBar');
+  if (!bar) return;
+  let ea = 95; try { ea = wdEndAge(); } catch (e) {}
+  const t = (lbl, sub, extra = '') => `<div class="wdb-tile"><div class="wdb-l">${lbl}${extra}</div><div class="wdb-v wdb-wait"><span>${val}</span></div><div class="wdb-s">${sub}</div></div>`;
+  bar.style.display = 'block';
+  bar.innerHTML = `<div class="wdb-grid">`
+    + t('💴 세후 월 수령액', '오늘 돈 가치')
+    + t(`🏦 ${ea}세 잔액`, '오늘 돈 가치')
+    + t('⭐ 생존점수', '&nbsp;', `<button class="wdb-q" onclick="openScoreHelp()" aria-label="생존점수 설명">?</button>`)
+    + t('🧾 실효세율', '인출액 대비 세금')
+    + t('🏥 건강보험료', '현재가치')
+    + t('💸 예상 세금', '현재가치')
+    + `</div>`;
+}
+try { _wdBriefSkeleton(); } catch (e) {}
 // 상단 요약: 세금(연금소득세·퇴직소득세·공적연금세, 건강보험료 제외) — 건강보험료와 같은 방식의 현재가치 월평균
-function _wdTaxBriefHtml(sim) {
+// 세금(건보료 제외) 현재가치 월액 통계 — 요약 카드·시나리오 지표 공통
+function _wdTaxStats(sim) {
   const { years, balances, summary } = sim;
   const ys = years.filter(yr => balances[yr] !== null && summary[yr]);
-  if (!ys.length) return '';
+  if (!ys.length) return null;
   const inf = (wdPlan.inflation || 2.2) / 100;
   const todayYear = new Date().getFullYear();
   const tax = yr => (summary[yr].pensionTax || 0) + (summary[yr].retireTax || 0) + (summary[yr].npTax || 0);
-  const pvM = yr => tax(yr) / Math.pow(1 + inf, yr - todayYear) / 12 / 10000;
-  const vals = ys.map(pvM);
-  if (!vals.some(v => v > 0)) return '';
-  const f = v => v > 0 && v < 10 ? v.toFixed(1) : Math.round(v).toLocaleString('ko-KR');
+  const vals = ys.map(yr => tax(yr) / Math.pow(1 + inf, yr - todayYear) / 12 / 10000);
+  if (!vals.some(v => v > 0)) return null;
   const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
-  const maxI = vals.indexOf(Math.max(...vals));
+  return { ys, vals, avg, maxI: vals.indexOf(Math.max(...vals)) };
+}
+// 건강보험료(장기요양 포함) 현재가치 월액 통계
+function _wdHealthStats(sim) {
+  const { years, balances, summary } = sim;
+  const ys = years.filter(yr => balances[yr] !== null && summary[yr]
+    && ((summary[yr].healthIns || 0) > 0 || summary[yr].healthDep));
+  if (!ys.length) return null;
+  const inf = (wdPlan.inflation || 2.2) / 100;
+  const todayYear = new Date().getFullYear();
+  const vals = ys.map(yr => (summary[yr].healthIns || 0) / Math.pow(1 + inf, yr - todayYear) / 12 / 10000);
+  const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
+  return { ys, vals, avg, maxI: vals.indexOf(Math.max(...vals)), depN: ys.filter(yr => summary[yr].healthDep).length };
+}
+const _wdManF = v => v > 0 && v < 10 ? v.toFixed(1) : Math.round(v).toLocaleString('ko-KR');
+function _wdTaxBriefHtml(sim) {
+  const st = _wdTaxStats(sim);
+  if (!st) return '';
+  const { ys, vals, avg, maxI } = st;
+  const f = _wdManF;
   const sub = `최대 ${f(vals[maxI])}만 (${ys[maxI]}년) · 현재가치`;
   return `<div class="wdb-tile" title="연금소득세·퇴직소득세·공적연금세 · 건강보험료 제외 · ${ys[0]}년 ${f(vals[0])}만부터 · 현재가치">`
     + `<div class="wdb-l">💸 예상 세금</div><div class="wdb-v" style="color:#dc2626">${f(avg)}<small>만원/월</small></div><div class="wdb-s">${sub}</div></div>`;
 }
 // 상단 요약: 예상 건강보험료(장기요양 포함, 현재가치 월액)
 function _wdHealthBriefHtml(sim) {
-  const { years, balances, summary } = sim;
-  const ys = years.filter(yr => balances[yr] !== null && summary[yr]
-    && ((summary[yr].healthIns || 0) > 0 || summary[yr].healthDep));
-  if (!ys.length) return '';
-  const inf = (wdPlan.inflation || 2.2) / 100;
-  const todayYear = new Date().getFullYear();
-  const pvM = yr => (summary[yr].healthIns || 0) / Math.pow(1 + inf, yr - todayYear) / 12 / 10000;
-  const f = v => v > 0 && v < 10 ? v.toFixed(1) : Math.round(v).toLocaleString('ko-KR');
-  const vals = ys.map(pvM);
-  const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
-  const maxI = vals.indexOf(Math.max(...vals));
-  const depN = ys.filter(yr => summary[yr].healthDep).length;
+  const st = _wdHealthStats(sim);
+  if (!st) return '';
+  const { ys, vals, avg, maxI, depN } = st;
+  const f = _wdManF;
   const sub = `최대 ${f(vals[maxI])}만 (${ys[maxI]}년)` + (depN ? ` · 피부양 ${depN}년` : '') + ' · 현재가치';
   return `<div class="wdb-tile" title="장기요양 포함 · ${ys[0]}년 ${f(vals[0])}만부터 · 현재가치">`
     + `<div class="wdb-l">🏥 건강보험료</div><div class="wdb-v" style="color:#0f766e">${f(avg)}<small>만원/월</small></div><div class="wdb-s">${sub}</div></div>`;
@@ -19879,16 +19917,21 @@ function loadWdScenario(idx) {
   const list = loadWdScenarios();
   const sc = list[idx];
   if (!sc) return;
-  if (!sc.metrics) {
-    // 이관된 시나리오: 불러온 설정으로 지표를 계산해 채운다
+  if (!sc.metrics || sc.metrics.healthAvgM === undefined) {
+    // 이관된 시나리오(지표 없음) 또는 예전 저장본(건강보험료·세금 지표 없음): 불러온 설정으로 계산해 채운다
+    const partial = !!sc.metrics;
     setTimeout(async () => {
       try {
         const sim = await computeWithdrawalSim();
         if (!sim) return;
         const l2 = loadWdScenarios();
-        const t = l2.findIndex(x => x && x._fromSetup && x._fromSetup === sc._fromSetup && x.name === sc.name);
+        const t = l2.findIndex(x => x && x.name === sc.name && (x._fromSetup || '') === (sc._fromSetup || ''));
         if (t < 0) return;
-        l2[t].metrics = computeWdMetrics(sim);
+        const nm = computeWdMetrics(sim);
+        // 예전 저장본은 저장 당시 지표를 그대로 두고, 없던 칸만 채운다
+        l2[t].metrics = partial
+          ? { ...l2[t].metrics, endAge: l2[t].metrics.endAge ?? nm.endAge, pvBalance: l2[t].metrics.pvBalance ?? nm.pvBalance, healthAvgM: nm.healthAvgM, taxAvgM: nm.taxAvgM }
+          : nm;
         localStorage.setItem(WD_SCENARIO_KEY, JSON.stringify(l2));
         scheduleBackendAutoSave();
         renderWdScenarioTable();
@@ -20451,7 +20494,6 @@ function renderWdScenarioTable() {
       const f = v => (v || 0).toLocaleString('ko-KR');
       const yr = cfg.periods?.[0]?.startYear || cfg.startYear;
       sum = `<div class="wd-scen-sum">${sc.savedAt} 저장 · ${yr || '-'}년 시작 · 수익률 ${cfg.returnRate ?? '-'}%`
-        + (m.survivabilityScore != null ? ` · 생존점수 ${f(m.survivabilityScore)} · 최저 ${f(m.minMonthlyNetManwon)}만/월 · 실효세율 ${m.effectiveTaxRate || 0}%` : '')
         + (!sc.annualPlan ? `<br><span style="color:#d97706">⚠️ 예전에 저장돼 적립계획이 들어 있지 않습니다(현재 적립계획으로 계산). 적립계획을 맞춘 뒤 '현재 저장'으로 덮어쓰면 함께 저장됩니다.</span>` : '')
         + `</div>`;
     }
@@ -20462,9 +20504,10 @@ function renderWdScenarioTable() {
   const _survs = list.map(s => s.metrics ? (s.metrics.survivabilityScore ?? s.metrics.score) : null).filter(v => v != null);
   const maxSurv = _survs.length ? Math.max(..._survs) : 0;
   const fmt = v => (v || 0).toLocaleString('ko-KR');
+  const _wdNeedLoad = '<span style="color:#94a3b8" title="예전에 저장된 시나리오 — 한 번 선택하면 계산되어 채워집니다">-</span>';
   let h = _wdScenBarHtml(list) + `<div style="overflow-x:auto;margin-top:6px"><table class="wd-scenario-table"><thead><tr>
     <th style="text-align:left">이름</th><th>시작나이</th>
-    <th>수익률</th><th>세후 실수령</th><th>최저수령</th><th>실효세율</th><th>저장일</th><th>인출시작</th><th>생존점수</th><th></th>
+    <th>수익률</th><th>세후 월 수령</th><th>최저수령</th><th>잔액</th><th>생존점수</th><th>실효세율</th><th>건강보험료</th><th>예상 세금</th><th>저장일</th><th>인출시작</th><th></th>
   </tr></thead><tbody>`;
   list.forEach((sc, i) => {
     const m = sc.metrics || {};
@@ -20487,11 +20530,14 @@ function renderWdScenarioTable() {
       <td>${cfg.returnRate}%</td>
       <td>${hasSurv && m.monthlyNetManwon != null ? fmt(m.monthlyNetManwon) + '만/월' : '-'}</td>
       <td>${hasSurv && m.minMonthlyNetManwon != null ? fmt(m.minMonthlyNetManwon) + '만/월' : '-'}</td>
-      <td>${hasSurv ? (m.effectiveTaxRate || 0) + '%' : '-'}</td>
-      <td>${sc.savedAt}</td>
-      <td>${_scStartYr}년</td>
+      <td>${m.pvBalance != null ? `${(m.pvBalance / 100).toFixed(1)}억${m.endAge ? `<span class="wd-sc-sub">${m.endAge}세</span>` : ''}` : '-'}</td>
       <td ${best ? 'class="wd-scenario-best"' : ''} style="color:${sColor};font-weight:700">
         ${noM ? '<span style="color:#94a3b8;font-weight:400" title="선택하면 계산됩니다">-</span>' : `${best ? '⭐ ' : ''}${fmt(survVal)}${hasSurv ? '' : 'M'}`}</td>
+      <td>${hasSurv ? (m.effectiveTaxRate || 0) + '%' : '-'}</td>
+      <td>${m.healthAvgM != null ? (m.healthAvgM > 0 ? _wdManF(m.healthAvgM) + '만/월' : '–') : _wdNeedLoad}</td>
+      <td>${m.taxAvgM != null ? (m.taxAvgM > 0 ? _wdManF(m.taxAvgM) + '만/월' : '–') : _wdNeedLoad}</td>
+      <td>${sc.savedAt}</td>
+      <td>${_scStartYr}년</td>
       <td style="white-space:nowrap">
         <button onclick="loadWdScenario(${i})" style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:4px;padding:2px 7px;font-size:var(--f11,11px);color:#1d4ed8;cursor:pointer;margin-right:4px">선택</button>
         <button class="tbl-icon-btn" onclick="deleteWdScenario(${i})" title="삭제">🗑️</button>
