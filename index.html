@@ -29,7 +29,7 @@
 </style>
 <script>try{var _fs=(JSON.parse(localStorage.getItem('pension_app_settings_v1')||'{}')||{}).fontScale;if(_fs==='s'||_fs==='l')document.documentElement.classList.add('fs-'+_fs);}catch(e){}</script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" crossorigin="anonymous"></script>
-<script src="js/chart-bottom-tip.js?v=0.866"></script>
+<script src="js/chart-bottom-tip.js?v=0.867"></script>
 <script>
 // Chart.js 가 로드 실패해도 페이지가 깨지지 않도록 가드
 window.__chartJsCDN = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js';
@@ -4930,7 +4930,7 @@ InputUX.ageProvider = function () {
   }
 })();
 
-const APP_VERSION = 'MyGP v0.866';
+const APP_VERSION = 'MyGP v0.867';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -11088,6 +11088,22 @@ function renderPrincipalTable() {
 }
 
 // Year-end evaluation (원) for an account group from monthlyRecords
+// 계좌의 투영 시작값(원): 가장 최근 계좌기록에 그 계좌 칸이 있으면 그 값(0 포함 — 비운 계좌)을 쓴다.
+// 칸 자체가 없을 때(기록 뒤에 새로 켠 계좌 등)만 현재 포트폴리오 → 그 계좌의 마지막 기록 순으로 찾는다.
+// 연간계획 표와 인출계획 초기 잔액이 같은 값을 쓰도록 공용.
+function _accLatestBaseWon(accId) {
+  if (monthlyRecords.length) {
+    const last = [...monthlyRecords].sort((a, b) =>
+      b.year - a.year || b.month - a.month || (b.day || 0) - (a.day || 0) || (String(b.id) > String(a.id) ? -1 : 1))[0];
+    if (last.accounts && Object.prototype.hasOwnProperty.call(last.accounts, accId)) return Number(last.accounts[accId]) || 0;
+  }
+  const cv = computeAccountValue(accId);
+  if (cv > 0) return cv;
+  const accRec = [...monthlyRecords]
+    .filter(r => Number(r.accounts?.[accId]) > 0)
+    .sort((a, b) => b.year - a.year || b.month - a.month || (b.day || 0) - (a.day || 0))[0];
+  return accRec ? Number(accRec.accounts[accId]) || 0 : 0;
+}
 function getGroupYearEndWon(accIds, year) {
   const recs = monthlyRecords.filter(r => r.year === year);
   if (!recs.length) return null;
@@ -11145,17 +11161,7 @@ function renderEvalTable() {
   const lastRecDateT = _getLastRecDateT();
 
   // Last known eval values for projection base
-  const getLastKnown = (accIds) => {
-    if (!monthlyRecords.length) return 0;
-    const sorted = [...monthlyRecords].sort((a, b) => {
-      if (b.year !== a.year) return b.year - a.year;
-      if (b.month !== a.month) return b.month - a.month;
-      if ((b.day || 0) !== (a.day || 0)) return (b.day || 0) - (a.day || 0);
-      return String(b.id) > String(a.id) ? -1 : 1;
-    });
-    const last = sorted[0];
-    return accIds.reduce((s, id) => s + (Number(last.accounts[id]) || 0), 0);
-  };
+  const getLastKnown = (accIds) => accIds.reduce((s, id) => s + _accLatestBaseWon(id), 0);
 
   // Cumulative plan value (백만원) for an account group in a given year
   const getGroupCumMil = (accIds, yr) =>
@@ -12154,7 +12160,7 @@ function renderAnnualCharts() {
       if ((b.day || 0) !== (a.day || 0)) return (b.day || 0) - (a.day || 0);
       return String(b.id) > String(a.id) ? -1 : 1;
     });
-    let base = sorted.length ? accIds.reduce((s, id) => s + (Number(sorted[0].accounts[id]) || 0), 0) : 0;
+    let base = accIds.reduce((s, id) => s + _accLatestBaseWon(id), 0);   // 연간계획 표·인출계획과 같은 시작값
     const mil = [], won = [];
     const lastRecDateT = _getLastRecDateT();
     let carry = 0;   // 올해 남은 계획 입금(원) — 내년 시작 시점에 이미 들어와 있는 돈
@@ -18798,16 +18804,8 @@ function computeAccStartBal(accId, startYear) {
     // 해당 계좌의 record가 없음 → 포트폴리오 / 계획 기반 계산으로 폴백
   }
 
-  let base = getGroupYearEndWon([accId], lastRecYear) || 0;
-  // 신규 extraAccount는 monthlyRecords에 없음 → 현재 포트폴리오 가치로 폴백
-  if (base === 0) { const cv = computeAccountValue(accId); if (cv > 0) base = cv; }
-  // 통합계좌 등이 최신 공통 스냅샷에 없을 경우: 계좌별 최신 기록 탐색 폴백
-  if (base === 0) {
-    const accRec = [...monthlyRecords]
-      .filter(r => Number(r.accounts?.[accId]) > 0)
-      .sort((a, b) => b.year - a.year || b.month - a.month || (b.day || 0) - (a.day || 0))[0];
-    if (accRec) base = Number(accRec.accounts[accId]) || 0;
-  }
+  // 투영 시작값: 연간계획 표와 같은 규칙(_accLatestBaseWon) — 마지막 기록에 0으로 적힌 계좌는 0 (이전·해지된 계좌)
+  let base = _accLatestBaseWon(accId);
 
   // lastRecYear === currentYear: 최신 record 이후 currentYear 입금분을 base 에 추가
   if (currentYear === lastRecYear) {
