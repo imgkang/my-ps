@@ -29,7 +29,7 @@
 </style>
 <script>try{var _fs=(JSON.parse(localStorage.getItem('pension_app_settings_v1')||'{}')||{}).fontScale;if(_fs==='s'||_fs==='l')document.documentElement.classList.add('fs-'+_fs);}catch(e){}</script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" crossorigin="anonymous"></script>
-<script src="js/chart-bottom-tip.js?v=0.862"></script>
+<script src="js/chart-bottom-tip.js?v=0.864"></script>
 <script>
 // Chart.js 가 로드 실패해도 페이지가 깨지지 않도록 가드
 window.__chartJsCDN = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js';
@@ -1624,6 +1624,9 @@ registerMobileTooltipDismiss();
   .wd-scenario-table th:first-child { text-align:left; position: sticky; left: 0; z-index: 2; background: #f1f5f9; }
   .wd-scenario-table td { padding:4px 8px; text-align:right; border:1px solid #e2e8f0; white-space:nowrap; }
   .wd-scenario-table td:first-child { text-align:left; font-weight:600; position: sticky; left: 0; z-index: 1; background: #fff; cursor: pointer; }
+  .wd-scenario-table .wd-sc-mv { width: 24px; height: 22px; padding: 0; margin-right: 2px; border: 1px solid #cbd5e1; border-radius: 5px; background: #fff; color: #475569; font-size:var(--f10,10px); cursor: pointer; vertical-align: middle; }
+  .wd-scenario-table .wd-sc-mv:disabled { opacity: .3; cursor: default; }
+  .wd-scenario-table .wd-sc-mv:last-of-type { margin-right: 6px; }
   .wd-scenario-table .wd-sc-sub { display:block; font-size:var(--f10,10px); color:#94a3b8; font-weight:400; }
   .wd-scenario-table td:first-child:hover { background: #eff6ff !important; color: #1d4ed8; }
   .wd-scenario-table tr:nth-child(even) td { background:#f8fafc; }
@@ -4868,7 +4871,7 @@ InputUX.ageProvider = function () {
   }
 })();
 
-const APP_VERSION = 'MyGP v0.862';
+const APP_VERSION = 'MyGP v0.864';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -19890,6 +19893,19 @@ function deleteWdScenario(idx) {
   renderWdScenarioTable();
 }
 
+// 시나리오 순서 바꾸기 (비교 표의 ▲▼) — 선택된 시나리오 표시도 함께 따라간다
+function moveWdScenario(idx, dir) {
+  const list = loadWdScenarios();
+  const j = idx + dir;
+  if (!list[idx] || j < 0 || j >= list.length) return;
+  [list[idx], list[j]] = [list[j], list[idx]];
+  localStorage.setItem(WD_SCENARIO_KEY, JSON.stringify(list));
+  if (_wdSelectedScenIdx === idx) _wdSelectedScenIdx = j;
+  else if (_wdSelectedScenIdx === j) _wdSelectedScenIdx = idx;
+  scheduleBackendAutoSave();
+  renderWdScenarioTable();
+}
+
 let _wdSelectedScenIdx = null;
 let _lastWdSim = null;
 let _wdSimOffline = false;
@@ -20218,17 +20234,20 @@ async function _wdcRunOne(sc, rateDelta) {
     const inf = (wdPlan.inflation || 2.2) / 100, cy = new Date().getFullYear();
     const ys = sim.years.filter(yr => sim.balances[yr] !== null && sim.summary[yr]);
     const disc = yr => Math.pow(1 + inf, yr - cy);
-    const net = {}, bal = {};
+    const net = {}, bal = {}, tax = {}, hlt = {};
     let netPV = 0, netNom = 0, taxPV = 0, taxNom = 0, minV = Infinity, minYr = null;
     ys.forEach(yr => {
       const sm = sim.summary[yr];
       const n = (sm.totalInc - sm.totalTax) / disc(yr);
       netPV += n; netNom += (sm.totalInc - sm.totalTax) || 0; taxPV += (sm.totalTax || 0) / disc(yr); taxNom += sm.totalTax || 0;
       net[yr] = Math.round(n / 12 / 10000);
+      // 세금(연금소득세·퇴직소득세·공적연금세, 건보료 제외)·건강보험료: 오늘 돈 가치 월액(만원, 소수 1자리)
+      tax[yr] = Math.round(((sm.pensionTax || 0) + (sm.retireTax || 0) + (sm.npTax || 0)) / disc(yr) / 12 / 1000) / 10;
+      hlt[yr] = Math.round((sm.healthIns || 0) / disc(yr) / 12 / 1000) / 10;
       if (n < minV) { minV = n; minYr = yr; }
       bal[yr] = Math.round(sim.allAccIds.reduce((s, id) => s + (sim.balances[yr]?.[id]?.total || 0), 0) / disc(yr) / 1e6) / 100;
     });
-    return { m, net, bal, years: ys, netPV, netNom, taxPV, taxNom, minYr, minM: Math.round(minV / 12 / 10000),
+    return { m, net, bal, tax, hlt, years: ys, netPV, netNom, taxPV, taxNom, minYr, minM: Math.round(minV / 12 / 10000),
              endAge: wdEndAge(), inputs: _wdcInputs(), hasPlan: !sc || !!sc.annualPlan,
              rate: Number(wdPlan.returnRate) || 0, hasDrain: (wdPlan.periods || []).some(p => p.type === 'drain') };
   } catch (e) {
@@ -20423,6 +20442,7 @@ function _wdcRenderResult(items) {
     + `<div class="wdc-sec">📊 핵심 지표${sameEa ? ` <span style="font-weight:400;font-size:var(--f11,11px);color:var(--muted)">(본인 ${sameEa}세 기준)</span>` : ''}</div>${mt}`
     + `<div class="wdc-sec">📈 수익률이 달라지면 <span style="font-weight:400;font-size:var(--f11,11px);color:var(--muted)">(${sameEa ? `${sameEa}세 잔액` : '마지막 잔액'}, 오늘 돈 가치)</span></div>${stt}`
     + `<div class="wdc-sec">💴 연도별 월 세후 수령액 <span style="font-weight:400;font-size:var(--f11,11px);color:var(--muted)">(만원, 오늘 돈 가치)</span></div><div class="wdc-chart"><canvas id="wdcNetChart"></canvas></div>`
+    + `<div class="wdc-sec">💸 연도별 세금 <span style="font-weight:400;font-size:var(--f11,11px);color:var(--muted)">(만원/월, 오늘 돈 가치 · 건강보험료 제외)</span></div><div class="wdc-chart"><canvas id="wdcTaxChart"></canvas></div>`
     + `<div class="wdc-sec">🏦 연도별 남은 잔액 <span style="font-weight:400;font-size:var(--f11,11px);color:var(--muted)">(억원, 오늘 돈 가치)</span></div><div class="wdc-chart"><canvas id="wdcBalChart"></canvas></div>`
     + `<div class="wdc-sec" style="display:flex;align-items:center;gap:8px">🔍 무엇이 다른가 <span style="font-weight:400;font-size:var(--f11,11px);color:var(--muted)">${diffN}개 항목 다름</span>`
     + `<button class="wd-scen-btn" style="margin-left:auto" onclick="toggleWdCmpSame()">${_wdcShowSame ? '다른 것만' : '모두 보기'}</button></div>${it2}`
@@ -20441,12 +20461,21 @@ function _wdcRenderResult(items) {
         order: -i, pointRadius: 0, pointHoverRadius: 3, tension: 0.2, spanGaps: false })) },
       options: { responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
         plugins: { legend: { position: 'bottom', labels: { boxWidth: 18, boxHeight: 2, font: { size: 11 }, sort: (a, b) => a.datasetIndex - b.datasetIndex } },
-          tooltip: { callbacks: { label: c => `${c.dataset.label}: ${c.parsed.y == null ? '-' : (key === 'bal' ? c.parsed.y.toFixed(1) : f(c.parsed.y))}${unit}` } } },
+          tooltip: { callbacks: { label: c => {
+            if (c.parsed.y == null) return `${c.dataset.label}: -`;
+            if (key === 'bal') return `${c.dataset.label}: ${c.parsed.y.toFixed(1)}${unit}`;
+            if (key === 'tax') {   // 세금 그래프: 같은 해 건강보험료도 함께 표시
+              const h = ok[c.datasetIndex]?.r.hlt?.[allYears[c.dataIndex]];
+              return `${c.dataset.label}: ${_wdManF(c.parsed.y)}${unit}${h > 0 ? ` (건보료 ${_wdManF(h)}만)` : ''}`;
+            }
+            return `${c.dataset.label}: ${f(c.parsed.y)}${unit}`;
+          } } } },
         scales: { x: { ticks: { font: { size: 10 }, maxRotation: 0, autoSkip: true, maxTicksLimit: 8 } },
           y: { beginAtZero: true, grace: '8%', ticks: { font: { size: 10 } } } } }
     }));
   };
   mk('wdcNetChart', 'net', '만');
+  mk('wdcTaxChart', 'tax', '만');
   mk('wdcBalChart', 'bal', '억');
 }
 
@@ -20539,6 +20568,7 @@ function renderWdScenarioTable() {
       <td>${sc.savedAt}</td>
       <td>${_scStartYr}년</td>
       <td style="white-space:nowrap">
+        <button class="wd-sc-mv" onclick="moveWdScenario(${i},-1)" ${i === 0 ? 'disabled' : ''} title="위로" aria-label="위로">▲</button><button class="wd-sc-mv" onclick="moveWdScenario(${i},1)" ${i === list.length - 1 ? 'disabled' : ''} title="아래로" aria-label="아래로">▼</button>
         <button onclick="loadWdScenario(${i})" style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:4px;padding:2px 7px;font-size:var(--f11,11px);color:#1d4ed8;cursor:pointer;margin-right:4px">선택</button>
         <button class="tbl-icon-btn" onclick="deleteWdScenario(${i})" title="삭제">🗑️</button>
       </td>
