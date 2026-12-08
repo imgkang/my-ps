@@ -19,7 +19,7 @@
 <script>try{if(new URLSearchParams(location.search).get('openSettings')==='1')document.documentElement.classList.add('cfg-direct');}catch(e){}</script>
 <style>html.cfg-direct::before{content:'';position:fixed;inset:0;background:#fff;z-index:999;pointer-events:none}</style>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" crossorigin="anonymous"></script>
-<script src="js/chart-bottom-tip.js?v=0.835"></script>
+<script src="js/chart-bottom-tip.js?v=0.836"></script>
 <script>
 // Chart.js 가 로드 실패해도 페이지가 깨지지 않도록 가드
 window.__chartJsCDN = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js';
@@ -4605,7 +4605,7 @@ InputUX.ageProvider = function () {
   }
 })();
 
-const APP_VERSION = 'MyGP v0.835';
+const APP_VERSION = 'MyGP v0.836';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -19681,16 +19681,16 @@ async function _wdcRunOne(sc, rateDelta) {
     const ys = sim.years.filter(yr => sim.balances[yr] !== null && sim.summary[yr]);
     const disc = yr => Math.pow(1 + inf, yr - cy);
     const net = {}, bal = {};
-    let netPV = 0, taxPV = 0, minV = Infinity, minYr = null;
+    let netPV = 0, taxPV = 0, taxNom = 0, minV = Infinity, minYr = null;
     ys.forEach(yr => {
       const sm = sim.summary[yr];
       const n = (sm.totalInc - sm.totalTax) / disc(yr);
-      netPV += n; taxPV += (sm.totalTax || 0) / disc(yr);
+      netPV += n; taxPV += (sm.totalTax || 0) / disc(yr); taxNom += sm.totalTax || 0;
       net[yr] = Math.round(n / 12 / 10000);
       if (n < minV) { minV = n; minYr = yr; }
       bal[yr] = Math.round(sim.allAccIds.reduce((s, id) => s + (sim.balances[yr]?.[id]?.total || 0), 0) / disc(yr) / 1e6) / 100;
     });
-    return { m, net, bal, years: ys, netPV, taxPV, minYr, minM: Math.round(minV / 12 / 10000),
+    return { m, net, bal, years: ys, netPV, taxPV, taxNom, minYr, minM: Math.round(minV / 12 / 10000),
              endAge: wdEndAge(), inputs: _wdcInputs(), hasPlan: !sc || !!sc.annualPlan,
              rate: Number(wdPlan.returnRate) || 0, hasDrain: (wdPlan.periods || []).some(p => p.type === 'drain') };
   } catch (e) {
@@ -19737,10 +19737,13 @@ async function runWdCompare() {
 }
 const WDC_STRESS = [-1, -2, 1, 2];
 // 마지막 잔액 판정: 비교용 숫자(v, 클수록 좋음)·표시 HTML·바닥 나이
-function _wdcEnd(r, by) {
+//   noAge: 비교하는 시나리오의 기준 나이가 모두 같아 제목에 한 번만 표시할 때 칸의 'XX세 기준' 생략
+//   nom: 명목금액 잔액도 함께 표시
+function _wdcEnd(r, by, noAge, nom) {
   const d = r.m.depletedYear, ea = r.endAge;
   if (d != null && by > 0 && d - by < ea) return { v: -(ea - (d - by)) * 1e9, dep: d - by, t: `<span style="color:#dc2626">${d - by}세 바닥</span><span class="sub">${d}년</span>` };
-  return { v: r.m.pvBalance * 1e6, dep: null, bal: r.m.pvBalance, t: `${(r.m.pvBalance / 100).toFixed(1)}억 남음<span class="sub">${ea}세 기준</span>` };
+  const sub = [nom ? `명목 ${((r.m.finalBalance || 0) / 100).toFixed(1)}억` : '', noAge ? '' : `${ea}세 기준`].filter(Boolean).join(' · ');
+  return { v: r.m.pvBalance * 1e6, dep: null, bal: r.m.pvBalance, t: `${(r.m.pvBalance / 100).toFixed(1)}억 남음${sub ? `<span class="sub">${sub}</span>` : ''}` };
 }
 // 받침에 맞는 조사: kind '가' → 이/가, '는' → 은/는
 function _josa(word, kind) {
@@ -19821,14 +19824,18 @@ function _wdcRenderResult(items) {
   const eok = won => (won / 1e8).toFixed(1) + '억';
   const head = `<thead><tr><th></th>${items.map(it => `<th><span class="dot" style="background:${it.color}"></span>${escapeHtml(it.name)}</th>`).join('')}</tr></thead>`;
   // 지표 행: val(r) → 숫자(비교용), txt(r) → 표시, better: 'hi' | 'lo'
-  const endTxt = r => _wdcEnd(r, by);
+  // 기준 나이(계산종료/비교 시점)가 모두 같으면 제목에 한 번만, 다르면 칸마다 표시
+  const _eas = [...new Set(ok.map(it => it.r.endAge))];
+  const sameEa = _eas.length === 1 ? _eas[0] : null;
+  const endTxt = r => _wdcEnd(r, by, !!sameEa, true);
+  const nomSub = won => `<span class="sub">명목 ${eok(won)}</span>`;
   const metrics = [
     ['평균 월 세후 수령', r => r.m.monthlyNetManwon, r => `${f(r.m.monthlyNetManwon)}만`, 'hi'],
     ['가장 적게 받는 해', r => r.minM, r => `${f(r.minM)}만<span class="sub">${r.minYr || '-'}년${by > 0 && r.minYr ? ` (${r.minYr - by}세)` : ''}</span>`, 'hi'],
-    ['평생 받는 세후 총액', r => r.netPV, r => eok(r.netPV), 'hi'],
-    ['세금+건보료 총액', r => r.taxPV, r => eok(r.taxPV), 'lo'],
+    [`${sameEa ? sameEa + '세까지' : '계산종료까지'} 받는 세후 총액`, r => r.netPV, r => eok(r.netPV) + (sameEa ? '' : `<span class="sub">${r.endAge}세까지</span>`), 'hi'],
+    ['세금+건보료 총액', r => r.taxPV, r => eok(r.taxPV) + nomSub(r.taxNom || 0), 'lo'],
     ['실효세율', r => r.m.effectiveTaxRate, r => `${r.m.effectiveTaxRate}%`, 'lo'],
-    ['마지막 잔액', r => endTxt(r).v, r => endTxt(r).t, 'hi'],
+    [sameEa ? `${sameEa}세 잔액` : '마지막 잔액', r => endTxt(r).v, r => endTxt(r).t, 'hi'],
   ];
   let mt = `<table class="wdc-tbl">${head}<tbody>`;
   metrics.forEach(([lbl, val, txt, dir]) => {
@@ -19839,7 +19846,7 @@ function _wdcRenderResult(items) {
     mt += `<tr><td>${lbl}</td>${items.map((it, i) => it.r
       ? `<td class="${!allSame && vs[i] === best ? 'best' : ''}">${txt(it.r)}</td>` : '<td>-</td>').join('')}</tr>`;
   });
-  mt += '</tbody></table><div class="wdc-note">모두 오늘 돈 가치 · 세금과 건강보험료를 뺀 금액 · 더 나은 쪽을 초록으로 표시</div>';
+  mt += '</tbody></table><div class="wdc-note">큰 숫자는 오늘 돈 가치, 작은 \'명목\'은 물가 환산 전 실제 금액 · 세금과 건강보험료를 뺀 금액 · 더 나은 쪽을 초록으로 표시</div>';
   // 입력 차이
   const labels = (ok[0].r.inputs || []).map(x => x[0]);
   let diffN = 0;
@@ -19858,7 +19865,7 @@ function _wdcRenderResult(items) {
   const stDone = ok.every(it => it.stress && WDC_STRESS.every(d => d in it.stress));
   let stt = `<table class="wdc-tbl">${head}<tbody>`;
   const stRow = (lbl, get) => {
-    const es = items.map(it => { const r = get(it); return r ? _wdcEnd(r, by) : null; });
+    const es = items.map(it => { const r = get(it); return r ? _wdcEnd(r, by, !!sameEa) : null; });
     const nums = es.filter(Boolean).map(e => e.v);
     const best = nums.length ? Math.max(...nums) : null;
     const allSame = nums.every(v => Math.abs(v - nums[0]) < 1e-9);
@@ -19875,8 +19882,8 @@ function _wdcRenderResult(items) {
   stt += `</tbody></table><div class="wdc-note">인출 기간 수익률만 바꿔 다시 계산 · '소진 최대' 구간은 잔액 대신 받는 금액이 달라집니다(월 평균 표시)</div>`;
   body.innerHTML =
     (stDone ? `<div class="wdc-sec">💡 한 줄 요약</div>${_wdcSummary(items, by)}` : '')
-    + `<div class="wdc-sec">📊 핵심 지표</div>${mt}`
-    + `<div class="wdc-sec">📈 수익률이 달라지면 <span style="font-weight:400;font-size:11px;color:var(--muted)">(마지막 잔액, 오늘 돈 가치)</span></div>${stt}`
+    + `<div class="wdc-sec">📊 핵심 지표${sameEa ? ` <span style="font-weight:400;font-size:11px;color:var(--muted)">(본인 ${sameEa}세 기준)</span>` : ''}</div>${mt}`
+    + `<div class="wdc-sec">📈 수익률이 달라지면 <span style="font-weight:400;font-size:11px;color:var(--muted)">(${sameEa ? `${sameEa}세 잔액` : '마지막 잔액'}, 오늘 돈 가치)</span></div>${stt}`
     + `<div class="wdc-sec">💴 연도별 월 세후 수령액 <span style="font-weight:400;font-size:11px;color:var(--muted)">(만원, 오늘 돈 가치)</span></div><div class="wdc-chart"><canvas id="wdcNetChart"></canvas></div>`
     + `<div class="wdc-sec">🏦 연도별 남은 잔액 <span style="font-weight:400;font-size:11px;color:var(--muted)">(억원, 오늘 돈 가치)</span></div><div class="wdc-chart"><canvas id="wdcBalChart"></canvas></div>`
     + `<div class="wdc-sec" style="display:flex;align-items:center;gap:8px">🔍 무엇이 다른가 <span style="font-weight:400;font-size:11px;color:var(--muted)">${diffN}개 항목 다름</span>`
