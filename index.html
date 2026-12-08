@@ -29,7 +29,7 @@
 </style>
 <script>try{var _fs=(JSON.parse(localStorage.getItem('pension_app_settings_v1')||'{}')||{}).fontScale;if(_fs==='s'||_fs==='l')document.documentElement.classList.add('fs-'+_fs);}catch(e){}</script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" crossorigin="anonymous"></script>
-<script src="js/chart-bottom-tip.js?v=0.840"></script>
+<script src="js/chart-bottom-tip.js?v=0.841"></script>
 <script>
 // Chart.js 가 로드 실패해도 페이지가 깨지지 않도록 가드
 window.__chartJsCDN = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js';
@@ -870,6 +870,50 @@ registerMobileTooltipDismiss();
     padding: 8px 16px; font-size:var(--f13,13px); font-weight: 600;
   }
 
+  /* ── 3단계: 원금기록 상단 카드형 ── */
+  .deposit-grand { display: block; background: #fff; border: 1px solid #e2e8f0; border-radius: 16px;
+    padding: 16px 18px 14px; margin-bottom: 12px; box-shadow: 0 1px 3px rgba(15,23,42,0.05); }
+  .deposit-grand .grand-label { font-size:var(--f12,12px); color: #64748b; font-weight: 600; }
+  .deposit-grand .grand-amount { display: block; font-size:var(--f28,28px); font-weight: 800; color: #0f172a;
+    letter-spacing: -0.5px; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .deposit-grand .grand-amount small, .deposit-total-card .acc-amount small { font-size: 0.6em; font-weight: 600; color: #475569; margin-left: 2px; }
+  .deposit-grand .grand-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .dchip { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size:var(--f11-5,11.5px); font-weight: 600;
+    background: #f1f5f9; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .dchip.src-segong { background: #eff6ff; color: #1d4ed8; }
+  .dchip.src-retire { background: #f5f3ff; color: #7c3aed; }
+  .dchip.src-anse { background: #fffbeb; color: #92400e; }
+  .deposit-totals { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; padding: 0; background: none; border: none; }
+  .deposit-total-card { border: 1px solid #e2e8f0; border-radius: 14px; padding: 11px 12px; gap: 3px;
+    box-shadow: 0 1px 2px rgba(15,23,42,0.04); }
+  .deposit-total-card.active { border-color: var(--primary); background: #f0fdf4; box-shadow: 0 0 0 1px var(--primary) inset; }
+  .deposit-total-card .acc-name { font-size:var(--f12,12px); color: #64748b; }
+  .deposit-total-card .acc-amount { font-size:var(--f16,16px); font-weight: 800; text-align: left; letter-spacing: -0.3px; }
+  .deposit-total-card .acc-none { font-size:var(--f12,12px); font-weight: 500; color: #94a3b8; }
+  .deposit-total-card .acc-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
+  .deposit-total-card .acc-chips .dchip { padding: 1px 7px; font-size:var(--f10-5,10.5px); }
+  .dep-zero-toggle { grid-column: 1 / -1; border: 1px dashed #cbd5e1; background: transparent; color: #64748b;
+    border-radius: 10px; padding: 8px; font-size:var(--f12,12px); cursor: pointer; }
+  /* ── 3단계: 인출계획 요약 숫자 타일 ── */
+  .wdb { background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 12px; margin-bottom: 12px;
+    flex-shrink: 0; box-shadow: 0 1px 3px rgba(15,23,42,0.05); }
+  .wdb-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  @media (min-width: 900px) { .wdb-grid { grid-template-columns: repeat(4, 1fr); } }
+  .wdb-tile { background: #f8fafc; border-radius: 12px; padding: 10px 12px; min-width: 0; }
+  .wdb-l { font-size:var(--f11-5,11.5px); color: #64748b; display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+  .wdb-v { font-size:var(--f22,22px); font-weight: 800; color: #0f172a; letter-spacing: -0.4px; margin-top: 3px;
+    font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .wdb-v small { font-size: 0.6em; font-weight: 600; color: #475569; margin-left: 2px; }
+  .wdb-s { font-size:var(--f11,11px); color: #94a3b8; margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .wdb-q { width: 17px; height: 17px; border-radius: 50%; border: 1px solid #cbd5e1; background: #fff; color: #64748b;
+    font-size:var(--f10,10px); font-weight: 700; cursor: pointer; padding: 0; line-height: 1; }
+  .wdb-rows { margin-top: 6px; }
+  .wdb-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 8px;
+    padding: 9px 4px 2px; border-top: 1px solid #f1f5f9; }
+  .wdb-row:first-child { border-top: none; }
+  .wdb-row .k { font-size:var(--f12-5,12.5px); color: #475569; }
+  .wdb-row .v { font-size:var(--f14,14px); font-weight: 700; font-variant-numeric: tabular-nums; }
+  .wdb-row .s { flex-basis: 100%; font-size:var(--f11,11px); color: #94a3b8; margin-top: 1px; }
   .deposit-list-header {
     display: grid;
     grid-template-columns: 140px 1.2fr 1.3fr 60px;
@@ -906,6 +950,9 @@ registerMobileTooltipDismiss();
     text-align: right; font-weight: 600;
     font-variant-numeric: tabular-nums;
   }
+  #depositList .txn-amount { white-space: nowrap; }
+  #depositList .txn-amount .txn-anse-badge { display: block; width: fit-content; margin: 2px 0 0 auto; }
+  #depositList .txn-acc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #depositList .txn-amount.pos { color: var(--plus); }
   #depositList .txn-amount.neg { color: var(--minus); }
   .deposit-empty {
@@ -1766,11 +1813,11 @@ registerMobileTooltipDismiss();
     .deposit-toolbar .btn-primary { padding: 10px 12px; font-size:var(--f13,13px); }
     /* 입출금 리스트: 컬럼 압축 */
     .deposit-list-header {
-      grid-template-columns: 88px 1fr 1fr 60px;
+      grid-template-columns: 80px minmax(0,1fr) 122px 54px;
       gap: 4px; padding: 6px 8px; font-size:var(--f10,10px);
     }
     #depositList .txn-row {
-      grid-template-columns: 88px 1fr 1fr 60px;
+      grid-template-columns: 80px minmax(0,1fr) 122px 54px;
       gap: 4px; padding: 6px 8px; font-size:var(--f12,12px);
     }
     #depositList .txn-date { font-size:var(--f11,11px); }
@@ -3735,7 +3782,7 @@ registerMobileTooltipDismiss();
     </div>
 
     <!-- 브리핑 바 -->
-    <div id="wdBriefingBar" style="display:none;flex-wrap:wrap;gap:8px 20px;padding:10px 14px;background:#eff6ff;border-radius:8px;border:1px solid #bfdbfe;margin-bottom:12px;flex-shrink:0;font-size:var(--f12,12px);color:#1e3a8a"></div>
+    <div id="wdBriefingBar" class="wdb" style="display:none"></div>
 
     <!-- 인출 계획 차트 -->
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px;margin-bottom:14px;flex-shrink:0">
@@ -4628,7 +4675,7 @@ InputUX.ageProvider = function () {
   }
 })();
 
-const APP_VERSION = 'MyGP v0.840';
+const APP_VERSION = 'MyGP v0.841';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -5691,37 +5738,50 @@ function fundSrcHtml(src, profit, unit, hideZero) {
   return `<div class="fund-src">${parts.join('')}</div>`;
 }
 
+// 원 → '9.43억' / '9,106만' (작은 칩용 짧은 표기)
+function wonShort(v) {
+  v = Number(v) || 0;
+  const a = Math.abs(v), sg = v < 0 ? '−' : '';
+  if (a >= 1e8) return sg + (a / 1e8).toFixed(2).replace(/\.?0+$/, '') + '억';
+  if (a >= 1e4) return sg + Math.round(a / 1e4).toLocaleString('ko-KR') + '만';
+  return sg + Math.round(a).toLocaleString('ko-KR') + '원';
+}
+let _depZeroOpen = false;
+function toggleDepZero() { _depZeroOpen = !_depZeroOpen; renderDepositTotals(); }
 function renderDepositTotals() {
   const el = document.getElementById('depositTotals');
   let grand = 0;
-  let html = '';
+  const cards = [], zeros = [];
+  const chip = (cls, lbl, v) => v > 0 ? `<span class="dchip ${cls}" title="${lbl} ${v.toLocaleString('ko-KR')} 원">${lbl} ${wonShort(v)}</span>` : '';
   for (const acc of getActiveAccounts()) {
     const total = getAccountNetTotal(acc.id);
     grand += total;
     const src = getAccFundSources(acc.id);
-    const anseTotal = src.anse;
     const cls = total === 0 ? 'is-zero' : (total < 0 ? 'is-negative' : '');
     const activeCls = _depositAccFilter === acc.id ? ' active' : '';
-    const display = total === 0 ? '-' : total.toLocaleString('ko-KR') + ' 원';
-    const anseHtml =
-      (src.retire > 0 ? `<span class="acc-src src-retire">퇴직금 ${src.retire.toLocaleString('ko-KR')} 원</span>` : '') +
-      (src.segong > 0 ? `<span class="acc-src src-segong">세공 ${src.segong.toLocaleString('ko-KR')} 원</span>` : '') +
-      (anseTotal > 0 ? `<span class="acc-anse">안세공 ${anseTotal.toLocaleString('ko-KR')} 원</span>` : '');
-    html += `
+    const display = total === 0 ? '<span class="acc-none">기록 없음</span>' : `${total.toLocaleString('ko-KR')}<small>원</small>`;
+    const chips = chip('src-retire', '퇴직금', src.retire) + chip('src-segong', '세공', src.segong) + chip('src-anse', '안세공', src.anse);
+    const html = `
       <div class="deposit-total-card ${cls}${activeCls}" onclick="filterDepositByAcc('${acc.id}')">
         <span class="acc-name">${getAccName(acc.id)}</span>
         <span class="acc-amount">${display}</span>
-        ${anseHtml}
+        ${chips ? `<span class="acc-chips">${chips}</span>` : ''}
       </div>`;
+    (total === 0 && _depositAccFilter !== acc.id ? zeros : cards).push(html);
   }
-  el.innerHTML = html;
+  // 금액이 없는 계좌는 접어 둔다
+  const zeroHtml = zeros.length
+    ? `<button type="button" class="dep-zero-toggle" onclick="toggleDepZero()">기록 없는 계좌 ${zeros.length}개 ${_depZeroOpen ? '접기 ▲' : '보기 ▼'}</button>` + (_depZeroOpen ? zeros.join('') : '')
+    : '';
+  el.innerHTML = cards.join('') + zeroHtml;
 
-  // 전체 순입금 합계 (상단 별도 배너)
+  // 전체 순입금 합계 (상단 큰 숫자 카드)
+  const t = getTotalFundSources();
   const grandEl = document.getElementById('depositGrand');
   grandEl.innerHTML = `
-    <span class="grand-label">전체 순입금 합계</span>
-    <span class="grand-amount">${grand === 0 ? '-' : grand.toLocaleString('ko-KR') + ' 원'}</span>
-    ${fundSrcHtml(getTotalFundSources(), null, 'won')}`;
+    <div class="grand-label">전체 순입금 합계</div>
+    <div class="grand-amount">${grand === 0 ? '-' : `${grand.toLocaleString('ko-KR')}<small>원</small>`}</div>
+    <div class="grand-chips">${chip('src-retire', '퇴직금', t.retire)}${chip('src-segong', '세공', t.segong)}${chip('src-anse', '안세공', t.anse)}</div>`;
   renderDepositChart();
 }
 
@@ -19232,13 +19292,16 @@ function renderWdBriefing(sim) {
   const fmt = v => Math.round(v).toLocaleString('ko-KR');
   const sColor = m.survivabilityScore >= 100 ? '#16a34a'
                : m.survivabilityScore >= 0   ? '#d97706' : '#dc2626';
-  bar.style.display = 'flex';
-  bar.innerHTML =
-    `<span>⭐ 생존점수 <b style="color:${sColor};font-size:var(--f13-5,13.5px)">${fmt(m.survivabilityScore)}</b> <button onclick="openScoreHelp()" style="display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;border:1px solid #cbd5e1;background:#f8fafc;color:#64748b;font-size:var(--f10,10px);font-weight:700;cursor:pointer;padding:0;vertical-align:middle;margin-left:2px">?</button></span>` +
-    `<span>💴 세후 실수령액 <b>${fmt(m.monthlyNetManwon)}만원/월</b><br><span style="font-size:var(--f11,11px);color:#64748b">최저 ${fmt(m.minMonthlyNetManwon)}만원/월</span></span>` +
-    `<span>🧾 실효세율 <b style="color:#dc2626">${m.effectiveTaxRate}%</b></span>` +
-    `<span>🏦 ${wdEndAge()}세 잔액(현재가치) <b>${(m.pvBalance / 100).toFixed(1)}억원</b></span>` +
-    _wdHealthBriefHtml(sim) + _wdTaxBriefHtml(sim);
+  bar.style.display = 'block';
+  const tile = (lbl, val, sub, extra = '') => `<div class="wdb-tile"><div class="wdb-l">${lbl}${extra}</div><div class="wdb-v">${val}</div>${sub ? `<div class="wdb-s">${sub}</div>` : ''}</div>`;
+  const helpBtn = `<button class="wdb-q" onclick="openScoreHelp()" aria-label="생존점수 설명">?</button>`;
+  const rows = _wdHealthBriefHtml(sim) + _wdTaxBriefHtml(sim);
+  bar.innerHTML = `<div class="wdb-grid">`
+    + tile('💴 세후 월 수령액', `${fmt(m.monthlyNetManwon)}<small>만원</small>`, `최저 ${fmt(m.minMonthlyNetManwon)}만원 · 오늘 돈 가치`)
+    + tile(`🏦 ${wdEndAge()}세 잔액`, `${(m.pvBalance / 100).toFixed(1)}<small>억원</small>`, '오늘 돈 가치')
+    + tile('⭐ 생존점수', `<span style="color:${sColor}">${fmt(m.survivabilityScore)}</span>`, m.survivabilityScore >= 100 ? '여유 있음' : m.survivabilityScore >= 0 ? '빠듯함' : '중간에 바닥', helpBtn)
+    + tile('🧾 실효세율', `<span style="color:#dc2626">${m.effectiveTaxRate}</span><small>%</small>`, '인출액 대비 세금')
+    + `</div>` + (rows ? `<div class="wdb-rows">${rows}</div>` : '');
 }
 // 상단 요약: 세금(연금소득세·퇴직소득세·공적연금세, 건강보험료 제외) — 건강보험료와 같은 방식의 현재가치 월평균
 function _wdTaxBriefHtml(sim) {
@@ -19255,7 +19318,7 @@ function _wdTaxBriefHtml(sim) {
   const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
   const maxI = vals.indexOf(Math.max(...vals));
   const sub = `${ys[0]}년 ${f(vals[0])}만 → 최대 ${f(vals[maxI])}만 (${ys[maxI]}년) · 현재가치`;
-  return `<span title="연금소득세·퇴직소득세·공적연금세 · 건강보험료 제외 · 현재가치">🧾 예상 세금 <b style="color:#dc2626">평균 ${f(avg)}만원/월</b><br><span style="font-size:var(--f11,11px);color:#64748b">${sub}</span></span>`;
+  return `<div class="wdb-row" title="연금소득세·퇴직소득세·공적연금세 · 건강보험료 제외 · 현재가치"><span class="k">🧾 예상 세금</span><span class="v" style="color:#dc2626">월 평균 ${f(avg)}만원</span><span class="s">${sub}</span></div>`;
 }
 // 상단 요약: 예상 건강보험료(장기요양 포함, 현재가치 월액)
 function _wdHealthBriefHtml(sim) {
@@ -19272,7 +19335,7 @@ function _wdHealthBriefHtml(sim) {
   const maxI = vals.indexOf(Math.max(...vals));
   const depN = ys.filter(yr => summary[yr].healthDep).length;
   const sub = `${ys[0]}년 ${f(vals[0])}만 → 최대 ${f(vals[maxI])}만 (${ys[maxI]}년)` + (depN ? ` · 피부양 ${depN}년` : '') + ' · 현재가치';
-  return `<span title="장기요양 포함 · 현재가치">🏥 예상 건강보험료 <b style="color:#0f766e">평균 ${f(avg)}만원/월</b><br><span style="font-size:var(--f11,11px);color:#64748b">${sub}</span></span>`;
+  return `<div class="wdb-row" title="장기요양 포함 · 현재가치"><span class="k">🏥 예상 건강보험료</span><span class="v" style="color:#0f766e">월 평균 ${f(avg)}만원</span><span class="s">${sub}</span></div>`;
 }
 
 // ===== 테이블 토글 =====
