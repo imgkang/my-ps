@@ -29,7 +29,7 @@
 </style>
 <script>try{var _fs=(JSON.parse(localStorage.getItem('pension_app_settings_v1')||'{}')||{}).fontScale;if(_fs==='s'||_fs==='l')document.documentElement.classList.add('fs-'+_fs);}catch(e){}</script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" crossorigin="anonymous"></script>
-<script src="js/chart-bottom-tip.js?v=0.853"></script>
+<script src="js/chart-bottom-tip.js?v=0.854"></script>
 <script>
 // Chart.js 가 로드 실패해도 페이지가 깨지지 않도록 가드
 window.__chartJsCDN = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js';
@@ -573,6 +573,15 @@ registerMobileTooltipDismiss();
   @media (min-width: 900px) {
     /* 인출계획: 그래프 2×2 */
     #panel-withdrawal .wd-charts { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  }
+  /* 배당기록: 연간 요약 | 월별 막대 */
+  @media (min-width: 720px) {
+    .div-duo { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: stretch; margin-bottom: 12px; }
+    .div-duo > .div-hero, .div-duo > #divMonthlyChartWrap { margin-bottom: 0 !important; }
+    .div-duo > #divMonthlyChartWrap { display: flex; flex-direction: column; justify-content: center; }
+    .div-duo .div-mchart-box { height: 170px !important; }
+    .div-duo.no-hero { grid-template-columns: minmax(0, 1fr); }
+    .div-duo.no-hero > .div-hero { display: none; }
   }
   /* 포트폴리오: 큰 숫자·연평균 문장 | 손익 타일 2×2 */
   @media (min-width: 720px) {
@@ -4607,6 +4616,8 @@ registerMobileTooltipDismiss();
         <button class="rec-period-btn active" data-period="year" onclick="setDivChartPeriod('year')">연도별</button>
       </div>
 
+      <!-- 연간 요약 | 월별 막대 (넓은 화면에서 나란히) -->
+      <div class="div-duo">
       <!-- 연도 선택 + 연간 요약 (큰 숫자 카드) -->
       <div class="div-hero">
       <div class="div-year-bar">
@@ -4626,9 +4637,11 @@ registerMobileTooltipDismiss();
 
       <!-- 월별 막대 차트 (12개월) -->
       <div id="divMonthlyChartWrap" class="div-card" style="margin-bottom:12px">
-        <div style="position:relative;height:140px"><canvas id="divMonthlyChart"></canvas></div>
+        <div class="div-mchart-box" style="position:relative;height:140px"><canvas id="divMonthlyChart"></canvas></div>
         <div id="divMonthlyChartEmpty" style="display:none;text-align:center;color:var(--muted);font-size:var(--f12,12px);padding:20px 0">해당 연도에 배당 기록이 없습니다</div>
       </div>
+
+      </div><!-- /div-duo -->
 
       <!-- 월별 배당 내역 -->
       <div class="div-breakdown-toggle">
@@ -4829,7 +4842,7 @@ InputUX.ageProvider = function () {
   }
 })();
 
-const APP_VERSION = 'MyGP v0.853';
+const APP_VERSION = 'MyGP v0.854';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -12991,6 +13004,7 @@ function setDivChartPeriod(period) {
   const isYear = period === 'year';
   document.querySelector('.div-year-bar').style.display     = isYear ? '' : 'none';
   document.querySelector('.div-year-summary').style.display = isYear ? '' : 'none';
+  document.querySelector('.div-duo')?.classList.toggle('no-hero', !isYear);   // ALL·5Y: 요약 카드 없이 그래프 전체 폭
   renderDivYearView();
 }
 
