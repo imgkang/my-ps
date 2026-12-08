@@ -19,7 +19,7 @@
 <script>try{if(new URLSearchParams(location.search).get('openSettings')==='1')document.documentElement.classList.add('cfg-direct');}catch(e){}</script>
 <style>html.cfg-direct::before{content:'';position:fixed;inset:0;background:#fff;z-index:999;pointer-events:none}</style>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" crossorigin="anonymous"></script>
-<script src="js/chart-bottom-tip.js?v=0.837"></script>
+<script src="js/chart-bottom-tip.js?v=0.838"></script>
 <script>
 // Chart.js 가 로드 실패해도 페이지가 깨지지 않도록 가드
 window.__chartJsCDN = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js';
@@ -4605,7 +4605,7 @@ InputUX.ageProvider = function () {
   }
 })();
 
-const APP_VERSION = 'MyGP v0.837';
+const APP_VERSION = 'MyGP v0.838';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -19488,7 +19488,12 @@ function _wdcEditable() {
   return k === 'cur' || (k != null && _wdSelectedScenIdx != null && k === String(_wdSelectedScenIdx));
 }
 function toggleWdcEdit() { _wdcEditOpen = !_wdcEditOpen; _wdcRenderEdit(); }
+// 비교 계산 중에는 전역 wdPlan 이 잠시 다른 시나리오/수익률(±1·±2%p)로 바뀌어 있으므로,
+// 편집창은 계산 대기열(queue)에 넣어 계산 사이(원래 값이 복원된 때)에만 그린다.
 function _wdcRenderEdit() {
+  _wdcQueue = _wdcQueue.then(() => { try { _wdcRenderEditNow(); } catch (e) { console.warn('[wdcEdit]', e); } });
+}
+function _wdcRenderEditNow() {
   const box = document.getElementById('wdCmpEdit');
   if (!box) return;
   if (!_wdcEditable()) { box.innerHTML = ''; return; }
@@ -19550,7 +19555,7 @@ function _wdcEditCommit(fn) {
     }
   }).catch(e => console.warn('[wdcEdit]', e));
   _wdcQueue.then(() => {
-    _wdcRenderPick(); _wdcRenderEdit();
+    _wdcRenderPick(); _wdcRenderEditNow();
     clearTimeout(_wdcEditTimer);
     _wdcEditTimer = setTimeout(runWdCompare, 250);
   });
