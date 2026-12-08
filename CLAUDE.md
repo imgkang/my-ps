@@ -13,6 +13,10 @@
   - 공통 스타일을 빼야 하는 그래프만 `options.mypmTheme = false`
   - Chart.js 를 쓰는 새 HTML 페이지는 chart.js 바로 다음에 `js/chart-bottom-tip.js?v=` 를 로드할 것
 
+- **글자 크기는 `font-size:var(--fN,Npx)` 형식으로 쓸 것** (예: `font-size:var(--f12,12px)`, 12.5px → `var(--f12-5,12.5px)`)
+  - index.html 상단 `<style id="fsScale">` 가 휴대폰(≤640px)·설정「글자 크기(작게/보통/크게)」에 따라 `--fN` 을 바꿔 한 번에 키움
+  - 맨 `font-size:12px` 로 쓰면 글자 크기 설정이 적용되지 않음
+
 ## 커밋 방식
 - 변경 요청 완료 시 **main 브랜치에 직접 커밋 후 push**
 - 커밋 전 세 파일(`index.html`, `NonK.html`, `KDeal.html`) 모두 patch 버전 +0.001 올릴 것  
@@ -26,7 +30,7 @@
 - 작업 완료 후 커밋된 버전 번호를 사용자에게 알릴 것
 
 ## 현재 버전
-`v0.839` (MyPM / NonK / KDeal 공통)
+`v0.840` (MyPM / NonK / KDeal 공통)
 
 ## 가족여행 앱(/trip) 버전 — MyPM 과 별도 관리
 - 여행앱은 MyPM 과 **완전히 별개 프로그램**. 버전도 따로 매긴다.
