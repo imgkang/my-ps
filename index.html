@@ -29,7 +29,7 @@
 </style>
 <script>try{var _fs=(JSON.parse(localStorage.getItem('pension_app_settings_v1')||'{}')||{}).fontScale;if(_fs==='s'||_fs==='l')document.documentElement.classList.add('fs-'+_fs);}catch(e){}</script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" crossorigin="anonymous"></script>
-<script src="js/chart-bottom-tip.js?v=0.854"></script>
+<script src="js/chart-bottom-tip.js?v=0.855"></script>
 <script>
 // Chart.js 가 로드 실패해도 페이지가 깨지지 않도록 가드
 window.__chartJsCDN = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js';
@@ -573,6 +573,12 @@ registerMobileTooltipDismiss();
   @media (min-width: 900px) {
     /* 인출계획: 그래프 2×2 */
     #panel-withdrawal .wd-charts { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  }
+  /* 계좌기록: 그래프 | 기록 목록 */
+  @media (min-width: 900px) {
+    #panel-records .rec-duo2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+    #panel-records .rec-duo2 .rec-chart-box { height: 330px !important; }
+    #panel-records .rec-duo2 .rec-list-bar { margin-top: 0; }
   }
   /* 배당기록: 연간 요약 | 월별 막대 */
   @media (min-width: 720px) {
@@ -3700,9 +3706,11 @@ registerMobileTooltipDismiss();
     </div>
 
 
+    <!-- 그래프 | 기록 목록 (넓은 화면에서 나란히) -->
+    <div class="rec-duo2">
     <!-- 계좌 잔액 추이 차트 -->
     <div class="rec-chart-wrap" id="recChartWrap">
-      <div style="position:relative;height:200px"><canvas id="recChart"></canvas></div>
+      <div class="rec-chart-box" style="position:relative;height:200px"><canvas id="recChart"></canvas></div>
       <div id="recChartEmpty" style="display:none;text-align:center;color:var(--muted);font-size:var(--f12,12px);padding:30px 0">기록을 추가하면 차트가 표시됩니다</div>
       <div class="rec-period-btns" id="recPeriodBtns">
         <button class="rec-period-btn active" data-period="all" onclick="setRecChartPeriod('all')">ALL</button>
@@ -3711,6 +3719,16 @@ registerMobileTooltipDismiss();
         <button class="rec-period-btn" data-period="ytd" onclick="setRecChartPeriod('ytd')">올해</button>
       </div>
     </div>
+    <div class="rec-list-col">
+    <div class="rec-list-bar" id="recListBar"></div>
+    <div class="records-list-wrap">
+      <div class="records-inner">
+        <div class="records-table-header" id="recordsTableHeader"></div>
+        <div class="records-body-wrap"><div id="recordsList"></div></div>
+      </div>
+    </div>
+    </div>
+    </div><!-- /rec-duo2 -->
 
     <!-- 기록 입력 모달 (새기록 수동 추가 / 기록 수정) -->
     <div class="modal-backdrop" id="recFormPanel" onclick="if(event.target.id==='recFormPanel')cancelRecordEdit()">
@@ -3745,13 +3763,6 @@ registerMobileTooltipDismiss();
       </div>
     </div>
 
-    <div class="rec-list-bar" id="recListBar"></div>
-    <div class="records-list-wrap">
-      <div class="records-inner">
-        <div class="records-table-header" id="recordsTableHeader"></div>
-        <div class="records-body-wrap"><div id="recordsList"></div></div>
-      </div>
-    </div>
 
 </div><!-- /panel-records -->
 
@@ -4842,7 +4853,7 @@ InputUX.ageProvider = function () {
   }
 })();
 
-const APP_VERSION = 'MyGP v0.854';
+const APP_VERSION = 'MyGP v0.855';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
