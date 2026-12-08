@@ -29,7 +29,7 @@
 </style>
 <script>try{var _fs=(JSON.parse(localStorage.getItem('pension_app_settings_v1')||'{}')||{}).fontScale;if(_fs==='s'||_fs==='l')document.documentElement.classList.add('fs-'+_fs);}catch(e){}</script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" crossorigin="anonymous"></script>
-<script src="js/chart-bottom-tip.js?v=0.852"></script>
+<script src="js/chart-bottom-tip.js?v=0.853"></script>
 <script>
 // Chart.js 가 로드 실패해도 페이지가 깨지지 않도록 가드
 window.__chartJsCDN = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js';
@@ -573,6 +573,14 @@ registerMobileTooltipDismiss();
   @media (min-width: 900px) {
     /* 인출계획: 그래프 2×2 */
     #panel-withdrawal .wd-charts { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  }
+  /* 포트폴리오: 큰 숫자·연평균 문장 | 손익 타일 2×2 */
+  @media (min-width: 720px) {
+    .pf-hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 16px;
+      grid-template-areas: "main tiles" "since tiles"; align-items: start; }
+    .pf-hero > .pf-hero-main { grid-area: main; }
+    .pf-hero > .pf-hero-tiles { grid-area: tiles; grid-template-columns: 1fr 1fr !important; }
+    .pf-hero > .pf-hero-since { grid-area: since; border-top: none; margin-top: 0; padding-top: 0; }
   }
   /* 원금기록: 왼쪽 합계·계좌 카드 | 오른쪽 그래프·입출금 목록 */
   @media (min-width: 900px) {
@@ -4821,7 +4829,7 @@ InputUX.ageProvider = function () {
   }
 })();
 
-const APP_VERSION = 'MyGP v0.852';
+const APP_VERSION = 'MyGP v0.853';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -9287,9 +9295,11 @@ function render() {
   // Hero 요약 카드
   let html = `
     <div class="card pf-hero">
+      <div class="pf-hero-main">
       <div class="pf-hero-lbl">총 평가액</div>
       <div class="pf-hero-value-row">
         <div class="pf-hero-value">${Math.round(totalValue).toLocaleString('ko-KR')}<small>원</small></div>
+      </div>
       </div>
       <div class="pf-hero-tiles">
         ${_heroTile(fmtHeroAsOf(_snapPricedAt) || '오늘', totalDayChange, totalDayRate)}
