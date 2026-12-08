@@ -19,7 +19,7 @@
 <script>try{if(new URLSearchParams(location.search).get('openSettings')==='1')document.documentElement.classList.add('cfg-direct');}catch(e){}</script>
 <style>html.cfg-direct::before{content:'';position:fixed;inset:0;background:#fff;z-index:999;pointer-events:none}</style>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" crossorigin="anonymous"></script>
-<script src="js/chart-bottom-tip.js?v=0.838"></script>
+<script src="js/chart-bottom-tip.js?v=0.839"></script>
 <script>
 // Chart.js 가 로드 실패해도 페이지가 깨지지 않도록 가드
 window.__chartJsCDN = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js';
@@ -3718,28 +3718,28 @@ registerMobileTooltipDismiss();
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px;margin-bottom:14px;flex-shrink:0">
       <div>
         <div style="display:grid;grid-template-columns:1fr auto;align-items:center;gap:6px;margin:0 0 6px;min-width:0">
-          <h3 style="margin:0;font-size:13px;color:#374151;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">📊 계좌별 연간 인출액 (백만원)</h3>
+          <h3 style="margin:0;font-size:13px;color:#374151;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">📊 계좌별 연간 인출액</h3>
           <button id="wdChart4PVBtn" onclick="toggleWdChartPV(4)" style="font-size:11px;padding:2px 8px;border:1px solid #d1d5db;border-radius:4px;background:#f9fafb;cursor:pointer">명목금액</button>
         </div>
         <div style="position:relative;height:200px"><canvas id="wdChart4"></canvas></div>
       </div>
       <div>
         <div style="display:grid;grid-template-columns:1fr auto;align-items:center;gap:6px;margin:0 0 6px;min-width:0">
-          <h3 style="margin:0;font-size:13px;color:#374151;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">📊 계좌별 잔액 추이 (백만원)</h3>
+          <h3 style="margin:0;font-size:13px;color:#374151;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">📊 계좌별 잔액 추이</h3>
           <button id="wdChart5PVBtn" onclick="toggleWdChartPV(5)" style="font-size:11px;padding:2px 8px;border:1px solid #d1d5db;border-radius:4px;background:#f9fafb;cursor:pointer">명목금액</button>
         </div>
         <div style="position:relative;height:200px"><canvas id="wdChart5"></canvas></div>
       </div>
       <div>
         <div style="display:grid;grid-template-columns:1fr auto;align-items:center;gap:6px;margin:0 0 6px;min-width:0">
-          <h3 style="margin:0;font-size:13px;color:#374151;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">📊 계좌별 연간 세금액 (백만원)</h3>
+          <h3 style="margin:0;font-size:13px;color:#374151;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">📊 계좌별 연간 세금액</h3>
           <button id="wdChart3PVBtn" onclick="toggleWdChartPV(3)" style="font-size:11px;padding:2px 8px;border:1px solid #d1d5db;border-radius:4px;background:#f9fafb;cursor:pointer">명목금액</button>
         </div>
         <div style="position:relative;height:200px"><canvas id="wdChart3"></canvas></div>
       </div>
       <div>
         <div style="display:grid;grid-template-columns:1fr auto;align-items:center;gap:6px;margin:0 0 6px;min-width:0">
-          <h3 id="wdChart2Title" style="margin:0;font-size:13px;color:#374151;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">📊 잔액 추이 (백만원)</h3>
+          <h3 id="wdChart2Title" style="margin:0;font-size:13px;color:#374151;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">📊 잔액 추이</h3>
           <button id="wdChart2PVBtn" onclick="toggleWdChartPV(2)" style="font-size:11px;padding:2px 8px;border:1px solid #d1d5db;border-radius:4px;background:#f9fafb;cursor:pointer">명목금액</button>
         </div>
         <div style="position:relative;height:200px"><canvas id="wdChart2"></canvas></div>
@@ -4605,7 +4605,7 @@ InputUX.ageProvider = function () {
   }
 })();
 
-const APP_VERSION = 'MyGP v0.838';
+const APP_VERSION = 'MyGP v0.839';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -20036,23 +20036,9 @@ function showChartYearPanel(chart, dataIndex, opts = {}) {
   const rows = chart.data.datasets.map(ds => {
     const raw = ds.data[dataIndex];
     const val = raw && typeof raw === 'object' ? raw.y : raw;
-    const v = val == null || isNaN(val) ? '-' : fmtV(val);
-    const bg = Array.isArray(ds.backgroundColor) ? ds.backgroundColor[dataIndex] : ds.backgroundColor;
-    const bc = Array.isArray(ds.borderColor) ? ds.borderColor[dataIndex] : ds.borderColor;
-    const color = typeof bg === 'string' && !bg.includes('transparent') && !/,\s*0\)$/.test(bg) && bg !== 'undefined' ? bg : (bc || '#888');
-    return `<div style="display:flex;justify-content:flex-end;gap:6px;align-items:center;margin:2px 0">
-      <span style="display:flex;align-items:center;gap:4px;min-width:0;overflow:hidden"><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${color};flex-shrink:0"></span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${ds.label||''}</span></span>
-      <b style="flex-shrink:0">${v}</b></div>`;
-  }).join('');
-  const panel = document.getElementById('wd-cell-info');
-  if (!panel) return;
-  document.querySelectorAll('.wd-cell-selected').forEach(el => el.classList.remove('wd-cell-selected'));
-  panel.innerHTML = `<div class="wci-title">${yr}년${opts.titleSuffix ? ' ' + opts.titleSuffix : ''} 차트 <span style="color:#94a3b8;font-size:10px">(${opts.unit || '백만원'})</span></div><div class="wci-formula">${rows}</div>`;
-  const navH = document.querySelector('.tab-nav')?.offsetHeight || 80;
-  panel.style.bottom = navH + 'px';
-  panel.classList.add('visible');
-  clearTimeout(_wdDismissTimer);
-  wdStartDismiss();
+    return { label: ds.label || '', value: val == null || isNaN(val) ? '-' : fmtV(val), color: window.chartBottomTip.colorOf(ds, dataIndex) };
+  });
+  window.chartBottomTip.showCard(chart, { title: `${yr}년${opts.titleSuffix ? ' ' + opts.titleSuffix : ''}`, sub: opts.unit || '백만원', rows, at: dataIndex });
 }
 
 // 월 단위 선형 x 차트(포트폴리오·계좌기록·계좌상세)용: x 시점에 가장 가까운 각 계열 값을 하단 패널에
@@ -20069,23 +20055,21 @@ function showChartPointPanel(chart, x, label) {
     }
     const ok = best && Math.abs(best.x - x) <= 0.5 && best.y != null;
     const v = ok ? best.y.toLocaleString('ko-KR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : '-';
-    const bc = ds.borderColor;
-    const color = typeof bc === 'string' ? bc : '#888';
-    return `<div style="display:flex;justify-content:flex-end;gap:6px;align-items:center;margin:2px 0">
-      <span style="display:flex;align-items:center;gap:4px;min-width:0;overflow:hidden"><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${color};flex-shrink:0"></span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${ds.label||''}</span></span>
-      <b style="flex-shrink:0">${v}</b></div>`;
-  }).join('');
-  const panel = document.getElementById('wd-cell-info');
-  if (!panel) return;
-  document.querySelectorAll('.wd-cell-selected').forEach(el => el.classList.remove('wd-cell-selected'));
-  panel.innerHTML = `<div class="wci-title">${label ? label + ' · ' : ''}${dateStr} <span style="color:#94a3b8;font-size:10px">(백만원)</span></div><div class="wci-formula">${rows}</div>`;
-  const navH = document.querySelector('.tab-nav')?.offsetHeight || 80;
-  panel.style.bottom = navH + 'px';
-  panel.classList.add('visible');
-  clearTimeout(_wdDismissTimer);
-  wdStartDismiss();
+    return { label: ds.label || '', value: v, color: window.chartBottomTip.colorOf(ds) };
+  });
+  window.chartBottomTip.showCard(chart, { title: dateStr, sub: (label ? label + ' · ' : '') + '백만원', rows, at: x });
 }
 
+// 백만원 값 → '1.11억' / '5,550만' (axis=true 면 축 눈금용으로 짧게)
+function wdFmtEok(v, axis) {
+  v = Number(v) || 0;
+  if (Math.abs(v) < 0.005) return '0';
+  if (Math.abs(v) >= 100) {
+    const e = v / 100;
+    return (axis ? String(Math.round(e * 10) / 10) : e.toFixed(Math.abs(e) >= 10 ? 1 : 2).replace(/\.?0+$/, '')) + '억';
+  }
+  return Math.round(v * 100).toLocaleString('ko-KR') + '만';
+}
 function _wdShowChartInfo(chart, dataIndex) {
   const chartN = parseInt((chart.canvas.id || '').replace('wdChart', '')) || 1;
   const yr = chart.data.labels[dataIndex];
@@ -20178,7 +20162,7 @@ function renderWdCharts(sim) {
   const ch2Container = ch2TitleEl?.parentElement?.parentElement;
   if (appSettings.hasWife) {
     if (ch2Container) ch2Container.style.display = '';
-    if (ch2TitleEl) ch2TitleEl.textContent = `📊 잔액 추이 (${unitLbl(2)})`;
+    if (ch2TitleEl) ch2TitleEl.textContent = `📊 잔액 추이${(appSettings.wdChartPV || {})[2] ? ' (현재가치)' : ''}`;
   } else {
     if (ch2Container) ch2Container.style.display = 'none';
   }
@@ -20339,27 +20323,28 @@ function renderWdCharts(sim) {
     console.error('[renderWdCharts]', canvasId, err);
   }
 
+  // 값은 백만원 단위 → 화면에는 '1.1억'·'5,500만' 으로 (자릿수 줄이기)
   const makeOpts = (chartN) => ({
     responsive: true, maintainAspectRatio: false,
     interaction: { mode: 'index', intersect: false },
-    onClick: (evt, elements, chart) => {
-      if (!elements.length) return;
-      _wdShowChartInfo(chart, elements[0].index);
-    },
     plugins: {
-      legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } },
-      tooltip: { enabled: false }
+      legend: { position: 'bottom' },
+      // 누르거나 끌면 그래프 아래 카드에 그 해의 값 (js/chart-bottom-tip.js)
+      tooltip: { callbacks: {
+        title: items => items.length ? `${items[0].label}년` + ((appSettings.wdChartPV || {})[chartN] ? ' · 현재가치' : '') : '',
+        label: c => `${c.dataset.label || ''}: ${wdFmtEok(c.parsed.y)}`,
+      } }
     },
     scales: {
-      x: { ticks: { font: { size: 11 } } },
-      y: { beginAtZero: true, ticks: { font: { size: 11 }, callback: v => v.toLocaleString('ko-KR') } }
+      x: {},
+      y: { beginAtZero: true, ticks: { callback: v => wdFmtEok(v, true) } }
     }
   });
   const makeStackedOpts = (chartN) => ({
     ...makeOpts(chartN),
     scales: {
-      x: { stacked: true, ticks: { font: { size: 11 } } },
-      y: { stacked: true, beginAtZero: true, ticks: { font: { size: 11 }, callback: v => v.toLocaleString('ko-KR') } }
+      x: { stacked: true },
+      y: { stacked: true, beginAtZero: true, ticks: { callback: v => wdFmtEok(v, true) } }
     }
   });
 
