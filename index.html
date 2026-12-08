@@ -29,7 +29,7 @@
 </style>
 <script>try{var _fs=(JSON.parse(localStorage.getItem('pension_app_settings_v1')||'{}')||{}).fontScale;if(_fs==='s'||_fs==='l')document.documentElement.classList.add('fs-'+_fs);}catch(e){}</script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" crossorigin="anonymous"></script>
-<script src="js/chart-bottom-tip.js?v=0.851"></script>
+<script src="js/chart-bottom-tip.js?v=0.852"></script>
 <script>
 // Chart.js 가 로드 실패해도 페이지가 깨지지 않도록 가드
 window.__chartJsCDN = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js';
@@ -573,6 +573,14 @@ registerMobileTooltipDismiss();
   @media (min-width: 900px) {
     /* 인출계획: 그래프 2×2 */
     #panel-withdrawal .wd-charts { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  }
+  /* 원금기록: 왼쪽 합계·계좌 카드 | 오른쪽 그래프·입출금 목록 */
+  @media (min-width: 900px) {
+    #panel-deposit .dep-duo { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+    #panel-deposit .dep-col-l .deposit-totals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    #panel-deposit .dep-col-r .deposit-list-header,
+    #panel-deposit .dep-col-r #depositList .txn-row { grid-template-columns: 92px minmax(0, 1fr) 130px 54px; gap: 6px; }
+    #panel-deposit .dep-col-r .deposit-list-wrap { max-height: 420px; }
   }
   /* 연간계획: 큰 숫자 카드 | 적립 계획, 그래프 둘을 나란히 */
   @media (min-width: 720px) {
@@ -3527,8 +3535,12 @@ registerMobileTooltipDismiss();
     </div>
     <button class="btn-primary" onclick="openTxnEditor()" style="padding:8px 16px;font-size:var(--f13,13px);font-weight:600;flex-shrink:0">➕ 입출금 추가</button>
   </div>
+    <div class="dep-duo">
+    <div class="dep-col-l">
     <div class="deposit-grand" id="depositGrand"></div>
     <div class="deposit-totals" id="depositTotals"></div>
+    </div>
+    <div class="dep-col-r">
     <div class="deposit-chart-wrap" id="depositChartWrap">
       <div style="position:relative;height:200px"><canvas id="depositChart"></canvas></div>
       <div id="depositChartEmpty" style="display:none;text-align:center;color:var(--muted);font-size:var(--f12,12px);padding:50px 0">입출금 내역을 추가하면 차트가 표시됩니다</div>
@@ -3539,6 +3551,8 @@ registerMobileTooltipDismiss();
     <div class="deposit-list-wrap">
       <div id="depositList"></div>
     </div>
+    </div><!-- /dep-col-r -->
+    </div><!-- /dep-duo -->
 </div><!-- /panel-deposit -->
 
 <!-- 입출금 편집 서브 모달 -->
@@ -4807,7 +4821,7 @@ InputUX.ageProvider = function () {
   }
 })();
 
-const APP_VERSION = 'MyGP v0.851';
+const APP_VERSION = 'MyGP v0.852';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
