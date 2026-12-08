@@ -29,7 +29,7 @@
 </style>
 <script>try{var _fs=(JSON.parse(localStorage.getItem('pension_app_settings_v1')||'{}')||{}).fontScale;if(_fs==='s'||_fs==='l')document.documentElement.classList.add('fs-'+_fs);}catch(e){}</script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" crossorigin="anonymous"></script>
-<script src="js/chart-bottom-tip.js?v=0.849"></script>
+<script src="js/chart-bottom-tip.js?v=0.850"></script>
 <script>
 // Chart.js 가 로드 실패해도 페이지가 깨지지 않도록 가드
 window.__chartJsCDN = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js';
@@ -562,6 +562,20 @@ registerMobileTooltipDismiss();
   .rec-acc-tbl tr.active { background: #fef2f2; }
   .rec-acc-tbl tr.active td.nm { color: #dc2626; font-weight: 800; box-shadow: inset 3px 0 0 #dc2626; }
   .rec-acc-tbl tr.total td { font-weight: 700; }
+  /* ── 넓은 화면 가독성: 카드는 늘리지 않고 열을 늘린다 ── */
+  @media (min-width: 720px) {
+    /* 계좌기록: 큰 숫자 카드 + 계좌별 현황을 나란히, 그래프는 아래 전체 폭 */
+    #panel-records .rec-duo { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+    #panel-records .rec-duo > * { margin-bottom: 12px; }
+    /* 배당기록: 월별 카드를 2열로 (시간 순서는 왼→오른쪽, 위→아래) */
+    #divMonthlyBreakdown:has(> .div-month-group) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 12px; align-items: start; }
+  }
+  @media (min-width: 900px) {
+    /* 인출계획: 그래프 2×2 */
+    #panel-withdrawal .wd-charts { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  }
+  /* 이름…값 목록 카드는 폭 상한 — 이름과 값이 멀어지지 않게 */
+  .rac-list, .pf-acc-summary { max-width: 560px; }
   /* ── 계좌기록 카드형 ── */
   .rec-hero { background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 16px 18px 14px;
     margin-bottom: 12px; box-shadow: 0 1px 3px rgba(15,23,42,0.05); }
@@ -950,7 +964,7 @@ registerMobileTooltipDismiss();
   .wdb { background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 12px; margin-bottom: 12px;
     flex-shrink: 0; box-shadow: 0 1px 3px rgba(15,23,42,0.05); }
   .wdb-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  @media (min-width: 900px) { .wdb-grid { grid-template-columns: repeat(4, 1fr); } }
+  @media (min-width: 900px) { .wdb-grid { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); } }
   .wdb-tile { background: #f8fafc; border-radius: 12px; padding: 10px 12px; min-width: 0; }
   .wdb-l { font-size:var(--f11-5,11.5px); color: #64748b; display: flex; align-items: center; gap: 4px; white-space: nowrap; }
   .wdb-v { font-size:var(--f22,22px); font-weight: 800; color: #0f172a; letter-spacing: -0.4px; margin-top: 3px;
@@ -3633,8 +3647,18 @@ registerMobileTooltipDismiss();
     <button id="recFormToggleBtn" class="btn-primary" onclick="openRecForm()" style="padding:8px 16px;font-size:var(--f13,13px);font-weight:600;flex-shrink:0">➕ 새기록 수동 추가</button>
   </div>
 
+    <!-- 현재 평가액 + 계좌별 현황 (넓은 화면에서 나란히) -->
+    <div class="rec-duo">
     <!-- 현재 평가액 (큰 숫자 카드) -->
     <div class="rec-hero" id="recHero"></div>
+    <!-- 계좌별 현황 카드 (현재값, 행 선택 → 그래프 계좌 전환) -->
+    <div class="rec-acc-card">
+      <div class="rec-acc-card-title">📊 계좌별 현황 <small>누르면 그 계좌만 보기</small></div>
+      <div class="rec-acc-tbl-wrap" id="recAccBtns"></div>
+    </div>
+
+    </div>
+
 
     <!-- 계좌 잔액 추이 차트 -->
     <div class="rec-chart-wrap" id="recChartWrap">
@@ -3646,12 +3670,6 @@ registerMobileTooltipDismiss();
         <button class="rec-period-btn" data-period="1y" onclick="setRecChartPeriod('1y')">1Y</button>
         <button class="rec-period-btn" data-period="ytd" onclick="setRecChartPeriod('ytd')">올해</button>
       </div>
-    </div>
-
-    <!-- 계좌별 현황 카드 (현재값, 행 선택 → 그래프 계좌 전환) -->
-    <div class="rec-acc-card">
-      <div class="rec-acc-card-title">📊 계좌별 현황 <small>누르면 그 계좌만 보기</small></div>
-      <div class="rec-acc-tbl-wrap" id="recAccBtns"></div>
     </div>
 
     <!-- 기록 입력 모달 (새기록 수동 추가 / 기록 수정) -->
@@ -3713,7 +3731,7 @@ registerMobileTooltipDismiss();
     <div class="an-hero-bar">
       <span style="display:flex;align-items:center;gap:3px" title="적립 계획 중 가장 늦게 끝나는 연도 (계획을 편집하면 바뀝니다)"><span style="color:#64748b">📅 적립</span>
         <b id="ayr_planEndYear" style="color:var(--text)">-</b></span>
-      <label style="display:flex;align-items:center;gap:3px;margin-left:auto">수익률
+      <label style="display:flex;align-items:center;gap:3px;margin-left:12px">수익률
         <input type="text" inputmode="decimal" id="projRate" min="0" max="50" step="0.5" value="7"
                style="width:52px;padding:3px 6px;border:1px solid #cbd5e1;border-radius:8px;font-size:var(--f13,13px);margin:0 2px;text-align:right"
                oninput="annualPlan.projRate=Number(this.value)||7; saveAnnualPlan(); renderEvalTable(); renderAnnualCharts(); renderAccSummary()">%/년
@@ -4773,7 +4791,7 @@ InputUX.ageProvider = function () {
   }
 })();
 
-const APP_VERSION = 'MyGP v0.849';
+const APP_VERSION = 'MyGP v0.850';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -19484,7 +19502,7 @@ function renderWdBriefing(sim) {
     + tile(`🏦 ${wdEndAge()}세 잔액`, `${(m.pvBalance / 100).toFixed(1)}<small>억원</small>`, '오늘 돈 가치')
     + tile('⭐ 생존점수', `<span style="color:${sColor}">${fmt(m.survivabilityScore)}</span>`, m.survivabilityScore >= 100 ? '여유 있음' : m.survivabilityScore >= 0 ? '빠듯함' : '중간에 바닥', helpBtn)
     + tile('🧾 실효세율', `<span style="color:#dc2626">${m.effectiveTaxRate}</span><small>%</small>`, '인출액 대비 세금')
-    + `</div>` + (rows ? `<div class="wdb-rows">${rows}</div>` : '');
+    + rows + `</div>`;
 }
 // 상단 요약: 세금(연금소득세·퇴직소득세·공적연금세, 건강보험료 제외) — 건강보험료와 같은 방식의 현재가치 월평균
 function _wdTaxBriefHtml(sim) {
@@ -19500,8 +19518,9 @@ function _wdTaxBriefHtml(sim) {
   const f = v => v > 0 && v < 10 ? v.toFixed(1) : Math.round(v).toLocaleString('ko-KR');
   const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
   const maxI = vals.indexOf(Math.max(...vals));
-  const sub = `${ys[0]}년 ${f(vals[0])}만 → 최대 ${f(vals[maxI])}만 (${ys[maxI]}년) · 현재가치`;
-  return `<div class="wdb-row" title="연금소득세·퇴직소득세·공적연금세 · 건강보험료 제외 · 현재가치"><span class="k">🧾 예상 세금</span><span class="v" style="color:#dc2626">월 평균 ${f(avg)}만원</span><span class="s">${sub}</span></div>`;
+  const sub = `최대 ${f(vals[maxI])}만 (${ys[maxI]}년) · 현재가치`;
+  return `<div class="wdb-tile" title="연금소득세·퇴직소득세·공적연금세 · 건강보험료 제외 · ${ys[0]}년 ${f(vals[0])}만부터 · 현재가치">`
+    + `<div class="wdb-l">💸 예상 세금</div><div class="wdb-v" style="color:#dc2626">${f(avg)}<small>만원/월</small></div><div class="wdb-s">${sub}</div></div>`;
 }
 // 상단 요약: 예상 건강보험료(장기요양 포함, 현재가치 월액)
 function _wdHealthBriefHtml(sim) {
@@ -19517,8 +19536,9 @@ function _wdHealthBriefHtml(sim) {
   const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
   const maxI = vals.indexOf(Math.max(...vals));
   const depN = ys.filter(yr => summary[yr].healthDep).length;
-  const sub = `${ys[0]}년 ${f(vals[0])}만 → 최대 ${f(vals[maxI])}만 (${ys[maxI]}년)` + (depN ? ` · 피부양 ${depN}년` : '') + ' · 현재가치';
-  return `<div class="wdb-row" title="장기요양 포함 · 현재가치"><span class="k">🏥 예상 건강보험료</span><span class="v" style="color:#0f766e">월 평균 ${f(avg)}만원</span><span class="s">${sub}</span></div>`;
+  const sub = `최대 ${f(vals[maxI])}만 (${ys[maxI]}년)` + (depN ? ` · 피부양 ${depN}년` : '') + ' · 현재가치';
+  return `<div class="wdb-tile" title="장기요양 포함 · ${ys[0]}년 ${f(vals[0])}만부터 · 현재가치">`
+    + `<div class="wdb-l">🏥 건강보험료</div><div class="wdb-v" style="color:#0f766e">${f(avg)}<small>만원/월</small></div><div class="wdb-s">${sub}</div></div>`;
 }
 
 // ===== 테이블 토글 =====
