@@ -29,7 +29,7 @@
 </style>
 <script>try{var _fs=(JSON.parse(localStorage.getItem('pension_app_settings_v1')||'{}')||{}).fontScale;if(_fs==='s'||_fs==='l')document.documentElement.classList.add('fs-'+_fs);}catch(e){}</script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" crossorigin="anonymous"></script>
-<script src="js/chart-bottom-tip.js?v=0.846"></script>
+<script src="js/chart-bottom-tip.js?v=0.847"></script>
 <script>
 // Chart.js 가 로드 실패해도 페이지가 깨지지 않도록 가드
 window.__chartJsCDN = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js';
@@ -148,6 +148,13 @@ registerMobileTooltipDismiss();
   .tab-nav-btn:active { opacity: 0.7; }
   .tab-nav-btn.active { color: var(--primary); }
   .tab-nav-btn svg { display: block; }
+  .tab-nav-btn { position: relative; }
+  .tab-nav-btn .tab-lock { display: none; }
+  /* 입문: 잠긴 탭은 작게 + 자물쇠 */
+  body.lvl-1 .tab-nav-btn[data-lock-level] { flex: 0.55; color: #cbd5e1; font-size:var(--f9,9px); gap: 4px; }
+  body.lvl-1 .tab-nav-btn[data-lock-level] svg { width: 20px; height: 20px; opacity: .55; margin-top: 8px; }
+  body.lvl-1 .tab-nav-btn[data-lock-level] .tab-lock { display: block; position: absolute; top: 0; left: 50%;
+    transform: translateX(-50%); font-size:var(--f13,13px); line-height: 1; filter: grayscale(0.2); }
   .tab-panel { display: none; max-width: 1200px; margin: 0 auto; padding: 0 16px 130px; }
   .tab-panel.active { display: block; }
   #panel-portfolio { max-width: none; margin: 0; padding: 0 0 130px; }
@@ -2237,27 +2244,6 @@ registerMobileTooltipDismiss();
     <div id="accSummaryWrap"></div>
   </div>
 
-  <div class="card" data-min-level="2">
-    <h2>📈 월별 추세</h2>
-    <div class="chart-wrap">
-      <canvas id="portfolioChart"></canvas>
-    </div>
-    <div id="chartEmpty" class="chart-empty" style="display:none">
-      계좌 기록이 아직 없습니다. 상단의 '📒 계좌 기록'에서 월별 평가금액을 먼저 추가해 주세요.
-    </div>
-    <div class="rec-period-btns" id="portfolioPeriodBtns">
-      <button class="rec-period-btn active" data-period="all" onclick="setPortfolioChartPeriod('all')">ALL</button>
-      <button class="rec-period-btn" data-period="5y" onclick="setPortfolioChartPeriod('5y')">5Y</button>
-      <button class="rec-period-btn" data-period="1y" onclick="setPortfolioChartPeriod('1y')">1Y</button>
-      <button class="rec-period-btn" data-period="ytd" onclick="setPortfolioChartPeriod('ytd')">올해</button>
-    </div>
-    <div style="text-align:right;margin-top:6px;font-size:var(--f12,12px);color:var(--muted)">
-      예상 수익률
-      <input type="text" inputmode="decimal" id="expectedRateInput" min="0" max="50" step="0.5"
-             style="width:52px;padding:2px 4px;font-size:var(--f12,12px);text-align:right;border:1px solid var(--border);border-radius:6px"
-             oninput="setExpectedReturnRate(this.value)">%/년
-    </div>
-  </div>
   </div><!-- /panel-portfolio -->
 </div><!-- /container -->
 
@@ -2269,13 +2255,15 @@ registerMobileTooltipDismiss();
     </svg>
     원금기록
   </button>
-  <button class="tab-nav-btn active" id="tab-portfolio" onclick="switchTab('portfolio')">
+  <button class="tab-nav-btn active" id="tab-portfolio" data-lock-level="2" onclick="switchTab('portfolio')">
+    <span class="tab-lock" aria-hidden="true">🔒</span>
     <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
       <rect x="3" y="12" width="4" height="8" rx="1"/><rect x="10" y="7" width="4" height="13" rx="1"/><rect x="17" y="3" width="4" height="17" rx="1"/>
     </svg>
     포트폴리오
   </button>
-  <button class="tab-nav-btn" id="tab-dividend" data-min-level="2" onclick="openDividendModal()">
+  <button class="tab-nav-btn" id="tab-dividend" data-lock-level="2" onclick="openDividendModal()">
+    <span class="tab-lock" aria-hidden="true">🔒</span>
     <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
       <path d="M3 5.5 A1.5 1.5 0 0 1 4.5 4 H19.5 A1.5 1.5 0 0 1 21 5.5 V16.5 L15.5 22 H4.5 A1.5 1.5 0 0 1 3 20.5 Z"/>
       <path d="M15.5 22 L15.5 17.5 A0.5 0.5 0 0 1 16 17 L21 17"/>
@@ -2286,21 +2274,22 @@ registerMobileTooltipDismiss();
     </svg>
     배당기록
   </button>
-  <button class="tab-nav-btn" id="tab-records" data-min-level="2" onclick="openRecordsModal()">
+  <button class="tab-nav-btn" id="tab-records" data-lock-level="2" onclick="openRecordsModal()">
+    <span class="tab-lock" aria-hidden="true">🔒</span>
     <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
       <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
       <line x1="8" y1="7" x2="16" y2="7"/><line x1="8" y1="11" x2="13" y2="11"/>
     </svg>
     계좌기록
   </button>
-  <button class="tab-nav-btn" id="tab-annual" data-min-level="2" onclick="openAnnualPlanModal()">
+  <button class="tab-nav-btn" id="tab-annual" onclick="openAnnualPlanModal()">
     <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
       <rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/>
       <line x1="3" y1="10" x2="21" y2="10"/><line x1="8" y1="14" x2="8.01" y2="14"/><line x1="12" y1="14" x2="12.01" y2="14"/><line x1="16" y1="14" x2="16.01" y2="14"/>
     </svg>
     연간계획
   </button>
-  <button class="tab-nav-btn" id="tab-withdrawal" data-min-level="3" onclick="openWithdrawalModal()">
+  <button class="tab-nav-btn" id="tab-withdrawal" onclick="openWithdrawalModal()">
     <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
       <path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/><path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/>
       <path d="M18 12a2 2 0 0 0 0 4h4v-4z"/>
@@ -3211,15 +3200,15 @@ registerMobileTooltipDismiss();
     <div style="display:flex;flex-direction:column;gap:10px">
       <button type="button" class="onb-card" onclick="pickOnboardLevel(1)">
         <b>🐣 이제 막 준비해요</b>
-        <small>꼭 필요한 화면만 — 포트폴리오와 원금기록부터 천천히.</small>
+        <small>꼭 필요한 화면만 — 원금기록·연간계획·인출계획부터 천천히.</small>
       </button>
       <button type="button" class="onb-card" onclick="pickOnboardLevel(2)">
         <b>🌿 어느 정도 익숙해요</b>
-        <small>배당·계좌기록·연간계획까지 함께 봅니다.</small>
+        <small>포트폴리오·배당기록·계좌기록까지 함께 봅니다.</small>
       </button>
       <button type="button" class="onb-card" onclick="pickOnboardLevel(3)">
         <b>🌳 연금에 능숙해요</b>
-        <small>인출계획·미국주식·국장 등 전체 기능을 모두 사용합니다.</small>
+        <small>미국주식·국장 등 전체 기능을 모두 사용합니다.</small>
       </button>
     </div>
   </div>
@@ -3507,7 +3496,7 @@ registerMobileTooltipDismiss();
 <div id="panel-deposit" class="tab-panel">
   <div class="modal-header">
     <div>
-      <h2>💰 계좌 입출금 관리</h2>
+      <h2>계좌 입출금 관리</h2>
       <div class="modal-subtitle">계좌별 입금·출금 내역 (단위: 원)</div>
     </div>
     <button class="btn-primary" onclick="openTxnEditor()" style="padding:8px 16px;font-size:var(--f13,13px);font-weight:600;flex-shrink:0">➕ 입출금 추가</button>
@@ -3635,7 +3624,7 @@ registerMobileTooltipDismiss();
 <div id="panel-records" class="tab-panel">
   <div class="modal-header">
     <div>
-      <h2>📒 계좌 기록 관리</h2>
+      <h2>계좌 기록 관리</h2>
       <div class="modal-subtitle">월별 계좌 평가금액 기록 (연도·월 + 계좌별 평가금액)</div>
     </div>
     <button id="recFormToggleBtn" class="btn-primary" onclick="openRecForm()" style="padding:8px 16px;font-size:var(--f13,13px);font-weight:600;flex-shrink:0">➕ 새기록 수동 추가</button>
@@ -3709,7 +3698,7 @@ registerMobileTooltipDismiss();
 <div id="panel-annual" class="tab-panel">
   <div class="modal-header">
     <div>
-      <h2>📅 연간 계획</h2>
+      <h2>연간 계획</h2>
       <div class="modal-subtitle">계좌별 원금·평가금액 연도별 기록 및 계획</div>
     </div>
   </div>
@@ -3826,7 +3815,7 @@ registerMobileTooltipDismiss();
 <div id="panel-withdrawal" class="tab-panel">
   <div class="modal-header">
     <div style="display:flex;align-items:center;gap:4px">
-      <h2>💸 인출 계획</h2>
+      <h2>인출 계획</h2>
       <span id="wdPrepAlertIcon" style="display:none" title="인출 준비 시기입니다!" onclick="openWithdrawalPrepModal()">🔔</span>
     </div>
     <div style="display:flex;gap:8px;align-items:center">
@@ -4030,7 +4019,7 @@ registerMobileTooltipDismiss();
 <div id="panel-wdrec" class="tab-panel">
   <div class="modal-header">
     <div>
-      <h2>🏧 인출 기록</h2>
+      <h2>인출 기록</h2>
       <div class="modal-subtitle">실제 인출한 금액 기록 (인출계획과 별개로 관리)</div>
     </div>
   </div>
@@ -4544,7 +4533,7 @@ registerMobileTooltipDismiss();
 <div id="panel-dividend" class="tab-panel">
   <div class="modal-header">
     <div>
-      <h2>💸 배당 기록 관리</h2>
+      <h2>배당 기록 관리</h2>
       <div class="modal-subtitle">월별 배당금/분배금 수령 내역</div>
     </div>
     <button class="btn-primary" onclick="openDivRecModal()" style="padding:8px 16px;font-size:var(--f13,13px);font-weight:600;flex-shrink:0">➕ 새 기록 추가</button>
@@ -4781,7 +4770,7 @@ InputUX.ageProvider = function () {
   }
 })();
 
-const APP_VERSION = 'MyGP v0.846';
+const APP_VERSION = 'MyGP v0.847';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -5189,7 +5178,17 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 const _TAB_NAMES = ['portfolio','records','dividend','deposit','annual','withdrawal','wdrec'];
+// 입문(Lv1)에서 잠긴 탭 — 포트폴리오로 돌아가는 기본 동작은 원금기록으로 대신
+const _LV1_LOCKED_TABS = new Set(['portfolio', 'dividend', 'records']);
+function _isTabLocked(name) {
+  return _LV1_LOCKED_TABS.has(name) && typeof getUserLevel === 'function' && getUserLevel() <= 1;
+}
 function switchTab(name) {
+  if (_isTabLocked(name)) {
+    if (name === 'portfolio') { try { openDepositModal(); } catch (_) { switchTab('deposit'); } return; }
+    _showTabLockedMsg();
+    return;
+  }
   _TAB_NAMES.forEach(t => {
     const panel = document.getElementById('panel-' + t);
     const btn   = document.getElementById('tab-' + t);
@@ -15441,7 +15440,7 @@ const OB_STEP_TITLES = ['기본 정보', '연금 계좌', '은퇴 목표 · 연�
 // Lv1 입문: 기본정보 → 연금계좌 → 완료(요약만, 시뮬레이션 숨김)
 // Lv2 적응: 전체 단계 (단, 3단계의 공무원/사학연금은 숨김)
 // Lv3 숙련: 전체 단계 + 공무원/사학연금
-function obStepsForLevel(lv) { return lv <= 1 ? [1, 2, 5] : [1, 2, 3, 4, 5]; }
+function obStepsForLevel(lv) { return [1, 2, 3, 4, 5]; }   // 입문도 연간계획·인출계획을 쓰므로 전 단계
 let _obSeq = [1, 2, 3, 4, 5];
 
 // 마법사용 공적연금 값 (설정 → 마법사)
@@ -17540,11 +17539,18 @@ function applyNavVisibility() {
 // 사용 수준 (Progressive Disclosure)
 // ============================================================
 const LEVEL_DESCS = {
-  1: '입문 — 포트폴리오·원금기록만 보여줍니다. 연금을 처음 준비하는 분께 권장.',
-  2: '적응 — 배당·계좌기록·연간계획이 추가됩니다.',
-  3: '숙련 — 인출계획·미국주식·국장 등 모든 기능을 사용합니다.',
+  1: '입문 — 원금기록·연간계획·인출계획만 보여줍니다. 연금을 처음 준비하는 분께 권장.',
+  2: '적응 — 포트폴리오·배당기록·계좌기록이 추가됩니다.',
+  3: '숙련 — 미국주식·국장 등 모든 기능을 사용합니다.',
 };
 let _cfgUserLevel = 3;  // 설정 폼에서 선택 중인 수준 (저장 시 _persistSettingsFromForm가 참조)
+
+// 잠긴 탭을 눌렀을 때 안내 (입문)
+function _showTabLockedMsg() {
+  if (confirm("🔒 이 화면은 사용 수준 '적응'부터 열려요.\n지금 설정에서 사용 수준을 바꿀까요?")) {
+    try { openSettingsModal(); } catch (_) {}
+  }
+}
 
 function getUserLevel() {
   return Math.max(1, Math.min(3, Number(appSettings.userLevel) || 1));
@@ -17558,8 +17564,8 @@ function applyUserLevel() {
   // 현재 활성 탭이 이 수준에서 숨겨졌으면 포트폴리오로 폴백 (예: 3→1 강등 시 인출계획 탭)
   const activeBtn = document.querySelector('.tab-nav-btn.active');
   if (activeBtn) {
-    const min = Number(activeBtn.getAttribute('data-min-level') || 1);
-    if (min > n) switchTab('portfolio');
+    const min = Number(activeBtn.getAttribute('data-min-level') || activeBtn.getAttribute('data-lock-level') || 1);
+    if (min > n) switchTab('portfolio');   // 입문이면 switchTab 이 원금기록으로 보냄
   }
   // 종목 리스트는 수준별 레이아웃이 다르므로 다시 그린다
   if (typeof render === 'function' && typeof holdings !== 'undefined') { try { render(); } catch (_) {} }
