@@ -29,7 +29,7 @@
 </style>
 <script>try{var _fs=(JSON.parse(localStorage.getItem('pension_app_settings_v1')||'{}')||{}).fontScale;if(_fs==='s'||_fs==='l')document.documentElement.classList.add('fs-'+_fs);}catch(e){}</script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" crossorigin="anonymous"></script>
-<script src="js/chart-bottom-tip.js?v=0.867"></script>
+<script src="js/chart-bottom-tip.js?v=0.868"></script>
 <script>
 // Chart.js 가 로드 실패해도 페이지가 깨지지 않도록 가드
 window.__chartJsCDN = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js';
@@ -4930,7 +4930,7 @@ InputUX.ageProvider = function () {
   }
 })();
 
-const APP_VERSION = 'MyGP v0.867';
+const APP_VERSION = 'MyGP v0.868';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -11174,7 +11174,10 @@ function renderEvalTable() {
     let base = getLastKnown(accIds); // in 원
     for (const yr of allYears) {
       if (yr <= lastRecYear) {
-        const actual = getGroupYearEndWon(accIds, yr);
+        // 마지막 기록 연도: 기록에 칸이 없는 계좌(기록 뒤에 켠 계좌 등)는 0이 아니라 인출계획과 같은 시작값
+        const actual = yr === lastRecYear && monthlyRecords.length
+          ? accIds.reduce((s, id) => s + _accLatestBaseWon(id), 0)
+          : getGroupYearEndWon(accIds, yr);
         vals[yr] = actual;
         if (actual !== null) base = actual; // update base to latest actual
         // currentYear 일 때 최신 record 이후의 입금분을 base 에 누적
@@ -12166,7 +12169,9 @@ function renderAnnualCharts() {
     let carry = 0;   // 올해 남은 계획 입금(원) — 내년 시작 시점에 이미 들어와 있는 돈
     for (const yr of years) {
       if (yr <= lastRecYear) {
-        const v = getGroupYearEnd(yr);
+        const v = yr === lastRecYear && monthlyRecords.length
+          ? accIds.reduce((s, id) => s + _accLatestBaseWon(id), 0)   // 연간계획 표·인출계획과 같은 시작값
+          : getGroupYearEnd(yr);
         if (v != null) { base = v; mil.push(Math.round(v / 1_000_000)); won.push(v); }
         else { mil.push(null); won.push(null); }
         // 올해: 최신 기록 이후 남은 계획 입금을 내년 예측의 시작점에 더함 (표와 같은 모델 — 원금선과 일치)
