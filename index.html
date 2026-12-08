@@ -19,7 +19,7 @@
 <script>try{if(new URLSearchParams(location.search).get('openSettings')==='1')document.documentElement.classList.add('cfg-direct');}catch(e){}</script>
 <style>html.cfg-direct::before{content:'';position:fixed;inset:0;background:#fff;z-index:999;pointer-events:none}</style>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" crossorigin="anonymous"></script>
-<script src="js/chart-bottom-tip.js?v=0.836"></script>
+<script src="js/chart-bottom-tip.js?v=0.837"></script>
 <script>
 // Chart.js 가 로드 실패해도 페이지가 깨지지 않도록 가드
 window.__chartJsCDN = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js';
@@ -4605,7 +4605,7 @@ InputUX.ageProvider = function () {
   }
 })();
 
-const APP_VERSION = 'MyGP v0.836';
+const APP_VERSION = 'MyGP v0.837';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -19681,16 +19681,16 @@ async function _wdcRunOne(sc, rateDelta) {
     const ys = sim.years.filter(yr => sim.balances[yr] !== null && sim.summary[yr]);
     const disc = yr => Math.pow(1 + inf, yr - cy);
     const net = {}, bal = {};
-    let netPV = 0, taxPV = 0, taxNom = 0, minV = Infinity, minYr = null;
+    let netPV = 0, netNom = 0, taxPV = 0, taxNom = 0, minV = Infinity, minYr = null;
     ys.forEach(yr => {
       const sm = sim.summary[yr];
       const n = (sm.totalInc - sm.totalTax) / disc(yr);
-      netPV += n; taxPV += (sm.totalTax || 0) / disc(yr); taxNom += sm.totalTax || 0;
+      netPV += n; netNom += (sm.totalInc - sm.totalTax) || 0; taxPV += (sm.totalTax || 0) / disc(yr); taxNom += sm.totalTax || 0;
       net[yr] = Math.round(n / 12 / 10000);
       if (n < minV) { minV = n; minYr = yr; }
       bal[yr] = Math.round(sim.allAccIds.reduce((s, id) => s + (sim.balances[yr]?.[id]?.total || 0), 0) / disc(yr) / 1e6) / 100;
     });
-    return { m, net, bal, years: ys, netPV, taxPV, taxNom, minYr, minM: Math.round(minV / 12 / 10000),
+    return { m, net, bal, years: ys, netPV, netNom, taxPV, taxNom, minYr, minM: Math.round(minV / 12 / 10000),
              endAge: wdEndAge(), inputs: _wdcInputs(), hasPlan: !sc || !!sc.annualPlan,
              rate: Number(wdPlan.returnRate) || 0, hasDrain: (wdPlan.periods || []).some(p => p.type === 'drain') };
   } catch (e) {
@@ -19832,7 +19832,7 @@ function _wdcRenderResult(items) {
   const metrics = [
     ['평균 월 세후 수령', r => r.m.monthlyNetManwon, r => `${f(r.m.monthlyNetManwon)}만`, 'hi'],
     ['가장 적게 받는 해', r => r.minM, r => `${f(r.minM)}만<span class="sub">${r.minYr || '-'}년${by > 0 && r.minYr ? ` (${r.minYr - by}세)` : ''}</span>`, 'hi'],
-    [`${sameEa ? sameEa + '세까지' : '계산종료까지'} 받는 세후 총액`, r => r.netPV, r => eok(r.netPV) + (sameEa ? '' : `<span class="sub">${r.endAge}세까지</span>`), 'hi'],
+    [`${sameEa ? sameEa + '세까지' : '계산종료까지'} 받는 세후 총액`, r => r.netPV, r => eok(r.netPV) + nomSub(r.netNom || 0) + (sameEa ? '' : `<span class="sub">${r.endAge}세까지</span>`), 'hi'],
     ['세금+건보료 총액', r => r.taxPV, r => eok(r.taxPV) + nomSub(r.taxNom || 0), 'lo'],
     ['실효세율', r => r.m.effectiveTaxRate, r => `${r.m.effectiveTaxRate}%`, 'lo'],
     [sameEa ? `${sameEa}세 잔액` : '마지막 잔액', r => endTxt(r).v, r => endTxt(r).t, 'hi'],
