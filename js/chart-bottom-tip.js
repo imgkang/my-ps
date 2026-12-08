@@ -24,20 +24,20 @@
 .cbt-card{margin:6px 0 2px;padding:9px 12px 8px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;font-family:${FONT};text-align:left;animation:cbtIn .15s ease-out}
 @keyframes cbtIn{from{opacity:0;transform:translateY(-3px)}to{opacity:1;transform:none}}
 .cbt-h{display:flex;align-items:baseline;gap:6px;margin-bottom:5px}
-.cbt-t{font-size:14px;font-weight:700;color:#0f172a;white-space:nowrap}
-.cbt-s{font-size:11.5px;color:#94a3b8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
-.cbt-tot{margin-left:auto;font-size:12px;color:#64748b;white-space:nowrap}
-.cbt-tot b{font-size:16px;color:#0f172a;margin-left:4px}
-.cbt-x{border:none;background:none;color:#94a3b8;font-size:18px;line-height:1;padding:0 0 0 8px;cursor:pointer;align-self:center}
+.cbt-t{font-size:var(--f14,14px);font-weight:700;color:#0f172a;white-space:nowrap}
+.cbt-s{font-size:var(--f11-5,11.5px);color:#94a3b8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.cbt-tot{margin-left:auto;font-size:var(--f12,12px);color:#64748b;white-space:nowrap}
+.cbt-tot b{font-size:var(--f16,16px);color:#0f172a;margin-left:4px}
+.cbt-x{border:none;background:none;color:#94a3b8;font-size:var(--f18,18px);line-height:1;padding:0 0 0 8px;cursor:pointer;align-self:center}
 .cbt-h .cbt-x:first-of-type{margin-left:auto}
 .cbt-h .cbt-tot + .cbt-x{margin-left:0}
 .cbt-g{display:grid;grid-template-columns:1fr 1fr;gap:2px 16px}
 .cbt-g.one{grid-template-columns:1fr}
-.cbt-r{display:flex;align-items:center;gap:6px;min-width:0;font-size:12.5px;line-height:1.6}
+.cbt-r{display:flex;align-items:center;gap:6px;min-width:0;font-size:var(--f12-5,12.5px);line-height:1.6}
 .cbt-r i{width:7px;height:7px;border-radius:50%;flex-shrink:0}
 .cbt-r span{color:#475569;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .cbt-r b{margin-left:auto;color:#0f172a;font-weight:600;flex-shrink:0;font-variant-numeric:tabular-nums}
-.cbt-f{font-size:11px;color:#94a3b8;margin-top:3px}`;
+.cbt-f{font-size:var(--f11,11px);color:#94a3b8;margin-top:3px}`;
     document.head.appendChild(st);
   }
 
@@ -177,6 +177,10 @@
     if (m) return `rgba(${m[1].trim()},${m[2].trim()},${m[3].trim()},${a})`;
     return c;
   };
+  // 화면 글자 크기 설정(--f11 등)을 그래프 글씨에도 반영
+  function fsPx(n) {
+    try { const v = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--f' + String(n).replace('.', '-'))); return v > 0 ? v : n; } catch (_) { return n; }
+  }
   function themeChart(chart) {
     const cfg = chart.config;
     const o = cfg.options;
@@ -188,7 +192,7 @@
       const lg = pl.legend || (pl.legend = {});
       const lb = Object.assign({}, lg.labels);
       lg.labels = Object.assign(lb, { usePointStyle: true, pointStyle: 'circle', boxWidth: 7, boxHeight: 7, padding: 12, color: '#475569' });
-      lg.labels.font = Object.assign({}, lb.font, { size: Math.max(11.5, (lb.font || {}).size || 0) });
+      lg.labels.font = Object.assign({}, lb.font, { size: fsPx(11.5) });
     }
     if (radial) return;
     const idxAxis = o.indexAxis === 'y' ? 'y' : 'x';
@@ -200,8 +204,8 @@
       if (!s || s.display === false) continue;
       s.border = Object.assign({}, s.border, { display: false });
       s.ticks = Object.assign({}, s.ticks, { color: TICK });
-      s.ticks.font = Object.assign({}, s.ticks.font, { size: 11 });
-      if (s.title) s.title = Object.assign({}, s.title, { color: TICK, font: Object.assign({}, s.title.font, { size: 10.5 }) });
+      s.ticks.font = Object.assign({}, s.ticks.font, { size: fsPx(11) });
+      if (s.title) s.title = Object.assign({}, s.title, { color: TICK, font: Object.assign({}, s.title.font, { size: fsPx(10.5) }) });
       if (axisOf(id, s) === idxAxis) {
         s.grid = Object.assign({}, s.grid, { display: false });
         Object.assign(s.ticks, { maxRotation: 0, minRotation: 0, autoSkipPadding: 14 });
