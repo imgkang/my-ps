@@ -29,7 +29,7 @@
 </style>
 <script>try{var _fs=(JSON.parse(localStorage.getItem('pension_app_settings_v1')||'{}')||{}).fontScale;if(_fs==='s'||_fs==='l')document.documentElement.classList.add('fs-'+_fs);}catch(e){}</script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" crossorigin="anonymous"></script>
-<script src="js/chart-bottom-tip.js?v=0.857"></script>
+<script src="js/chart-bottom-tip.js?v=0.858"></script>
 <script>
 // Chart.js 가 로드 실패해도 페이지가 깨지지 않도록 가드
 window.__chartJsCDN = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js';
@@ -597,6 +597,9 @@ registerMobileTooltipDismiss();
     .div-duo.no-hero > .div-hero { display: none; }
   }
   .div-year-group { cursor: pointer; }
+  .div-est-tag { display: inline-block; padding: 0 6px; border-radius: 999px; background: #eef2ff; color: #4f46e5;
+    font-size:var(--f10-5,10.5px); font-weight: 600; }
+  .div-est-note { font-size:var(--f11,11px); font-weight: 500; color: #6366f1; margin-left: 4px; }
   .div-year-group:hover { border-color: #c7d2fe !important; }
   /* 포트폴리오: 큰 숫자·연평균 문장 | 손익 타일 2×2 */
   @media (min-width: 720px) {
@@ -4865,7 +4868,7 @@ InputUX.ageProvider = function () {
   }
 })();
 
-const APP_VERSION = 'MyGP v0.857';
+const APP_VERSION = 'MyGP v0.858';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -13111,11 +13114,13 @@ function renderDivMonthlyChart() {
     const minYear = _divChartPeriod === '5y' ? curYear - 4 : null;
     const allYears = _divChartPeriod === '5y'
       ? Array.from({length: 5}, (_, i) => curYear - 4 + i)
-      : [...new Set(dividendRecords.map(r => r.year))].sort((a, b) => a - b);
+      : _divPeriodYears().sort((a, b) => a - b);
 
-    const filteredYears = minYear !== null ? allYears : allYears.filter(y => dividendRecords.some(r => r.year === y));
+    // 연간 합계 = 실제 기록 + 자동 추정분(연도별 보기의 '연간 배당금'과 같은 기준)
+    const _grand = new Map(allYears.map(y => [y, _mergedDivMonthly(y).grand]));
+    const filteredYears = minYear !== null ? allYears : allYears.filter(y => _grand.get(y) > 0);
 
-    if (!filteredYears.length || !dividendRecords.length) {
+    if (!filteredYears.length) {
       if (_divMonthlyChart) { _divMonthlyChart.destroy(); _divMonthlyChart = null; }
       canvas.style.display = 'none';
       if (emptyEl) { emptyEl.style.display = 'block'; emptyEl.textContent = '배당 기록이 없습니다'; }
@@ -13124,9 +13129,7 @@ function renderDivMonthlyChart() {
     canvas.style.display = '';
     if (emptyEl) emptyEl.style.display = 'none';
 
-    const yearTotals = filteredYears.map(y =>
-      dividendRecords.filter(r => r.year === y).reduce((s, r) => s + divRecTotal(r), 0)
-    );
+    const yearTotals = filteredYears.map(y => _grand.get(y) || 0);
 
     if (_divMonthlyChart) { _divMonthlyChart.destroy(); _divMonthlyChart = null; }
     _divMonthlyChart = new Chart(canvas.getContext('2d'), {
@@ -14231,54 +14234,81 @@ function confirmAutoDividend(code, mo) {
   renderTradeList();
 }
 
-// ALL·5Y: 연도별 카드 — 종목별(또는 계좌별) 연간 합계. 카드를 누르면 그 해 연도별 보기로
+// ALL·5Y 후보 연도: 실제 기록 연도 ∪ 자동수집 분배금이 있는 연도(올해까지)
+function _divPeriodYears() {
+  const cur = new Date().getFullYear();
+  const ys = new Set(dividendRecords.map(r => r.year));
+  if (_etfDistIndex) for (const recs of _etfDistIndex.values()) for (const r of recs) {
+    const y = +String(r.pay || r.rd || '').slice(0, 4);
+    if (y && y <= cur) ys.add(y);
+  }
+  return [...ys].filter(y => y <= cur);
+}
+
+// 한 해의 종목별(또는 계좌별) 합계 — 실제 기록 + 자동 추정(같은 종목·월에 실제가 있으면 자동 제외)
+function _divYearAgg(year, byAcc) {
+  const allCodesOrdered = [];
+  for (const rec of dividendRecords) for (const code of divRecCodes(rec)) if (!allCodesOrdered.includes(code)) allCodesOrdered.push(code);
+  const auto = _autoDivMonthly(year);
+  for (const code of auto.keys()) if (!allCodesOrdered.includes(code)) allCodesOrdered.push(code);
+  const agg = new Map();   // key → { name, amt, n, nEst, color }
+  let total = 0;
+  const add = (key, name, amt, color, est) => {
+    if (!amt) return;
+    const e = agg.get(key) || { name, amt: 0, n: 0, nEst: 0, color };
+    e.amt += amt; e.n += 1; if (est) e.nEst += 1; agg.set(key, e); total += amt;
+  };
+  const colorOf = code => { const ci = allCodesOrdered.indexOf(code); return _DIV_COLORS[ci >= 0 ? ci % _DIV_COLORS.length : 0]; };
+  const nameOf = code => holdings.find(h => h.code === code)?.name || code;
+  const manCM = new Set();
+  for (const rec of dividendRecords) {
+    if (rec.year !== year) continue;
+    const isMisc = divRecIsMisc(rec);
+    const codes = divRecCodes(rec);
+    if (isMisc || !codes.length) {
+      if (byAcc) {
+        const accAmounts = isMisc ? (rec.misc?.accounts || {}) : (rec.accounts || {});
+        for (const [aid, v] of Object.entries(accAmounts)) add(aid, null, Number(v) || 0);
+      } else add('__misc__', '기타종목', divRecTotal(rec), '#9ca3af');
+      continue;
+    }
+    for (const code of codes) {
+      const amt = divRecAmount(rec, code);
+      if (amt) manCM.add(code + ':' + rec.month);
+      if (!byAcc) { add(code, nameOf(code), amt, colorOf(code)); continue; }
+      const ps = Number(rec.stocksPerShare?.[code]) || 0;
+      const sh = rec.stocksShares?.[code];
+      if (sh && typeof sh === 'object' && ps > 0) {
+        for (const [aid, q] of Object.entries(sh)) add(aid, null, Math.round(ps * (Number(q) || 0)));
+      } else add('__unc__', null, amt);
+    }
+  }
+  for (const [code, d] of auto) for (const mo of Object.keys(d.byMo)) {
+    if (manCM.has(code + ':' + mo)) continue;
+    const e = d.byMo[mo];
+    if (!byAcc) { add(code, d.name || nameOf(code), e.amt, colorOf(code), true); continue; }
+    const per = Object.entries(e.perAcc || {});
+    if (per.length) for (const [aid, v] of per) add(aid, null, v, null, true);
+    else add('__unc__', null, e.amt, null, true);
+  }
+  return { total, agg };
+}
+
+// ALL·5Y: 연도별 카드 — 종목별(또는 계좌별) 연간 합계(자동 추정 포함). 카드를 누르면 그 해 연도별 보기로
 function renderDivPeriodBreakdown() {
   const wrap = document.getElementById('divMonthlyBreakdown');
   if (!wrap) return;
   const curYear = new Date().getFullYear();
-  let years = [...new Set(dividendRecords.map(r => r.year))].sort((a, b) => b - a);
+  let years = _divPeriodYears().sort((a, b) => b - a);
   if (_divChartPeriod === '5y') years = years.filter(y => y >= curYear - 4);
-  if (!years.length) { wrap.innerHTML = '<div class="div-empty">배당 기록이 없습니다.</div>'; return; }
   const fmtWon = v => Math.round(v).toLocaleString('ko-KR') + ' 원';
-  const allCodesOrdered = [];
-  for (const rec of dividendRecords) for (const code of divRecCodes(rec)) if (!allCodesOrdered.includes(code)) allCodesOrdered.push(code);
   const byAcc = _divBreakdownMode === 'account';
   const accOrder = [...getActiveAccounts().map(a => a.id), '__unc__'];
   const ACC_COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ec4899', '#8b5cf6', '#14b8a6', '#ef4444', '#6366f1'];
 
-  wrap.innerHTML = years.map(y => {
-    const recs = dividendRecords.filter(r => r.year === y);
-    const total = recs.reduce((s, r) => s + divRecTotal(r), 0);
-    const agg = new Map();   // key → { name, amt, n, color, initial }
-    const add = (key, name, amt, color) => {
-      if (!amt) return;
-      const e = agg.get(key) || { name, amt: 0, n: 0, color };
-      e.amt += amt; e.n += 1; agg.set(key, e);
-    };
-    for (const rec of recs) {
-      const isMisc = divRecIsMisc(rec);
-      const codes = divRecCodes(rec);
-      if (byAcc) {
-        if (isMisc || !codes.length) {
-          const accAmounts = isMisc ? (rec.misc?.accounts || {}) : (rec.accounts || {});
-          for (const [aid, v] of Object.entries(accAmounts)) add(aid, null, Number(v) || 0);
-          continue;
-        }
-        for (const code of codes) {
-          const ps = Number(rec.stocksPerShare?.[code]) || 0;
-          const sh = rec.stocksShares?.[code];
-          if (sh && typeof sh === 'object' && ps > 0) {
-            for (const [aid, q] of Object.entries(sh)) add(aid, null, Math.round(ps * (Number(q) || 0)));
-          } else add('__unc__', null, divRecAmount(rec, code));
-        }
-      } else {
-        if (isMisc || !codes.length) { add('__misc__', '기타종목', divRecTotal(rec), '#9ca3af'); continue; }
-        for (const code of codes) {
-          const ci = allCodesOrdered.indexOf(code);
-          add(code, holdings.find(h => h.code === code)?.name || code, divRecAmount(rec, code), _DIV_COLORS[ci >= 0 ? ci % _DIV_COLORS.length : 0]);
-        }
-      }
-    }
+  const cards = years.map(y => {
+    const { total, agg } = _divYearAgg(y, byAcc);
+    if (!(total > 0)) return '';
     const items = [...agg.entries()].map(([k, e]) => {
       if (byAcc) {
         const i = accOrder.indexOf(k);
@@ -14287,19 +14317,21 @@ function renderDivPeriodBreakdown() {
       }
       return { k, ...e };
     }).sort((a, b) => b.amt - a.amt);
+    const estAny = items.some(it => it.nEst > 0);
     const rows = items.map(it => `<div class="div-month-item">
         <div class="div-stock-badge" style="background:${it.color}">${escapeHtml(String(it.name || '').slice(0, 1).toUpperCase())}</div>
         <div class="div-item-info">
           <div class="div-item-name">${escapeHtml(it.name)}</div>
-          <div class="div-item-sub">${it.n}회${!byAcc && it.k !== '__misc__' ? ' · ' + it.k : ''}</div>
+          <div class="div-item-sub">${it.n}회${it.nEst ? ` <span class="div-est-tag">추정 ${it.nEst}</span>` : ''}${!byAcc && it.k !== '__misc__' ? ' · ' + it.k : ''}</div>
         </div>
         <div class="div-item-amount">${fmtWon(it.amt)}</div>
       </div>`).join('');
     return `<div class="div-month-group div-year-group" onclick="openDivYear(${y})" title="${y}년 월별 보기">
-      <div class="div-month-hdr"><span>${y}년</span><span class="div-month-hdr-total">${fmtWon(total)}</span></div>
-      ${rows || '<div class="div-empty">기록 없음</div>'}
+      <div class="div-month-hdr"><span>${y}년${estAny ? ' <small class="div-est-note">자동 추정 포함</small>' : ''}</span><span class="div-month-hdr-total">${fmtWon(total)}</span></div>
+      ${rows}
     </div>`;
   }).join('');
+  wrap.innerHTML = cards || '<div class="div-empty">배당 기록이 없습니다.</div>';
 }
 function openDivYear(y) {
   _divSelectedYear = y;
