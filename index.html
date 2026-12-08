@@ -29,7 +29,7 @@
 </style>
 <script>try{var _fs=(JSON.parse(localStorage.getItem('pension_app_settings_v1')||'{}')||{}).fontScale;if(_fs==='s'||_fs==='l')document.documentElement.classList.add('fs-'+_fs);}catch(e){}</script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" crossorigin="anonymous"></script>
-<script src="js/chart-bottom-tip.js?v=0.841"></script>
+<script src="js/chart-bottom-tip.js?v=0.842"></script>
 <script>
 // Chart.js 가 로드 실패해도 페이지가 깨지지 않도록 가드
 window.__chartJsCDN = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js';
@@ -1207,6 +1207,36 @@ registerMobileTooltipDismiss();
     transition: all 0.15s;
   }
   .div-toggle-btn.active { background: var(--primary); border-color: var(--primary); color: #fff; }
+  /* ── 배당기록 카드형 ── */
+  .div-hero { background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 10px 16px 14px;
+    margin-bottom: 12px; box-shadow: 0 1px 3px rgba(15,23,42,0.05); }
+  .div-hero:has(> .div-year-summary[style*="none"]) { display: none; }
+  .div-hero .div-year-bar { justify-content: center; margin: 0 0 6px; }
+  .div-hero .div-yr-nav { border: none; background: #f1f5f9; }
+  .div-hero-lbl { font-size:var(--f12,12px); color: #64748b; font-weight: 600; }
+  .div-hero .div-year-summary { margin: 0; }
+  .div-hero .div-year-total { font-size:var(--f28,28px); font-weight: 800; color: #0f172a; font-variant-numeric: tabular-nums; }
+  .div-hero .div-year-total small { font-size: 0.6em; font-weight: 600; color: #475569; margin-left: 2px; }
+  .div-yield-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+  .div-yield-tiles > div { background: #f8fafc; border-radius: 12px; padding: 9px 12px; margin: 0; color: #64748b; display: flex; flex-direction: column; }
+  .div-yield-tiles .dy-l { font-size:var(--f11-5,11.5px); }
+  .div-yield-tiles b { font-size:var(--f18,18px); font-weight: 800; color: #0f172a; margin-top: 1px; font-variant-numeric: tabular-nums; }
+  .div-yield-tiles .div-yield-basis { font-size:var(--f11,11px); color: #94a3b8; opacity: 1; }
+  .div-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 12px; box-shadow: 0 1px 3px rgba(15,23,42,0.05); }
+  .div-breakdown-toggle { flex-wrap: wrap; }
+  .div-toggle-btn { border-color: #e2e8f0; background: #fff; color: #475569; }
+  .div-toggle-btn.active { background: #0f172a; border-color: #0f172a; color: #fff; }
+  #divMonthlyBreakdown .div-month-group { background: #fff; border: 1px solid #e2e8f0;
+    border-radius: 14px; padding: 2px 14px 4px; margin-bottom: 10px; box-shadow: 0 1px 2px rgba(15,23,42,0.04); }
+  #divMonthlyBreakdown .div-month-hdr { border-bottom: 1px solid #f1f5f9; padding: 12px 0 8px; font-size:var(--f15,15px); }
+  #divMonthlyBreakdown .div-month-hdr-total { color: #0f172a; font-weight: 800; }
+  #divMonthlyBreakdown .div-month-item { border-bottom-color: #f1f5f9; }
+  #divMonthlyBreakdown .div-item-amount { color: #0f172a; font-size:var(--f14,14px); }
+  /* 종목명은 한 줄 전체, 월배당·비과세 같은 뱃지는 그 아래 줄로 (이름이 'T…'로 잘리지 않게) */
+  #divMonthlyBreakdown .div-item-name { flex-wrap: wrap; row-gap: 3px; }
+  #divMonthlyBreakdown .div-item-name > .din-txt { flex-basis: 100%; }
+  #divMonthlyBreakdown .div-month-item { gap: 8px; }
+  #divDonutWrap { background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 12px; margin-bottom: 10px; }
 
   /* 연간 배당 달력 매트릭스 (월×종목/계좌) */
   .div-matrix-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; margin-top: 4px; }
@@ -4458,20 +4488,25 @@ registerMobileTooltipDismiss();
         <button class="rec-period-btn active" data-period="year" onclick="setDivChartPeriod('year')">연도별</button>
       </div>
 
-      <!-- 연도 선택 + 연간 요약 -->
+      <!-- 연도 선택 + 연간 요약 (큰 숫자 카드) -->
+      <div class="div-hero">
       <div class="div-year-bar">
         <button class="div-yr-nav" onclick="changeDivYear(-1)">‹</button>
         <span id="divYearLabel" class="div-yr-label">--년</span>
         <button class="div-yr-nav" onclick="changeDivYear(1)">›</button>
       </div>
       <div class="div-year-summary">
+        <div class="div-hero-lbl">연간 배당금</div>
         <div class="div-year-total" id="divYearTotal">0 원</div>
-        <div class="div-year-yield" id="divYearYield">투자배당률 --%</div>
-        <div class="div-year-yield2" id="divYearYield2">시가배당률 --%</div>
+        <div class="div-yield-tiles">
+          <div class="div-year-yield" id="divYearYield">투자배당률 --%</div>
+          <div class="div-year-yield2" id="divYearYield2">시가배당률 --%</div>
+        </div>
+      </div>
       </div>
 
       <!-- 월별 막대 차트 (12개월) -->
-      <div id="divMonthlyChartWrap" style="margin-bottom:16px">
+      <div id="divMonthlyChartWrap" class="div-card" style="margin-bottom:12px">
         <div style="position:relative;height:140px"><canvas id="divMonthlyChart"></canvas></div>
         <div id="divMonthlyChartEmpty" style="display:none;text-align:center;color:var(--muted);font-size:var(--f12,12px);padding:20px 0">해당 연도에 배당 기록이 없습니다</div>
       </div>
@@ -4675,7 +4710,7 @@ InputUX.ageProvider = function () {
   }
 })();
 
-const APP_VERSION = 'MyGP v0.841';
+const APP_VERSION = 'MyGP v0.842';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -12812,7 +12847,7 @@ function renderDivYearView() {
   const yearRecs = dividendRecords.filter(r => r.year === _divSelectedYear);
   const yearTotal = _mergedDivMonthly(_divSelectedYear).grand;  // 통합(실제+자동)
   const totalEl = document.getElementById('divYearTotal');
-  if (totalEl) totalEl.textContent = Math.round(yearTotal).toLocaleString('ko-KR') + ' 원';
+  if (totalEl) totalEl.innerHTML = Math.round(yearTotal).toLocaleString('ko-KR') + '<small>원</small>';
 
   const yieldEl = document.getElementById('divYearYield');
   const yield2El = document.getElementById('divYearYield2');
@@ -12826,10 +12861,10 @@ function renderDivYearView() {
       .filter(t => activeIds.has(t.accId) && typeof t.date === 'string' && t.date <= prevYearEndDate)
       .reduce((s, t) => s + (Number(t.amount) || 0), 0);
     if (prevYearPrincipal > 0 && yearTotal > 0) {
-      yieldEl.innerHTML = '투자배당률 ' + (yearTotal / prevYearPrincipal * 100).toFixed(2) + '%'
-        + ' <span class="div-yield-basis">(원금 ' + prevYearPrincipal.toLocaleString('ko-KR') + '원)</span>';
+      yieldEl.innerHTML = '<span class="dy-l">투자배당률</span><b>' + (yearTotal / prevYearPrincipal * 100).toFixed(2) + '%</b>'
+        + '<span class="div-yield-basis" title="원금 ' + prevYearPrincipal.toLocaleString('ko-KR') + '원">원금 ' + wonShort(prevYearPrincipal) + ' 기준</span>';
     } else {
-      yieldEl.textContent = '투자배당률 --%';
+      yieldEl.innerHTML = '<span class="dy-l">투자배당률</span><b>--%</b>';
     }
   }
 
@@ -12839,10 +12874,10 @@ function renderDivYearView() {
     let evalVal = getGroupYearEndWon(activeAccIds, _divSelectedYear);
     if (!evalVal || evalVal <= 0) evalVal = calcDivPortfolioValue();
     if (evalVal > 0 && yearTotal > 0) {
-      yield2El.innerHTML = '시가배당률 ' + (yearTotal / evalVal * 100).toFixed(2) + '%'
-        + ' <span class="div-yield-basis">(평가 ' + evalVal.toLocaleString('ko-KR') + '원)</span>';
+      yield2El.innerHTML = '<span class="dy-l">시가배당률</span><b>' + (yearTotal / evalVal * 100).toFixed(2) + '%</b>'
+        + '<span class="div-yield-basis" title="평가 ' + evalVal.toLocaleString('ko-KR') + '원">평가 ' + wonShort(evalVal) + ' 기준</span>';
     } else {
-      yield2El.textContent = '시가배당률 --%';
+      yield2El.innerHTML = '<span class="dy-l">시가배당률</span><b>--%</b>';
     }
   }
 
