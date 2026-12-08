@@ -29,7 +29,7 @@
 </style>
 <script>try{var _fs=(JSON.parse(localStorage.getItem('pension_app_settings_v1')||'{}')||{}).fontScale;if(_fs==='s'||_fs==='l')document.documentElement.classList.add('fs-'+_fs);}catch(e){}</script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" crossorigin="anonymous"></script>
-<script src="js/chart-bottom-tip.js?v=0.868"></script>
+<script src="js/chart-bottom-tip.js?v=0.869"></script>
 <script>
 // Chart.js 가 로드 실패해도 페이지가 깨지지 않도록 가드
 window.__chartJsCDN = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js';
@@ -4930,7 +4930,7 @@ InputUX.ageProvider = function () {
   }
 })();
 
-const APP_VERSION = 'MyGP v0.868';
+const APP_VERSION = 'MyGP v0.869';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -11089,20 +11089,16 @@ function renderPrincipalTable() {
 
 // Year-end evaluation (원) for an account group from monthlyRecords
 // 계좌의 투영 시작값(원): 가장 최근 계좌기록에 그 계좌 칸이 있으면 그 값(0 포함 — 비운 계좌)을 쓴다.
-// 칸 자체가 없을 때(기록 뒤에 새로 켠 계좌 등)만 현재 포트폴리오 → 그 계좌의 마지막 기록 순으로 찾는다.
-// 연간계획 표와 인출계획 초기 잔액이 같은 값을 쓰도록 공용.
+// 칸 자체가 없을 때(기록 뒤에 새로 켠 계좌 등)는 현재 포트폴리오 평가액(종목+현금).
+// ※ 예전 기록의 값은 쓰지 않는다 — 지난 기록(다시 시작하기 전 데이터 등)의 잔고가 되살아나는 문제.
+// 연간계획 표·그래프와 인출계획 초기 잔액이 같은 값을 쓰도록 공용.
 function _accLatestBaseWon(accId) {
   if (monthlyRecords.length) {
     const last = [...monthlyRecords].sort((a, b) =>
       b.year - a.year || b.month - a.month || (b.day || 0) - (a.day || 0) || (String(b.id) > String(a.id) ? -1 : 1))[0];
     if (last.accounts && Object.prototype.hasOwnProperty.call(last.accounts, accId)) return Number(last.accounts[accId]) || 0;
   }
-  const cv = computeAccountValue(accId);
-  if (cv > 0) return cv;
-  const accRec = [...monthlyRecords]
-    .filter(r => Number(r.accounts?.[accId]) > 0)
-    .sort((a, b) => b.year - a.year || b.month - a.month || (b.day || 0) - (a.day || 0))[0];
-  return accRec ? Number(accRec.accounts[accId]) || 0 : 0;
+  return Math.max(0, computeAccountValue(accId));
 }
 function getGroupYearEndWon(accIds, year) {
   const recs = monthlyRecords.filter(r => r.year === year);
