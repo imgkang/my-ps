@@ -95,6 +95,11 @@
   .acc-tg:disabled { cursor:default; opacity:.85; }
   .acc-tg small { font-size:.6rem; color:var(--muted); }
   .acc-del { flex:0 0 auto; background:none; border:1px solid var(--red); color:var(--red); border-radius:6px; padding:4px 8px; font-size:.7rem; cursor:pointer; }
+  .lr-tbl { width:100%; border-collapse:collapse; font-size:.8rem; }
+  .lr-tbl th, .lr-tbl td { padding:7px 4px; border-bottom:1px solid var(--border); text-align:center; }
+  .lr-tbl th:first-child, .lr-tbl td:first-child { text-align:left; }
+  .lr-tbl th { color:var(--muted); font-weight:600; font-size:.7rem; }
+  .lr-tbl input { width:54px; padding:5px 6px; border-radius:6px; border:1px solid var(--border); background:transparent; color:inherit; text-align:right; font-size:.85rem; }
   .tf-row { display:flex; align-items:center; gap:8px; padding:9px 0; border-bottom:1px solid var(--border); }
   .tf-row:last-of-type { border-bottom:0; }
   .tf-btn { flex:0 0 auto; background:none; border:1px solid var(--border); color:var(--text); border-radius:6px; padding:6px 10px; font-size:.75rem; cursor:pointer; }
@@ -258,6 +263,15 @@
         <div class="metric-hint">건</div>
       </div>
     </div>
+  </div>
+
+  <!-- 사용 수준 승급 추천 기준 -->
+  <div class="card">
+    <div class="card-title">사용 수준 승급 추천 기준</div>
+    <div id="lvlRulesBox"><div class="status-sub">불러오는 중...</div></div>
+    <button class="btn btn-refresh" style="margin:10px 0 0" onclick="saveLevelRules()">기준 저장</button>
+    <div class="section-note">항목을 모두 채우면 앱 상단에 '다음 단계로 올릴까요?' 배너가 뜹니다. <b>0 = 그 항목은 보지 않음</b>.
+      원금기록은 직접 기록한 건수(적립계획 자동분 제외), 거래는 포트폴리오 매수·매도 기록 수. 저장하면 다음에 앱을 열 때부터 적용.</div>
   </div>
 
   <!-- 계정 관리: MyPM 허용목록 + 가족여행 앱 멤버 -->
@@ -459,6 +473,7 @@ async function loadStatus() {
       loadLogs().then(() => progressTick('로그 ✓')).catch(() => progressTick('로그 실패')),
       loadDerived().then(() => progressTick('파생상태 ✓')).catch(() => progressTick('파생상태 실패')),
       loadEngagement().catch(() => {}),
+      loadLevelRules().catch(() => {}),
       loadAllowlist().then(() => progressTick('계정 ✓')).catch(() => progressTick('계정 실패')),
       loadTripFiles().then(() => progressTick('여행 파일 ✓')).catch(() => progressTick('여행 파일 실패')),
       loadTripChat().then(() => progressTick('여행 채팅 ✓')).catch(() => progressTick('여행 채팅 실패')),
@@ -539,6 +554,38 @@ async function loadEngagement() {
   } catch (e) {
     box.innerHTML = '<div class="status-sub">조회 중 오류</div>';
   }
+}
+
+// ── 사용 수준 승급 추천 기준 ──
+const LR_FIELDS = [['deposits','원금기록'],['plans','적립계획'],['scenarios','인출 시나리오'],['trades','포트폴리오 거래']];
+const LR_ROWS = [['2','입문 → 적응'],['3','적응 → 숙련']];
+async function loadLevelRules() {
+  const box = document.getElementById('lvlRulesBox');
+  try {
+    const res = await fetch(`${getBase()}/api/admin/level-rules?token=${encodeURIComponent(token)}`, { cache: 'no-store' });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const { rules } = await res.json();
+    box.innerHTML = `<table class="lr-tbl"><thead><tr><th>단계</th>${LR_FIELDS.map(f => `<th>${f[1]}</th>`).join('')}</tr></thead><tbody>`
+      + LR_ROWS.map(([lv, nm]) => `<tr><td>${nm}</td>${LR_FIELDS.map(([k]) =>
+          `<td><input type="number" min="0" max="9999" inputmode="numeric" id="lr_${lv}_${k}" value="${Number(rules?.[lv]?.[k]) || 0}"></td>`).join('')}</tr>`).join('')
+      + `</tbody></table>`;
+  } catch (e) {
+    box.innerHTML = '<div class="status-sub">불러오기 실패</div>';
+  }
+}
+async function saveLevelRules() {
+  const rules = {};
+  for (const [lv] of LR_ROWS) {
+    rules[lv] = {};
+    for (const [k] of LR_FIELDS) rules[lv][k] = Math.max(0, Math.floor(Number(document.getElementById(`lr_${lv}_${k}`)?.value) || 0));
+  }
+  try {
+    const res = await fetch(`${getBase()}/api/admin/level-rules?token=${encodeURIComponent(token)}`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rules }) });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    showToast('승급 추천 기준을 저장했습니다');
+    loadLevelRules();
+  } catch (e) { showToast('저장 실패: ' + e.message); }
 }
 
 // ── 계정 관리 (MyPM 허용목록 + 여행앱 멤버) ──

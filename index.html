@@ -29,7 +29,7 @@
 </style>
 <script>try{var _fs=(JSON.parse(localStorage.getItem('pension_app_settings_v1')||'{}')||{}).fontScale;if(_fs==='s'||_fs==='l')document.documentElement.classList.add('fs-'+_fs);}catch(e){}</script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" crossorigin="anonymous"></script>
-<script src="js/chart-bottom-tip.js?v=0.847"></script>
+<script src="js/chart-bottom-tip.js?v=0.849"></script>
 <script>
 // Chart.js 가 로드 실패해도 페이지가 깨지지 않도록 가드
 window.__chartJsCDN = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js';
@@ -1626,7 +1626,8 @@ registerMobileTooltipDismiss();
   /* 자동 승급 추천 배너 */
   .lvl-suggest-banner { display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
     background: linear-gradient(135deg,#eef2ff,#ecfdf5); border: 1px solid #c7d2fe; border-radius: 12px;
-    padding: 11px 13px; margin: 0 0 14px; }
+    padding: 11px 13px; margin: 0 auto 14px; max-width: 1200px; }
+
   .lvl-suggest-banner .lsb-text { flex: 1; min-width: 160px; font-size:var(--f13,13px); color: var(--text); line-height: 1.5; }
   .lvl-suggest-banner .lsb-actions { display: flex; gap: 6px; }
   .lvl-suggest-banner button { padding: 7px 12px; border-radius: 8px; font-size:var(--f13,13px); font-weight: 600;
@@ -2179,10 +2180,12 @@ registerMobileTooltipDismiss();
     </button>
   </header>
 
+  <!-- 자동 승급 추천 배너 (조건 충족 시 JS가 표시 — 모든 탭 위) -->
+  <div class="lvl-suggest-banner" id="levelSuggestBanner" style="display:none"></div>
+
   <div id="panel-portfolio" class="tab-panel active">
 
   <!-- 자동 승급 추천 배너 (조건 충족 시 JS가 표시) -->
-  <div class="lvl-suggest-banner" id="levelSuggestBanner" style="display:none"></div>
 
   <span id="statusText" style="display:none"></span>
   <div id="holdingsContainer">
@@ -4770,7 +4773,7 @@ InputUX.ageProvider = function () {
   }
 })();
 
-const APP_VERSION = 'MyGP v0.847';
+const APP_VERSION = 'MyGP v0.849';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -5155,6 +5158,7 @@ document.addEventListener('DOMContentLoaded', () => {
   applyNavVisibility();
   recordVisitDay();
   applyUserLevel();          // body.lvl-N 적용 + 자동추천 배너 평가
+  fetchLevelRules();         // 승급 추천 기준(관리자 설정) 받아오기
   if (window.EngageTracker) EngageTracker.init();  // 능동 참여도 수집 시작
   renderTestModeBar();       // 🧪 테스트 모드 표시줄
   maybeShowOnboarding();     // 신규 설치 시 수준 선택 1회
@@ -5196,6 +5200,7 @@ function switchTab(name) {
     if (btn)   btn.classList.toggle('active',   t === name);
   });
   if (window.EngageTracker) EngageTracker.nav('tab:' + name);
+  if (!window._lvlSuggestShown && typeof refreshLevelSuggestBanner === 'function') { try { refreshLevelSuggestBanner(); } catch (_) {} }
 }
 
 // ===== 계좌 정의 (8개) =====
@@ -17626,23 +17631,45 @@ function recordVisitDay() {
   if (!p.visitDays.includes(t)) { p.visitDays.push(t); _saveLevelProgress(p); }
   return p;
 }
-// 다음 수준 추천 자격 판정 (보수적). 충족하면 추천 대상 수준(현재+1) 반환, 없으면 0
+// 승급 추천 기준 — 관리자 화면(admin.html)에서 설정, 앱 시작 시 서버에서 받아 캐시. 0 = 그 항목은 보지 않음
+//   입문→적응: 원금기록 횟수 · 계좌 적립계획 수 · 인출계획 시나리오 저장 수
+//   적응→숙련: 포트폴리오 거래 횟수
+const LEVEL_RULES_CACHE_KEY = 'mypm_level_rules_v1';
+const LEVEL_SUGGEST_DEFAULTS = {
+  2: { deposits: 3, plans: 1, scenarios: 1, trades: 0 },
+  3: { deposits: 0, plans: 0, scenarios: 0, trades: 5 },
+};
+function _levelRules() {
+  let c = null;
+  try { c = JSON.parse(localStorage.getItem(LEVEL_RULES_CACHE_KEY) || 'null'); } catch (_) {}
+  return { 2: { ...LEVEL_SUGGEST_DEFAULTS[2], ...(c?.['2'] || {}) }, 3: { ...LEVEL_SUGGEST_DEFAULTS[3], ...(c?.['3'] || {}) } };
+}
+async function fetchLevelRules() {
+  try {
+    const r = await MyPMApi.request('/api/level-rules');
+    if (r?.data?.rules) {
+      localStorage.setItem(LEVEL_RULES_CACHE_KEY, JSON.stringify(r.data.rules));
+      if (!window._lvlSuggestShown) refreshLevelSuggestBanner();
+    }
+  } catch (_) {}   // 오프라인·미설정이면 캐시/기본값 사용
+}
+function _levelSuggestSignals() {
+  const txs = (typeof depositData !== 'undefined' && Array.isArray(depositData?.transactions)) ? depositData.transactions : [];
+  const deposits  = txs.filter(t => !t.autoFromPlan).length;   // 자동(계획) 생성분 제외, 직접 기록한 원금
+  const plans     = (typeof annualPlan !== 'undefined' ? (annualPlan.monthlyPlans || []) : []).filter(p => (p.monthlyAmt || 0) > 0).length;
+  let scenarios = 0;
+  try { scenarios = loadWdScenarios().length; } catch (_) {}
+  const trades    = (typeof tradeRecords !== 'undefined' && Array.isArray(tradeRecords)) ? tradeRecords.length : 0;
+  return { deposits, plans, scenarios, trades };
+}
+// 다음 수준 추천 자격 판정. 충족하면 추천 대상 수준(현재+1) 반환, 없으면 0
 function _eligibleSuggestLevel() {
   const cur = getUserLevel();
   if (cur >= 3) return 0;
-  const p = _loadLevelProgress();
-  const days = (p.visitDays || []).length;
-  // 기존 데이터 신호 (모듈 로드 시 채워지는 전역 사용)
-  const len = (v) => (Array.isArray(v) ? v.length : 0);
-  const holdingCount = (typeof holdings !== 'undefined')      ? len(holdings)       : 0;
-  const tradeCount   = (typeof tradeRecords !== 'undefined')  ? len(tradeRecords)   : 0;
-  const monthlyCount = (typeof monthlyRecords !== 'undefined')? len(monthlyRecords) : 0;
-  if (cur === 1) {
-    if (days >= 7 && holdingCount >= 1 && tradeCount >= 3) return 2;
-  } else if (cur === 2) {
-    if (monthlyCount >= 3 && days >= 21) return 3;
-  }
-  return 0;
+  const r = _levelRules()[cur + 1], g = _levelSuggestSignals();
+  const keys = ['deposits', 'plans', 'scenarios', 'trades'].filter(k => (Number(r[k]) || 0) > 0);
+  if (!keys.length) return 0;   // 기준이 모두 0 이면 추천 안 함
+  return keys.every(k => g[k] >= Number(r[k])) ? cur + 1 : 0;
 }
 function refreshLevelSuggestBanner() {
   const wrap = document.getElementById('levelSuggestBanner');
@@ -17652,7 +17679,7 @@ function refreshLevelSuggestBanner() {
   const snoozed = p.snoozeUntil && _todayStr() < p.snoozeUntil;
   // 세션당 1회만, 스누즈 중이면 숨김
   if (!target || snoozed || window._lvlSuggestShown) { wrap.style.display = 'none'; return; }
-  const feat = target === 2 ? '배당·계좌기록·연간계획' : '인출계획 등 전체 기능';
+  const feat = target === 2 ? '포트폴리오·배당기록·계좌기록' : '미국주식·국장 등 전체 기능';
   wrap.innerHTML =
     '<div class="lsb-text">잘 하고 계세요! 이제 <b>' + feat + '</b>을(를) 써볼 준비가 된 것 같아요. ' +
     '다음 단계로 올려드릴까요?</div>' +
