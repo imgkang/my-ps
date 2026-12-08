@@ -19,7 +19,7 @@
 <script>try{if(new URLSearchParams(location.search).get('openSettings')==='1')document.documentElement.classList.add('cfg-direct');}catch(e){}</script>
 <style>html.cfg-direct::before{content:'';position:fixed;inset:0;background:#fff;z-index:999;pointer-events:none}</style>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" crossorigin="anonymous"></script>
-<script src="js/chart-bottom-tip.js?v=0.834"></script>
+<script src="js/chart-bottom-tip.js?v=0.835"></script>
 <script>
 // Chart.js 가 로드 실패해도 페이지가 깨지지 않도록 가드
 window.__chartJsCDN = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js';
@@ -4189,7 +4189,7 @@ registerMobileTooltipDismiss();
   .wdc-ep { display:flex; flex-wrap:wrap; align-items:center; gap:4px 6px; padding:6px 0; border-top:1px dashed #dbeafe; }
   .wdc-ep:first-of-type { border-top:none; }
   .wdc-edit input.wdc-in { width:50px; padding:3px 5px; border:1px solid #cbd5e1; border-radius:4px; font-size:12px; }
-  .wdc-edit input.wdc-in.y { width:46px; }
+  .wdc-edit input.wdc-in.y { width:58px; }
   .wdc-edit select.wdc-ed-sel { width:auto; padding:3px 4px; border:1px solid #93c5fd; border-radius:4px; font-size:12px; background:#fff; color:#1e40af; }
   .wdc-at { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:0 0 8px; font-size:12px; color:#475569; }
   .wdc-at input { width:50px; padding:3px 5px; border:1px solid #cbd5e1; border-radius:4px; font-size:12px; }
@@ -4605,7 +4605,7 @@ InputUX.ageProvider = function () {
   }
 })();
 
-const APP_VERSION = 'MyGP v0.834';
+const APP_VERSION = 'MyGP v0.835';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -17924,12 +17924,16 @@ function renderWdPeriodCard(idx, period, hasWife, endYr) {
 
 function insertWdPeriod(insertIdx) {
   if (document.getElementById('wdP0_start')) wdPlan.periods = readWdPeriodsFromForm();
-  const periods = wdPlan.periods || [];
+  wdPlan.periods = _wdInsertPeriodAt(wdPlan.periods || [], insertIdx);
+  renderWdPeriods();
+  renderQuickPeriods();
+}
+// 구간 삽입 공통: 시작연도만 규칙대로, 나머지 값은 바로 옆(앞 구간, 없으면 뒤 구간) 구간을 그대로 복사
+function _wdInsertPeriodAt(periods, insertIdx) {
   const cy = new Date().getFullYear();
   const prevP = periods[insertIdx - 1];
   const nextP = periods[insertIdx];
   const newStart = prevP ? prevP.startYear + 1 : Math.max(cy + 2, (nextP?.startYear || cy+3) - 1);
-  // 시작연도만 규칙대로, 나머지 값은 바로 옆(앞 구간, 없으면 뒤 구간) 구간을 그대로 복사
   const src = prevP || nextP;
   const np = src ? JSON.parse(JSON.stringify(src))
     : { type: 'fixed', totalAmount: 1000, wifeAmount: 333, myAmount: 667, wifeContrib: 'fixed', wifeRatio: 50, pct: 4, _v2: true };
@@ -17937,9 +17941,7 @@ function insertWdPeriod(insertIdx) {
   np.startYear = newStart;
   np.publicPensionMode = _wdPensionMode();
   periods.splice(insertIdx, 0, np);
-  wdPlan.periods = periods;
-  renderWdPeriods();
-  renderQuickPeriods();
+  return periods;
 }
 function addWdPeriod() { insertWdPeriod((wdPlan.periods||[]).length); }
 
@@ -19499,13 +19501,22 @@ function _wdcRenderEdit() {
   const endYr = wdMaxYear(by);
   const sel = (i, f, cur, list) => `<select class="wdc-ed-sel" onchange="wdcEditSet(${i},'${f}',this.value)">${list.map(([v, l]) => `<option value="${v}"${v === cur ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
   const inp = (i, f, v, cls = '') => `<input class="wdc-in ${cls}" type="text" inputmode="decimal" value="${v ?? ''}" onchange="wdcEditSet(${i},'${f}',this.value)">`;
-  const rows = (wdPlan.periods || []).map((p, i) => {
+  // 연도 입력: 인출계획 편집창과 같은 휠 피커(연도·나이 함께 표시)
+  const yInp = (i, f, v, min) => `<input class="wdc-in y" type="text" inputmode="numeric" data-iux-year data-iux-year-base="${by}" min="${min}" max="2100" value="${v || ''}" onchange="wdcEditSet(${i},'${f}',this.value)">`;
+  const insBtn = i => `<div style="text-align:center;margin:2px 0"><button onclick="wdcEditInsert(${i})" style="font-size:10px;padding:1px 8px;border:1px dashed #94a3b8;border-radius:3px;background:transparent;color:#64748b;cursor:pointer">+ 여기에 구간삽입</button></div>`;
+  const ps = wdPlan.periods || [];
+  const rows = insBtn(0) + ps.map((p, i) => {
     const t = p.type || 'fixed';
-    let h = `<div class="wdc-ep"><b style="color:#334155">구간${i + 1}</b>${inp(i, 'startYear', p.startYear, 'y')}년~ `
+    const pEnd = ps[i + 1]?.startYear ? ps[i + 1].startYear - 1 : endYr;
+    const hint = i === 0 ? _minStartHint() : '';
+    let h = `<div class="wdc-ep"><b style="color:#334155">구간${i + 1}</b>${yInp(i, 'startYear', p.startYear, i === 0 ? (getMinPeriodStartYear() || 2000) : 2000)}년
+      <span style="color:var(--muted)">(~${pEnd}년)</span>${hint ? `<span style="font-size:10px;color:var(--muted)">· ${hint}</span>` : ''}
+      <button onclick="wdcEditRemove(${i})" style="margin-left:auto;padding:2px 6px;font-size:11px;background:#fee2e2;border:1px solid #fca5a5;border-radius:4px;cursor:pointer;color:#dc2626">삭제</button>
+      <span style="flex-basis:100%;height:0"></span>`
       + sel(i, 'type', t, [['fixed', '고정가치(세후)'], ['nominal', '고정금액(명목·세전)'], ['drain', '소진 최대'], ['pct', '인출율']]);
     if (t === 'fixed' || t === 'nominal') h += ` 월 ${inp(i, 'totalAmount', p.totalAmount || 0)}만`;
     else if (t === 'pct') h += ` 잔액의 ${inp(i, 'pct', p.pct || 4)}%`;
-    else h += ` ${inp(i, 'drainYear', p.drainYear || endYr, 'y')}년까지 소진`;
+    else h += ` ${yInp(i, 'drainYear', p.drainYear || endYr, p.startYear || 2025)}년까지 소진`;
     if (hasWife && t !== 'pct') {
       const c = p.wifeContrib || 'fixed';
       const sv = p.splitValType || (t === 'nominal' ? 'nominal' : 'pv');
@@ -19515,35 +19526,23 @@ function _wdcRenderEdit() {
       if (c === 'fixed') h += ` ${wt} ${inp(i, 'wifeAmount', p.wifeAmount || 0)}만/월 ${svSel}`;
       else if (c === 'topup') h += ` 본인 ${inp(i, 'myAmount', p.myAmount || 0)}만/월 ${svSel}`;
       else if (c === 'ratio') h += ` ${wt} ${inp(i, 'wifeRatio', p.wifeRatio ?? 50)}%`;
-      else h += ` ${inp(i, 'wifeDrainYear', p.wifeDrainYear || endYr, 'y')}년까지 소진`;
+      else h += ` ${yInp(i, 'wifeDrainYear', p.wifeDrainYear || endYr, p.startYear || 2025)}년까지 소진`;
     }
-    return h + '</div>';
+    return h + '</div>' + insBtn(i + 1);
   }).join('');
   const common = `<div class="wdc-ep"><span>수익률 ${inp(-1, 'returnRate', wdPlan.returnRate)}%</span><span>물가 ${inp(-1, 'inflation', wdPlan.inflation)}%</span></div>`;
   box.innerHTML = `<div class="wdc-edit">${head}${rows}${common}
     <div style="font-size:10.5px;color:#94a3b8;margin-top:4px">바꾸면 '현재 설정'에 바로 반영돼 다시 비교합니다 (원래 시나리오는 그대로 — 저장하려면 시나리오 저장)</div></div>`;
 }
-function wdcEditSet(i, f, raw) {
-  const num = Number(String(raw).replace(/[^\d.\-]/g, ''));
+function _wdcEditCommit(fn) {
   // 비교 계산이 전역 설정을 잠시 바꾸므로, 수정도 같은 줄(queue)에서 계산 사이에 적용
   _wdcQueue = _wdcQueue.then(() => {
-    if (i < 0) {
-      if (isFinite(num) && num >= 0) wdPlan[f] = num;
-    } else {
-      const p = (wdPlan.periods || [])[i];
-      if (!p) return;
-      if (['type', 'wifeContrib', 'splitValType'].includes(f)) p[f] = raw;
-      else if (isFinite(num) && num >= 0) p[f] = f === 'startYear' || /DrainYear|drainYear/.test(f) ? Math.round(num) : num;
-      if (f === 'type' || f === 'wifeContrib') delete p._drainState;
-      if (f === 'type' && raw === 'nominal' && !p.splitValType) p.splitValType = 'nominal';
-      if (f === 'startYear') wdPlan.periods.sort((a, b) => (a.startYear || 0) - (b.startYear || 0));
-      const st = Math.min(...wdPlan.periods.map(x => x.startYear || Infinity));
-      if (isFinite(st)) wdPlan.startYear = st;
-    }
+    if (fn() === false) return;
+    const st = Math.min(...(wdPlan.periods || []).map(x => x.startYear || Infinity));
+    if (isFinite(st)) wdPlan.startYear = st;
     saveWdPlan();
     _wdcEdited = true;
     if (_wdSelectedScenIdx != null) {
-      // 열린 시나리오를 바꿨으므로 '수정됨' → 맨 왼쪽은 현재 설정, 원래 시나리오를 옆에 둔다
       const base = String(_wdSelectedScenIdx);
       _wdSelectedScenIdx = null;
       _wdcSel[0] = 'cur';
@@ -19554,6 +19553,42 @@ function wdcEditSet(i, f, raw) {
     _wdcRenderPick(); _wdcRenderEdit();
     clearTimeout(_wdcEditTimer);
     _wdcEditTimer = setTimeout(runWdCompare, 250);
+  });
+}
+function wdcEditInsert(idx) {
+  _wdcEditCommit(() => { wdPlan.periods = _wdInsertPeriodAt(wdPlan.periods || [], idx); });
+}
+function wdcEditRemove(idx) {
+  if ((wdPlan.periods || []).length <= 1) { alert('구간은 최소 1개가 있어야 합니다.'); return; }
+  if (!confirm(`구간 ${idx + 1}을(를) 삭제하시겠습니까?`)) return;
+  _wdcEditCommit(() => { wdPlan.periods.splice(idx, 1); });
+}
+function wdcEditSet(i, f, raw) {
+  const num = Number(String(raw).replace(/[^\d.\-]/g, ''));
+  if (f === 'startYear') {
+    // 인출계획 편집창과 같은 규칙: 4자리 미만은 무시, 구간1은 본인/아내 중 한 명이 55세 이상
+    if (String(raw).trim().length < 4) { _wdcRenderEdit(); return; }
+    if (i === 0) {
+      const minYr = getMinPeriodStartYear();
+      if (minYr && num < minYr) {
+        alert(`구간1 시작연도는 본인/아내 중 한 명이 55세 이상이어야 합니다.\n최소 ${minYr}년 부터 가능합니다.`);
+        _wdcRenderEdit(); return;
+      }
+    }
+  }
+  // 비교 계산이 전역 설정을 잠시 바꾸므로, 수정도 같은 줄(queue)에서 계산 사이에 적용
+  _wdcEditCommit(() => {
+    if (i < 0) {
+      if (isFinite(num) && num >= 0) wdPlan[f] = num;
+      return;
+    }
+    const p = (wdPlan.periods || [])[i];
+    if (!p) return false;
+    if (['type', 'wifeContrib', 'splitValType'].includes(f)) p[f] = raw;
+    else if (isFinite(num) && num >= 0) p[f] = f === 'startYear' || /DrainYear|drainYear/.test(f) ? Math.round(num) : num;
+    if (f === 'type' || f === 'wifeContrib') delete p._drainState;
+    if (f === 'type' && raw === 'nominal' && !p.splitValType) p.splitValType = 'nominal';
+    if (f === 'startYear') wdPlan.periods.sort((a, b) => (a.startYear || 0) - (b.startYear || 0));
   });
 }
 function _wdcRenderPick() {
