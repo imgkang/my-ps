@@ -29,7 +29,7 @@
 </style>
 <script>try{var _fs=(JSON.parse(localStorage.getItem('pension_app_settings_v1')||'{}')||{}).fontScale;if(_fs==='s'||_fs==='l')document.documentElement.classList.add('fs-'+_fs);}catch(e){}</script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" crossorigin="anonymous"></script>
-<script src="js/chart-bottom-tip.js?v=0.850"></script>
+<script src="js/chart-bottom-tip.js?v=0.851"></script>
 <script>
 // Chart.js 가 로드 실패해도 페이지가 깨지지 않도록 가드
 window.__chartJsCDN = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js';
@@ -573,6 +573,15 @@ registerMobileTooltipDismiss();
   @media (min-width: 900px) {
     /* 인출계획: 그래프 2×2 */
     #panel-withdrawal .wd-charts { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  }
+  /* 연간계획: 큰 숫자 카드 | 적립 계획, 그래프 둘을 나란히 */
+  @media (min-width: 720px) {
+    #panel-annual .an-duo { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+    #panel-annual .an-duo > .an-hero { margin-bottom: 12px; }
+  }
+  @media (min-width: 900px) {
+    #panel-annual .an-charts { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 12px; }
+    #panel-annual .an-chart-rate { height: 280px !important; }
   }
   /* 이름…값 목록 카드는 폭 상한 — 이름과 값이 멀어지지 않게 */
   .rac-list, .pf-acc-summary { max-width: 560px; }
@@ -3724,6 +3733,8 @@ registerMobileTooltipDismiss();
     </div>
   </div>
 
+    <!-- 큰 숫자 카드 + 적립 계획 (넓은 화면에서 나란히) -->
+    <div class="an-duo">
     <!-- 큰 숫자 카드 + 적립·수익률 -->
     <div class="rec-hero an-hero">
       <div id="annualHeroBody"></div>
@@ -3739,6 +3750,7 @@ registerMobileTooltipDismiss();
     </div>
     </div>
 
+    <div class="an-plan-col">
     <!-- 계좌적립 계획 (접기/펼치기) -->
     <button class="apt-toggle-btn" id="mplanToggleBtn" onclick="toggleAptSection('mplanBody', this)">
       <i class="apt-chevron">▶</i> 📆 계좌 적립 계획 <span style="font-size:var(--f11,11px);font-weight:400;color:var(--muted)">(단위: 만원)</span><span id="mplanCountBadge" style="font-size:var(--f11,11px);font-weight:400;color:#4ade80;margin-left:4px"></span>
@@ -3749,12 +3761,16 @@ registerMobileTooltipDismiss();
       <div id="monthlyPlanList" style="margin-bottom:8px"></div>
       <button class="mplan-card-add-btn" onclick="openMplanForm(null,'annual')">+ 적립 계획 추가</button>
     </div>
+    </div><!-- /an-plan-col -->
+    </div><!-- /an-duo -->
 
     <div class="annual-plan-combined">
       <!-- 통합 차트 -->
       <div class="apt-section-hdr eval-hdr">📊 원금·평가금액·이익률 추이</div>
-      <div style="position:relative;height:280px;margin-bottom:4px"><canvas id="annualCombinedChart"></canvas></div>
-      <div style="position:relative;height:160px;margin-bottom:8px"><canvas id="annualRateChart"></canvas></div>
+      <div class="an-charts">
+        <div class="an-chart-main" style="position:relative;height:280px;margin-bottom:4px"><canvas id="annualCombinedChart"></canvas></div>
+        <div class="an-chart-rate" style="position:relative;height:160px;margin-bottom:8px"><canvas id="annualRateChart"></canvas></div>
+      </div>
     </div>
 
     <div class="annual-plan-combined">
@@ -4791,7 +4807,7 @@ InputUX.ageProvider = function () {
   }
 })();
 
-const APP_VERSION = 'MyGP v0.850';
+const APP_VERSION = 'MyGP v0.851';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
