@@ -1772,6 +1772,13 @@ registerMobileTooltipDismiss();
   #wd-cell-info .wyd-acc { margin-top: 5px; padding-top: 5px; border-top: 1px dashed #475569; }
   #wd-cell-info .wyd-sub { color: #94a3b8; font-size:var(--f11,11px); padding-left: 8px; }
   #wd-cell-info .wyd-tax { color: #fca5a5; }
+  #wd-cell-info .wyd-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 3px; }
+  #wd-cell-info .wyd-x { background: none; border: 0; color: #94a3b8; font-size:var(--f15,15px); padding: 0 2px; cursor: pointer; line-height: 1; }
+  #wd-cell-info .wyd-sum { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 2px 10px; font-size:var(--f13,13px); }
+  #wd-cell-info .wyd-brief { margin-top: 2px; color: #cbd5e1; font-size:var(--f11-5,11.5px); line-height: 1.45; }
+  #wd-cell-info .wyd-more { display: none; }
+  #wd-cell-info .wyd-more.open { display: block; }
+  #wd-cell-info .wyd-tg { display: block; margin: 4px 0 0 auto; background: none; border: 0; color: #93c5fd; font-size:var(--f12,12px); font-weight: 600; cursor: pointer; padding: 2px 0; }
   #wd-cell-info .wyd-sec { margin-top: 7px; color: #93c5fd; font-weight: 700; font-size:var(--f11,11px); }
   #wd-cell-info .wci-title { font-size:var(--f11,11px); font-weight: 700; color: #93c5fd; margin-bottom: 4px; }
   #wd-cell-info .wci-formula { font-size:var(--f12,12px); color: #e2e8f0; line-height: 1.5; }
@@ -22562,8 +22569,9 @@ function _wdYearDetailHtml(yr) {
   const row = (l, r, cls = '') => `<div class="wyd-row ${cls}"><span>${l}</span><span>${r}</span></div>`;
   // 퇴직소득세는 계좌별 값이 없어 퇴직금 인출액 비율로 나눠 보여줌
   const dcSum = allAccIds.reduce((a, id) => a + (W[id]?.dcOut || 0), 0);
-  let h = `<div class="wci-title">${yr}년${by ? ` (${yr - by}세)` : ''} 월 인출·세금 내역 <span style="color:#94a3b8;font-size:var(--f10,10px)">만원/월 · 그해 금액(명목)</span></div><div class="wci-formula">`;
+  let h = '';
   let any = false;
+  const brief = [];   // 요약 줄: 계좌별 월 인출(세금)·연금
   h += `<div class="wyd-sec">🏦 계좌별 인출</div>`;
   for (const id of allAccIds) {
     const w = W[id]; if (!w) continue;
@@ -22572,6 +22580,7 @@ function _wdYearDetailHtml(yr) {
     any = true;
     const rt = dcSum > 0 ? (s.retireTax || 0) * (w.dcOut || 0) / dcSum : 0;
     const pt = w.pensionTax || 0;
+    brief.push(`${nm(id)} <b>${man(out)}</b>${rt + pt > 0 ? ` <span class="wyd-tax">(세 −${man(rt + pt)})</span>` : ''}`);
     h += `<div class="wyd-acc">` + row(`<b>${nm(id)}</b>`, `<b>${man(out)}</b>`);
     if (w.anseOut > 0)    h += row(`<span class="wyd-sub">· 비과세분(세액공제 안 받은 원금)</span>`, man(w.anseOut));
     if (w.dcOut > 0)      h += row(`<span class="wyd-sub">· 퇴직금(이연퇴직소득)</span>`, man(w.dcOut));
@@ -22587,7 +22596,7 @@ function _wdYearDetailHtml(yr) {
   if ((s.housingInc || 0) > 0) pub.push(['주택연금(비과세)', s.housingInc]);
   if (pub.length) {
     h += `<div class="wyd-sec">🏛 연금 수입</div>`;
-    pub.forEach(([l, v]) => { h += row(l, man(v)); });
+    pub.forEach(([l, v]) => { h += row(l, man(v)); brief.push(`${l.replace('(비과세)', '')} <b>${man(v)}</b>`); });
   }
   h += `<div class="wyd-sec">🧾 세금·보험료</div>`;
   h += row('퇴직소득세', man(s.retireTax));
@@ -22601,7 +22610,22 @@ function _wdYearDetailHtml(yr) {
     + row('<b style="color:#86efac">세후 실수령</b>', `<b style="color:#86efac">${man(net)}</b>`)
     + row(`<span class="wyd-sub">오늘 돈 가치로</span>`, `<span style="color:#c4b5fd">${man(pv)}</span>`) + `</div>`;
   if (dcSum > 0) h += `<div class="wyd-sub" style="margin-top:4px;padding-left:0">퇴직소득세는 계좌별 퇴직금 인출액 비율로 나눠 표시했습니다.</div>`;
-  return h + `</div>`;
+  // 요약(항상) + 자세히(펼침, 연도를 바꿔도 펼침 상태 유지)
+  const head = `<div class="wyd-head"><span class="wci-title" style="margin:0">${yr}년${by ? ` (${yr - by}세)` : ''} <span style="color:#94a3b8;font-weight:400;font-size:var(--f10,10px)">만원/월 · 명목</span></span>`
+    + `<button type="button" class="wyd-x" onclick="event.stopPropagation();wdDismissPanel()" aria-label="닫기">✕</button></div>`;
+  const sum = `<div class="wyd-sum"><span>세후 실수령 <b style="color:#86efac">${man(net)}</b> <span class="wyd-sub" style="padding:0">(오늘 가치 ${man(pv)})</span></span>`
+    + `<span>세금·보험료 <b class="wyd-tax">${man(s.totalTax)}</b></span></div>`
+    + `<div class="wyd-brief">${brief.length ? brief.join(' · ') : '계좌 인출 없음'}</div>`;
+  return head + `<div class="wci-formula">${sum}`
+    + `<div class="wyd-more${_wdYdOpen ? ' open' : ''}">${h}</div>`
+    + `<button type="button" class="wyd-tg" onclick="event.stopPropagation();wdYdToggle(this)">${_wdYdOpen ? '접기 ▴' : '자세히 ▾'}</button></div>`;
+}
+var _wdYdOpen = false;
+function wdYdToggle(btn) {
+  _wdYdOpen = !_wdYdOpen;
+  const box = btn.parentElement.querySelector('.wyd-more');
+  if (box) box.classList.toggle('open', _wdYdOpen);
+  btn.textContent = _wdYdOpen ? '접기 ▴' : '자세히 ▾';
 }
 
 function buildCellInfoLines(type, yr, accId) {
