@@ -36,7 +36,7 @@
 </style>
 <script>try{var _fs=(JSON.parse(localStorage.getItem('pension_app_settings_v1')||'{}')||{}).fontScale;if(_fs==='s'||_fs==='l')document.documentElement.classList.add('fs-'+_fs);}catch(e){}</script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" crossorigin="anonymous"></script>
-<script src="js/chart-bottom-tip.js?v=0.878"></script>
+<script src="js/chart-bottom-tip.js?v=0.879"></script>
 <script>
 // Chart.js 가 로드 실패해도 페이지가 깨지지 않도록 가드
 window.__chartJsCDN = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js';
@@ -4926,7 +4926,8 @@ registerMobileTooltipDismiss();
       <div style="background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:12px 14px;margin-bottom:12px">
         <div style="font-weight:700;color:#b45309;margin-bottom:6px">⚠️ <span class="sh-ea">95</span>세 전에 바닥</div>
         <ul style="margin:0;padding-left:16px">
-          <li>잔액이 모자라 계획한 금액을 다 꺼내지 못하게 되는 해의 나이</li>
+          <li>두 사람 계좌를 <b>합쳐도</b> 계획한 금액을 다 꺼내지 못하게 되는 해의 나이</li>
+          <li>한쪽 계좌만 먼저 바닥나면 다른 쪽 돈으로 메운다고 보고 따로 ⚠️ 알림을 띄웁니다.</li>
           <li>요약 카드 아래에 <b><span class="sh-ea">95</span>세까지 쓸 수 있는 최대 월 인출액</b>과 목표 대비 부족액을 함께 보여 줍니다.</li>
         </ul>
       </div>
@@ -5193,7 +5194,7 @@ InputUX.ageProvider = function () {
   }
 })();
 
-const APP_VERSION = 'MyGP v0.878';
+const APP_VERSION = 'MyGP v0.879';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -20297,7 +20298,7 @@ function _wdTargetAnnualM(wp) {
   return p0 && p0.type !== 'pct' && p0.type !== 'drain' && Number(p0.totalAmount) > 0 ? Number(p0.totalAmount) * 12 / 100 : 0;
 }
 // 생존 나이: 돈이 바닥나는 본인 나이 (최대 100세)
-//  · 계산 종료 나이 전에 바닥: 바닥난 해의 나이
+//  · 계산 종료 나이 전에 바닥(가구 기준 — 두 사람 계좌를 합쳐도 모자라는 해): 그 해의 나이
 //  · 종료 나이까지 버팀: 종료 나이 + 남은 잔액(현재가치) ÷ 마지막 해 계좌 인출액(현재가치) 년
 //      (수익 없이 그 수준으로 계속 꺼낸다고 본 보수적 연장) — 100세를 넘으면 100
 function _survAgeFrom(m, wp) {
@@ -20306,7 +20307,8 @@ function _survAgeFrom(m, wp) {
   const by = Number(appSettings.myBirthYear || wp?.myBirthYear) || 0;
   const early = m.depletedEarly != null ? m.depletedEarly : (m.depletedYear ? (by ? m.depletedYear < by + ea : true) : false);
   if (early) return by && m.depletedYear ? Math.min(100, m.depletedYear - by) : null;
-  const pv = Math.max(0, Number(m.pvBalance) || 0);
+  // 한쪽 계좌가 먼저 바닥나 다른 쪽 돈으로 메운 금액(unmetPV)은 남은 잔액에서 뺀다
+  const pv = Math.max(0, (Number(m.pvBalance) || 0) - (Number(m.unmetPV) || 0));
   if (pv <= 0) return Math.min(100, ea);
   const annual = Number(m.lastPrivPV) > 0 ? Number(m.lastPrivPV) : _wdTargetAnnualM(wp);
   if (!(annual > 0)) return 100;
@@ -20320,6 +20322,21 @@ function _survInfo(age, ea) {
   if (age >= ea)  return { c: '#65a30d', t: `${ea}세까지 딱 맞게` };
   return { c: age >= ea - 5 ? '#d97706' : '#dc2626', t: `${ea}세보다 ${ea - age}년 일찍` };
 }
+// 한쪽 계좌만 먼저 바닥나는 경우 알림 (가구 생존 나이와 별개)
+function _wdDryWarnHtml(m) {
+  const by = Number(appSettings.myBirthYear) || 0, wby = Number(appSettings.wifeBirthYear) || 0;
+  const wt = (typeof getWifeTitle === 'function' ? getWifeTitle() : '') || '배우자';
+  const items = [];
+  if (m.myDryYear) items.push({ y: m.myDryYear, who: '본인', other: wt, age: by ? m.myDryYear - by : null });
+  if (appSettings.hasWife && m.wifeDryYear) items.push({ y: m.wifeDryYear, who: wt, other: '본인', age: wby ? m.wifeDryYear - wby : null });
+  // 가구 전체가 같은 해(또는 먼저) 바닥나면 아래 부족액 안내로 충분
+  const list = items.filter(it => !(m.depletedEarly && m.depletedYear && it.y >= m.depletedYear)).sort((a, b) => a.y - b.y);
+  if (!list.length) return '';
+  const it = list[0];
+  return `<div class="wdb-short">⚠️ <b>${it.who} 계좌가 ${it.y}년${it.age != null ? `(${it.age}세)` : ''}에 먼저 바닥</b>납니다. `
+    + `그 뒤엔 ${it.other} 계좌에서 더 꺼내야 해서 생존 나이는 두 사람 계좌를 합쳐 계산했습니다. `
+    + `인출 배분(비율·부족분 충당)을 조정해 보세요.</div>`;
+}
 // 바닥나는 계획: 종료 나이에 딱 소진되는 최대 월 인출액(서버 계산)을 구해 목표와 비교
 let _wdShortSeq = 0, _wdShortCache = { key: '', html: '' };
 async function _wdUpdateShortfall(m) {
@@ -20330,7 +20347,7 @@ async function _wdUpdateShortfall(m) {
   const ea = wdEndAge();
   const p0 = wp0.periods?.[0];
   const tgtM = Math.round(_wdTargetAnnualM(wp0) * 100 / 12);
-  const depTxt = m.depletedYear ? `${m.depletedYear}년${by ? `(${m.depletedYear - by}세)` : ''}부터 계좌 잔액이 모자라 계획한 금액을 다 꺼내지 못합니다.` : '';
+  const depTxt = m.depletedYear ? `${m.depletedYear}년${by ? `(${m.depletedYear - by}세)` : ''}부터 ${appSettings.hasWife ? "두 사람 계좌를 합쳐도" : "계좌 잔액이"} 모자라 계획한 금액을 다 꺼내지 못합니다.` : '';
   if (!by || !p0?.startYear) { el.innerHTML = `💡 지금 계획대로면 ${depTxt}`; return; }
   const key = JSON.stringify([wp0, appSettings.myBirthYear, appSettings.hasWife, m.depletedYear]);
   if (_wdShortCache.key === key) { el.innerHTML = _wdShortCache.html; return; }
@@ -20386,22 +20403,28 @@ function computeWdMetrics(sim) {
   const finalBalance = Math.round(finalBalanceKRW / M);
   const pvBalance    = Math.round(finalBalanceKRW / inflFromTodayLast / M);
 
-  // Depletion: first active year where total balance hits 0
+  // 가구 기준 바닥 연도: 전체 잔액이 0 이거나, 한쪽 계좌가 바닥나 못 꺼낸 금액(누적·현재가치)을
+  //   남은 두 사람 계좌 합계로도 메우지 못하게 되는 해. (한쪽만 바닥난 해는 myDryYear/wifeDryYear 로 따로 알림)
   const EPS = M;
-  let depletedYear = null;
+  let depletedYear = null, myDryYear = null, wifeDryYear = null, cumUnmetPV = 0;
   for (const yr of activeYears) {
+    const disc = Math.pow(1 + inf, yr - todayYear);
     const tot = allAccIds.reduce((s, id) => s + (balances[yr]?.[id]?.total || 0), 0);
-    // 전체 잔액이 0 이거나, 잔고가 모자라 계획한 인출액을 못 꺼낸 해(본인·배우자 중 한쪽 계좌만 바닥나도)
-    const unmet = (summary[yr]?.myUnmet || 0) + (summary[yr]?.wifeUnmet || 0);
-    if (tot <= EPS || unmet > 100_000) { depletedYear = yr; break; }
+    const myU = summary[yr]?.myUnmet || 0, wifeU = summary[yr]?.wifeUnmet || 0;
+    if (myDryYear === null && myU > 100_000) myDryYear = yr;
+    if (wifeDryYear === null && wifeU > 100_000) wifeDryYear = yr;
+    if (myU + wifeU > 100_000) cumUnmetPV += (myU + wifeU) / disc;
+    if (depletedYear === null && (tot <= EPS || (cumUnmetPV > 0 && cumUnmetPV >= tot / disc))) depletedYear = yr;
   }
+  const unmetPV = Math.round(cumUnmetPV / M);   // 백만원
 
   // 생존 나이 (최대 100세)
   const endYear = lastYr || 0;
   const depletedEarly = depletedYear !== null && depletedYear < endYear;
   // 마지막 해 계좌 인출액(현재가치, 백만원/년) — 종료 나이 이후 잔액이 몇 년 버틸지 계산용
-  const lastPrivPV = lastYr && summary[lastYr] ? Math.round((summary[lastYr].totalPriv || 0) / inflFromTodayLast / M * 10) / 10 : 0;
-  const survivalAge = _survAgeFrom({ pvBalance, depletedYear, depletedEarly, endAge: wdEndAge(), lastPrivPV }, wp);
+  const _ls = lastYr ? summary[lastYr] : null;
+  const lastPrivPV = _ls ? Math.round(((_ls.totalPriv || 0) + (_ls.myUnmet || 0) + (_ls.wifeUnmet || 0)) / inflFromTodayLast / M * 10) / 10 : 0;
+  const survivalAge = _survAgeFrom({ pvBalance, depletedYear, depletedEarly, endAge: wdEndAge(), lastPrivPV, unmetPV }, wp);
   const survivabilityScore = survivalAge;   // 예전 필드 이름 호환
 
   // 세후 월 실수령액: 연도별 순수령(세후)을 오늘 화폐가치로 환산한 평균/최저의 월액 (만원)
@@ -20425,7 +20448,9 @@ function computeWdMetrics(sim) {
     totalWithdraw, totalTax, totalTarget, finalBalance, pvBalance,
     score: totalWithdraw + finalBalance - totalTax,
     survivabilityScore, monthlyNetManwon, minMonthlyNetManwon,
-    effectiveTaxRate, depletedYear, depletedEarly, survivalAge, lastPrivPV, scoreV: 3,
+    effectiveTaxRate, depletedYear, depletedEarly, survivalAge, lastPrivPV, unmetPV, scoreV: 4,
+    myDryYear:   myDryYear   !== null && myDryYear   < endYear ? myDryYear   : null,
+    wifeDryYear: wifeDryYear !== null && wifeDryYear < endYear ? wifeDryYear : null,
     // 요약 카드와 같은 값(시나리오 표용): 계산종료 나이, 건강보험료·세금 현재가치 월평균(만원, 없으면 0)
     endAge: wdEndAge(),
     healthAvgM: Math.round((_wdHealthStats(sim)?.avg || 0) * 10) / 10,
@@ -20451,6 +20476,7 @@ function renderWdBriefing(sim) {
     + tile('⭐ 생존 나이', m.survivalAge != null ? `<span style="color:${sColor}">${m.survivalAge}</span><small>세</small>` : '–', sSub, helpBtn)
     + tile('🧾 실효세율', `<span style="color:#dc2626">${m.effectiveTaxRate}</span><small>%</small>`, '인출액 대비 세금')
     + rows + `</div>`
+    + _wdDryWarnHtml(m)
     + (m.depletedEarly ? `<div id="wdbShort" class="wdb-short"></div>` : '');
   if (m.depletedEarly) _wdUpdateShortfall(m);
 }
@@ -20684,7 +20710,7 @@ function loadWdScenario(idx) {
   const list = loadWdScenarios();
   const sc = list[idx];
   if (!sc) return;
-  if (!sc.metrics || sc.metrics.healthAvgM === undefined) {
+  if (!sc.metrics || sc.metrics.healthAvgM === undefined || (sc.metrics.scoreV || 0) < 4) {
     // 이관된 시나리오(지표 없음) 또는 예전 저장본(건강보험료·세금 지표 없음): 불러온 설정으로 계산해 채운다
     const partial = !!sc.metrics;
     setTimeout(async () => {
@@ -20697,7 +20723,10 @@ function loadWdScenario(idx) {
         const nm = computeWdMetrics(sim);
         // 예전 저장본은 저장 당시 지표를 그대로 두고, 없던 칸만 채운다
         l2[t].metrics = partial
-          ? { ...l2[t].metrics, endAge: l2[t].metrics.endAge ?? nm.endAge, pvBalance: l2[t].metrics.pvBalance ?? nm.pvBalance, healthAvgM: nm.healthAvgM, taxAvgM: nm.taxAvgM }
+          ? { ...l2[t].metrics, endAge: l2[t].metrics.endAge ?? nm.endAge, pvBalance: l2[t].metrics.pvBalance ?? nm.pvBalance, healthAvgM: nm.healthAvgM, taxAvgM: nm.taxAvgM,
+              // 생존 나이(가구 기준) 관련 값은 새 계산으로
+              depletedYear: nm.depletedYear, depletedEarly: nm.depletedEarly, survivalAge: nm.survivalAge, survivabilityScore: nm.survivabilityScore,
+              lastPrivPV: nm.lastPrivPV, unmetPV: nm.unmetPV, myDryYear: nm.myDryYear, wifeDryYear: nm.wifeDryYear, scoreV: nm.scoreV }
           : nm;
         localStorage.setItem(WD_SCENARIO_KEY, JSON.stringify(l2));
         scheduleBackendAutoSave();
