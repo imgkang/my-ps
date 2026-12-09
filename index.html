@@ -36,7 +36,7 @@
 </style>
 <script>try{var _fs=(JSON.parse(localStorage.getItem('pension_app_settings_v1')||'{}')||{}).fontScale;if(_fs==='s'||_fs==='l')document.documentElement.classList.add('fs-'+_fs);}catch(e){}</script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" crossorigin="anonymous"></script>
-<script src="js/chart-bottom-tip.js?v=0.873"></script>
+<script src="js/chart-bottom-tip.js?v=0.874"></script>
 <script>
 // Chart.js 가 로드 실패해도 페이지가 깨지지 않도록 가드
 window.__chartJsCDN = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js';
@@ -1436,6 +1436,73 @@ registerMobileTooltipDismiss();
   #panel-annual .apt-toggle-btn { background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; color: #0f172a;
     padding: 12px 14px; font-size:var(--f14,14px); box-shadow: 0 1px 3px rgba(15,23,42,0.05); }
   #panel-annual .apt-toggle-btn:hover { background: #f8fafc; }
+  /* ── 계좌 적립 계획 카드 ── */
+  .mp-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 14px; box-shadow: 0 1px 3px rgba(15,23,42,0.05); }
+  .mp-head { display: flex; align-items: center; gap: 6px; }
+  .mp-title { font-size:var(--f16,16px); font-weight: 800; color: #0f172a; }
+  .mp-cnt { font-size:var(--f12,12px); color: #94a3b8; font-weight: 600; }
+  .mp-add { margin-left: auto; font-size:var(--f13,13px); font-weight: 700; color: #15803d; background: #f0fdf4; border: 1px solid #bbf7d0;
+    border-radius: 10px; padding: 6px 11px; cursor: pointer; }
+  .mp-add:hover { background: #dcfce7; }
+  .mp-tiles { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 8px; margin-top: 12px; }
+  .mp-tile { background: #f8fafc; border-radius: 12px; padding: 9px 10px; min-width: 0; }
+  .mp-tile small { display: block; font-size:var(--f11-5,11.5px); color: #64748b; }
+  .mp-tile b { display: block; font-size:var(--f19,19px); font-weight: 800; color: #0f172a; margin-top: 2px; white-space: nowrap; }
+  .mp-tile b i { font-style: normal; font-size:var(--f12,12px); color: #64748b; font-weight: 600; margin-left: 1px; }
+  .mp-tile em { display: block; font-style: normal; font-size:var(--f11,11px); color: #64748b; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mp-seg { display: flex; background: #f1f5f9; border-radius: 10px; padding: 3px; margin: 14px 0 10px; }
+  .mp-seg button { flex: 1; border: 0; background: transparent; font-size:var(--f13,13px); padding: 7px 0; border-radius: 8px; color: #64748b; cursor: pointer; }
+  .mp-seg button.on { background: #fff; color: #0f172a; font-weight: 700; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+  .mp-empty { margin-top: 10px; padding: 16px; text-align: center; background: #f8fafc; border-radius: 12px; font-size:var(--f13,13px); color: #64748b; line-height: 1.6; }
+  .mp-note { font-size:var(--f11-5,11.5px); color: #94a3b8; margin-top: 8px; line-height: 1.5; }
+  /* 계좌별 일정(간트) */
+  .mp-tl { --nm: 100px; }
+  .mp-axis { display: grid; grid-template-columns: var(--nm) 1fr; font-size:var(--f11,11px); color: #94a3b8; margin-bottom: 2px; }
+  .mp-axis .yrs { position: relative; height: 14px; }
+  .mp-axis .yrs span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+  .mp-rows { position: relative; }
+  .mp-row { display: grid; grid-template-columns: var(--nm) 1fr; align-items: center; padding: 5px 0; cursor: pointer; border-radius: 10px; }
+  .mp-row.sel { background: #f1f5f9; }
+  .mp-nm { font-size:var(--f13-5,13.5px); font-weight: 700; color: #0f172a; line-height: 1.2; padding: 0 6px 0 4px; min-width: 0; overflow: hidden; }
+  .mp-nm small { display: block; font-size:var(--f11,11px); color: #64748b; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mp-lane { position: relative; height: 26px; background: #f8fafc; border-radius: 8px; margin-right: 4px; }
+  .mp-bar { position: absolute; top: 3px; height: 20px; border-radius: 6px; min-width: 3px; }
+  .mp-bar.past { opacity: 0.4; }
+  .mp-bar.cut { background: repeating-linear-gradient(135deg, #e2e8f0 0 5px, #f1f5f9 5px 10px) !important; }
+  .mp-isa { position: absolute; top: 1px; transform: translateX(-50%); font-size:var(--f14,14px); line-height: 24px; }
+  .mp-vl { position: absolute; top: 0; bottom: 0; border-left: 2px dashed; pointer-events: none; }
+  .mp-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size:var(--f11-5,11.5px); color: #64748b; margin-top: 8px; }
+  .mp-legend i { display: inline-block; width: 12px; height: 8px; border-radius: 3px; vertical-align: middle; margin-right: 3px; }
+  .mp-info { margin-top: 10px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 10px 12px; font-size:var(--f13,13px); }
+  .mp-info .ttl { font-weight: 800; font-size:var(--f14,14px); color: #0f172a; display: flex; align-items: center; gap: 6px; }
+  .mp-info .ttl i { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+  .mp-info .r { display: flex; justify-content: space-between; gap: 10px; margin-top: 5px; color: #475569; }
+  .mp-info .r > span { flex-shrink: 0; }
+  .mp-info .r b { color: #0f172a; text-align: right; }
+  .mp-info .r b.warn { color: #b45309; } .mp-info .r b.ok { color: #15803d; } .mp-info .r b.isa { color: #4338ca; }
+  /* 목록 펼치기 */
+  .mp-more { width: 100%; margin-top: 12px; padding: 11px 14px; border-radius: 12px; border: 1px solid #e2e8f0; background: #fff;
+    font-size:var(--f14,14px); font-weight: 700; color: #334155; display: flex; justify-content: space-between; align-items: center; cursor: pointer; }
+  .mp-more:hover { background: #f8fafc; }
+  .mp-more b { color: #94a3b8; font-weight: 600; }
+  .mp-chev { font-style: normal; color: #94a3b8; transition: transform .15s; }
+  .mp-more.open .mp-chev { transform: rotate(180deg); }
+  .mp-acc { border: 1px solid #e2e8f0; border-radius: 14px; padding: 12px; margin-top: 10px; }
+  .mp-acc-h { display: flex; align-items: center; gap: 8px; }
+  .mp-acc-h i { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+  .mp-acc-h b { font-size:var(--f15,15px); color: #0f172a; }
+  .mp-acc-h span { margin-left: auto; font-size:var(--f13,13px); color: #64748b; }
+  .mp-pl { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+  .mp-pl + .mp-pl { padding-top: 10px; border-top: 1px solid #f1f5f9; }
+  .mp-amt { font-size:var(--f20,20px); font-weight: 800; color: #0f172a; min-width: 86px; white-space: nowrap; }
+  .mp-amt small { font-size:var(--f12,12px); color: #64748b; font-weight: 600; }
+  .mp-pd { flex: 1; min-width: 0; font-size:var(--f12-5,12.5px); color: #475569; line-height: 1.45; }
+  .mp-prog { height: 6px; background: #e2e8f0; border-radius: 4px; margin-top: 5px; overflow: hidden; }
+  .mp-prog i { display: block; height: 100%; border-radius: 4px; }
+  .mp-pd .mplan-cut-note, .mp-pd .mplan-isa-note { font-size:var(--f11-5,11.5px); margin-top: 4px; }
+  .mp-btns { display: flex; gap: 2px; flex-shrink: 0; }
+  .mp-btns button { background: none; border: 0; font-size:var(--f17,17px); padding: 6px; cursor: pointer; border-radius: 8px; }
+  .mp-btns button:hover { background: #f1f5f9; }
   #panel-annual .pf-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 12px 14px; box-shadow: 0 1px 3px rgba(15,23,42,0.05); }
   #panel-annual .mplan-card-add-btn { border-radius: 12px; background: #fff; margin-bottom: 10px; }
   .an-hero-bar { display: flex; gap: 8px; align-items: center; flex-wrap: nowrap; white-space: nowrap; margin-top: 12px; padding-top: 10px;
@@ -4020,15 +4087,14 @@ registerMobileTooltipDismiss();
     </div>
 
     <div class="an-plan-col">
-    <!-- 계좌적립 계획 (접기/펼치기) -->
-    <button class="apt-toggle-btn" id="mplanToggleBtn" onclick="toggleAptSection('mplanBody', this)">
-      <i class="apt-chevron">▶</i> 📆 계좌 적립 계획 <span style="font-size:var(--f11,11px);font-weight:400;color:var(--muted)">(단위: 만원)</span><span id="mplanCountBadge" style="font-size:var(--f11,11px);font-weight:400;color:#4ade80;margin-left:4px"></span>
-    </button>
-    <div id="mplanBody" style="display:none">
-      <!-- 앞으로 적립할 금액 요약 -->
-      <div id="planFutureCard" class="pf-card"></div>
-      <div id="monthlyPlanList" style="margin-bottom:8px"></div>
-      <button class="mplan-card-add-btn" onclick="openMplanForm(null,'annual')">+ 적립 계획 추가</button>
+    <!-- 계좌 적립 계획 — 요약·그래프는 항상 보이고, 목록만 버튼으로 펼침 -->
+    <div class="mp-card" id="mplanCard">
+      <div class="mp-head"><span class="mp-title">📆 계좌 적립 계획</span><span id="mplanCountBadge" class="mp-cnt"></span>
+        <button type="button" class="mp-add" onclick="openMplanForm(null,'annual')">＋ 추가</button></div>
+      <div id="planFutureCard"></div>
+      <button type="button" class="mp-more" id="mplanToggleBtn" onclick="toggleMplanList()">
+        <span>📋 계획 목록 · 편집 <b id="mplanListCnt"></b></span><i class="mp-chev">▾</i></button>
+      <div id="mplanBody" style="display:none"><div id="monthlyPlanList"></div></div>
     </div>
     </div><!-- /an-plan-col -->
     </div><!-- /an-duo -->
@@ -5077,7 +5143,7 @@ InputUX.ageProvider = function () {
   }
 })();
 
-const APP_VERSION = 'MyGP v0.873';
+const APP_VERSION = 'MyGP v0.874';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -10704,17 +10770,15 @@ function updateMplanCountBadge() {
   const badge = document.getElementById('mplanCountBadge');
   if (!badge) return;
   const n = (annualPlan.monthlyPlans || []).length;
-  badge.textContent = n ? `(${n}개)` : '';
+  badge.textContent = n ? `${n}개` : '';
+  const c = document.getElementById('mplanListCnt'); if (c) c.textContent = n ? `(${n})` : '';
 }
 
 function openAnnualPlanModal() {
   const pr = document.getElementById('projRate');
   if (pr) pr.value = annualPlan.projRate || 7;
   // 계좌적립 계획만 접힘, 원금·평가 표는 펼침 유지
-  const mplanEl = document.getElementById('mplanBody');
-  if (mplanEl) mplanEl.style.display = 'none';
-  const mplanBtn = document.getElementById('mplanToggleBtn');
-  if (mplanBtn) { mplanBtn.classList.remove('open'); const ch = mplanBtn.querySelector('.apt-chevron'); if (ch) ch.style.transform = ''; }
+  toggleMplanList(false);
   _renderPlanEndYear();
   renderMonthlyPlanList();
   updateMplanCountBadge();
@@ -11745,48 +11809,82 @@ function _calcMplanTotals(p) {
   }
 }
 
+// ===== 계좌 적립 계획 공통 계산 (그래프·목록이 같은 숫자를 쓰도록) =====
+const MPLAN_COLORS = ['#3b82f6','#10b981','#f59e0b','#ef4444','#8b5cf6','#ec4899','#14b8a6','#6366f1','#f97316','#06b6d4'];
+function _mplanAccOrder() { return [...new Set((annualPlan.monthlyPlans || []).map(p => p.accId))]; }
+function _mplanColor(accId) { const o = _mplanAccOrder(); return MPLAN_COLORS[Math.max(0, o.indexOf(accId)) % MPLAN_COLORS.length]; }
+// 계획 1개의 지금까지 적립 / 앞으로 적립(인출 시작 전까지, 만원)
+function _mplanStat(p) {
+  const today = new Date(), cy = today.getFullYear();
+  const amt = p.monthlyAmt || 0;
+  let done = 0, left = 0;
+  for (let y = p.startYear; y <= (p.endYear || cy); y++) {
+    const n = _planPeriodsInYear(p, y);
+    if (y < cy) done += n;
+    else if (y === cy) { const a = _planPeriodsAfter(p, y, today); done += n - a; left += a; }
+    else left += n;
+  }
+  return { done: done * amt, left: left * amt };
+}
+const _mpYM = (y, m) => `${y}.${m || 1}`;
+function _mplanFreqLabel(p) { return p.frequency === 'annual' ? '연' : '월'; }
+function _mplanCutText(p) {
+  const cut = planDepositCutoffYear(p.accId);
+  if (!isFinite(cut) || p.endYear < cut) return null;
+  if (p.continueAfterWd) return { cls: 'ok', txt: `${cut}년 이후에도 입금 반영` };
+  return { cls: 'warn', txt: p.startYear >= cut ? `인출 시작(${cut}년) 이후라 전체 제외` : `${cut}년부터 계산 제외 (인출 시작)` };
+}
+function _mplanIsaText(p) {
+  if (!p.isaTransfer?.on) return '';
+  const t = getIsaTransfers().find(x => x.planId === p.id);
+  const man = v => Math.round(v / 10000).toLocaleString('ko-KR');
+  return `🔁 ${p.isaTransfer.maturity} 만기 → ${getAccName(p.isaTransfer.toAccId)} 이전` + (t ? ` · 예상 ${man(t.X)}만원` : ' · (올해 이전 만기 — 계좌이전 기록으로 처리)');
+}
+
+function toggleMplanList(force) {
+  const body = document.getElementById('mplanBody'), btn = document.getElementById('mplanToggleBtn');
+  if (!body) return;
+  const open = force != null ? !!force : body.style.display === 'none';
+  body.style.display = open ? '' : 'none';
+  if (btn) btn.classList.toggle('open', open);
+}
+
 function renderMonthlyPlanList() {
   try { _renderPlanEndYear(); } catch (_) {}
   updateMplanCountBadge();
+  try { renderPlanFutureSummary(); } catch (e) { console.warn('planFuture', e); }
   const wrap = document.getElementById('monthlyPlanList');
   if (!wrap) return;
   const plans = annualPlan.monthlyPlans || [];
+  const btn = document.getElementById('mplanToggleBtn');
+  if (btn) btn.style.display = plans.length ? '' : 'none';
   if (!plans.length) { wrap.innerHTML = ''; return; }
-  let sumAmt = 0, sumTotal = 0, sumRemaining = 0;
-  const cards = plans.map(p => {
-    const freq = p.frequency === 'annual' ? (p.annualJan1 ? '연(이후 1/1)' : '연') : '월';
-    const totals = _calcMplanTotals(p);
-    sumAmt += (p.monthlyAmt || 0);
-    sumTotal += totals.total;
-    sumRemaining += totals.remaining;
-    const badge = p._fromWizard ? '<span class="ob-plan-badge">마법사</span>' : '';
-    const anseStr = (p.monthlyAnse||0) > 0 && !isIsaAccount(p.accId) ? ` · 안세공 ${p.monthlyAnse.toLocaleString('ko-KR')}만` : '';
-    const _cut = planDepositCutoffYear(p.accId);
-    const cutNote = p.endYear < _cut ? ''
-      : p.continueAfterWd
-        ? `<div class="mplan-cut-note cont">▶ 인출 시작(${_cut}년) 이후에도 입금 반영</div>`
-        : `<div class="mplan-cut-note">⏸ ${p.startYear >= _cut ? '전체 기간' : `${_cut}.1~ 기간`}은 인출 시작(${_cut}년)으로 계산에서 제외</div>`;
-    let isaNote = '';
-    if (p.isaTransfer?.on) {
-      const t = getIsaTransfers().find(x => x.planId === p.id);
-      const man = v => Math.round(v / 10000).toLocaleString('ko-KR');
-      isaNote = `<div class="mplan-isa-note">🔁 ${p.isaTransfer.maturity} 만기 → ${getAccName(p.isaTransfer.toAccId)} 이전`
-        + (t ? ` · 예상 ${man(t.X)}만원 (잔고 ${man(t.B)}만원 중)` : ' · (올해 이전 만기 — 계좌이전 기록으로 처리)') + `</div>`;
-    }
-    return `<div class="ob-plan-item" style="cursor:default">
-      <div class="ob-plan-info">
-        <strong>${getAccName(p.accId)}</strong>${badge}<br>
-        <small>${(p.monthlyAmt||0).toLocaleString('ko-KR')}만원/${freq}${anseStr} · ${p.startYear}.${p.startMonth}~${p.endYear}.${p.endMonth} · 총 ${totals.total.toLocaleString('ko-KR')}만원 · 잔여 <span style="color:${totals.remaining>0?'var(--accent,#1976d2)':'var(--muted)'}">${totals.remaining.toLocaleString('ko-KR')}만원</span></small>
-        ${cutNote}${isaNote}
-      </div>
-      <div style="display:flex;gap:4px;flex-shrink:0;align-items:center">
-        <button class="tbl-icon-btn" onclick="openMplanForm('${p.id}','annual')" title="편집">✏️</button>
-        <button class="tbl-icon-btn" onclick="deleteMonthlyPlan('${p.id}')" title="삭제">🗑️</button>
-      </div>
-    </div>`;
+  const now = Date.now();
+  wrap.innerHTML = _mplanAccOrder().map(accId => {
+    const ps = plans.filter(p => p.accId === accId);
+    const col = _mplanColor(accId);
+    let accLeft = 0;
+    const rows = ps.map(p => {
+      const st = _mplanStat(p); accLeft += st.left;
+      const S = new Date(p.startYear, (p.startMonth || 1) - 1, p.startDay || 1).getTime();
+      const E = new Date(p.endYear, (p.endMonth || 12) - 1, p.endDay || 1).getTime();
+      const pct = E > S ? Math.max(0, Math.min(100, (now - S) / (E - S) * 100)) : (now >= S ? 100 : 0);
+      const extra = [];
+      if (p.frequency === 'annual') extra.push(p.annualJan1 ? '매년 1월 1일' : `매년 ${p.startMonth || 1}월`);
+      if ((p.monthlyAnse || 0) > 0 && !isIsaAccount(p.accId)) extra.push(`안세공 ${p.monthlyAnse.toLocaleString('ko-KR')}만`);
+      const cut = _mplanCutText(p), isa = _mplanIsaText(p);
+      const badge = p._fromWizard ? '<span class="ob-plan-badge">마법사</span>' : '';
+      return `<div class="mp-pl">
+        <div class="mp-amt">${(p.monthlyAmt || 0).toLocaleString('ko-KR')}<small>만/${_mplanFreqLabel(p)}</small></div>
+        <div class="mp-pd">${_mpYM(p.startYear, p.startMonth)} ~ ${_mpYM(p.endYear, p.endMonth)}${extra.length ? ' · ' + extra.join(' · ') : ''}${badge}
+          <div class="mp-prog"><i style="width:${pct.toFixed(1)}%;background:${col}"></i></div>
+          ${cut ? `<div class="mplan-cut-note${cut.cls === 'ok' ? ' cont' : ''}">${cut.cls === 'ok' ? '▶' : '⏸'} ${cut.txt}</div>` : ''}
+          ${isa ? `<div class="mplan-isa-note">${isa}</div>` : ''}</div>
+        <div class="mp-btns"><button type="button" onclick="openMplanForm('${p.id}','annual')" title="편집">✏️</button><button type="button" onclick="deleteMonthlyPlan('${p.id}')" title="삭제">🗑️</button></div>
+      </div>`;
+    }).join('');
+    return `<div class="mp-acc"><div class="mp-acc-h"><i style="background:${col}"></i><b>${getAccName(accId)}</b><span>${accLeft > 0 ? `남은 ${accLeft.toLocaleString('ko-KR')}만` : '남은 적립 없음'}</span></div>${rows}</div>`;
   }).join('');
-  const summary = `<div style="font-size:var(--f12,12px);color:var(--muted);padding:6px 10px;background:#f8fafc;border-radius:8px;margin-top:2px">합계 <strong>${sumAmt.toLocaleString('ko-KR')}만원/월</strong> · 총 ${sumTotal.toLocaleString('ko-KR')}만원 · 잔여 ${sumRemaining.toLocaleString('ko-KR')}만원</div>`;
-  wrap.innerHTML = cards + summary;
 }
 
 function startEditMonthlyPlan(id) {
@@ -12195,57 +12293,133 @@ let _annualRateChart = null;
 
 // ===== 앞으로 적립할 금액: 올해 남은 입금 + 내년부터 계획 (만원). ISA 만기 이전은 계좌 간 이동이라 제외 =====
 let _planFutureChart = null;
+const MPLAN_VIEW_KEY = 'mypm_mplan_view_v1';
+function setMplanView(v) { try { localStorage.setItem(MPLAN_VIEW_KEY, v); } catch (_) {} renderPlanFutureSummary(); }
+function selectMplanRow(id) { window._mplanSel = id; renderPlanFutureSummary(); }
 function renderPlanFutureSummary() {
   const card = document.getElementById('planFutureCard');
   if (!card) return;
+  if (_planFutureChart) { try { _planFutureChart.destroy(); } catch {} _planFutureChart = null; }
+  const allPlans = annualPlan.monthlyPlans || [];
+  if (!allPlans.length) {
+    card.innerHTML = `<div class="mp-empty">아직 적립 계획이 없습니다.<br>오른쪽 위 <b>＋ 추가</b>로 계좌별 매월·매년 적립을 등록하면<br>앞으로 쌓일 금액과 일정을 보여드려요.</div>`;
+    return;
+  }
   const cy = new Date().getFullYear();
   const today = new Date();
-  const plans = (annualPlan.monthlyPlans || []).filter(p => (p.monthlyAmt || 0) > 0);
+  const plans = allPlans.filter(p => (p.monthlyAmt || 0) > 0);
   const lastYr = plans.reduce((m, p) => Math.max(m, Math.min(p.endYear || cy, planCutoffFor(p) - 1)), cy);
   const years = []; for (let y = cy; y <= lastYr; y++) years.push(y);
-  const accIds = [...new Set(plans.map(p => p.accId))];
+  const accIds = _mplanAccOrder().filter(id => plans.some(p => p.accId === id));
   const amt = (p, y) => (y === cy ? _planPeriodsAfter(p, y, today) : _planPeriodsInYear(p, y)) * (p.monthlyAmt || 0);
   const anseAmt = (p, y) => isIsaAccount(p.accId) ? 0 : (y === cy ? _planPeriodsAfter(p, y, today) : _planPeriodsInYear(p, y)) * (p.monthlyAnse || 0);
   const byAcc = {};
   for (const id of accIds) byAcc[id] = years.map(y => plans.filter(p => p.accId === id).reduce((s, p) => s + amt(p, y), 0));
   const yearTot = years.map((_, i) => accIds.reduce((s, id) => s + byAcc[id][i], 0));
   const total = yearTot.reduce((a, b) => a + b, 0);
-  if (_planFutureChart) { try { _planFutureChart.destroy(); } catch {} _planFutureChart = null; }
-  if (total <= 0) {
-    card.innerHTML = `<div class="pf-head"><span class="pf-title">💰 앞으로 적립할 금액</span></div><div class="pf-sub">남은 적립 계획이 없습니다. 위 '계좌 적립 계획'에서 추가하세요.</div>`;
-    return;
-  }
   const dcTot = accIds.filter(id => DC_ACC_IDS.has(id)).reduce((s, id) => s + byAcc[id].reduce((a, b) => a + b, 0), 0);
   const anseTot = years.reduce((s, y) => s + plans.reduce((a, p) => a + anseAmt(p, y), 0), 0);
   const thisYr = yearTot[0] || 0;
+  const f = v => Math.round(v).toLocaleString();
+  const fe = v => v >= 10000 ? `${(v / 10000).toFixed(v >= 100000 ? 1 : 2).replace(/\.?0+$/, '')}<i>억</i>` : `${f(v)}<i>만</i>`;
+  // 지금 진행 중인 적립 (이번 달 기준, 인출 시작 전)
+  const nowT = today.getTime();
+  const active = plans.filter(p => {
+    const S = new Date(p.startYear, (p.startMonth || 1) - 1, 1).getTime();
+    const E = new Date(p.endYear, (p.endMonth || 12), 1).getTime();
+    return S <= nowT && nowT < E && cy < planCutoffFor(p);
+  });
+  const perMonth = active.filter(p => p.frequency !== 'annual').reduce((s, p) => s + (p.monthlyAmt || 0), 0);
+  const perYear = active.filter(p => p.frequency === 'annual').reduce((s, p) => s + (p.monthlyAmt || 0), 0);
   const activeYrs = years.filter((_, i) => yearTot[i] > 0);
   const firstY = activeYrs[0], endY = activeYrs[activeYrs.length - 1];
-  const fullYrs = yearTot.slice(1).filter(v => v > 0);
-  const avgFull = fullYrs.length ? fullYrs.reduce((a, b) => a + b, 0) / fullYrs.length : 0;
-  const f = v => Math.round(v).toLocaleString();
-  const fe = v => v >= 10000 ? `${(v / 10000).toFixed(v >= 100000 ? 1 : 2).replace(/\.?0+$/, '')}억` : `${f(v)}만`;
-  const COLORS = ['#3b82f6','#10b981','#f59e0b','#ef4444','#8b5cf6','#ec4899','#14b8a6','#6366f1','#f97316','#06b6d4'];
+  const view = (() => { try { return localStorage.getItem(MPLAN_VIEW_KEY) === 'year' ? 'year' : 'tl'; } catch (_) { return 'tl'; } })();
+  const wdCut = planDepositCutoffYear();
+
+  let html = `<div class="mp-tiles">
+      <div class="mp-tile"><small>매월 적립</small><b>${f(perMonth)}<i>만</i></b>${perYear > 0 ? `<em>+ 연 ${f(perYear)}만</em>` : ''}</div>
+      <div class="mp-tile"><small>올해 남은</small><b>${f(thisYr)}<i>만</i></b></div>
+      <div class="mp-tile"><small>앞으로 총</small><b>${fe(total)}</b>${anseTot > 0 ? `<em>안세공 ${f(anseTot)}만</em>` : dcTot > 0 ? `<em>퇴직금 제외 ${f(total - dcTot)}만</em>` : (total > 0 ? `<em>${firstY === endY ? firstY + '년' : firstY + '~' + endY + '년'}</em>` : '')}</div>
+    </div>
+    <div class="mp-seg"><button type="button" class="${view === 'tl' ? 'on' : ''}" onclick="setMplanView('tl')">계좌별 일정</button><button type="button" class="${view === 'year' ? 'on' : ''}" onclick="setMplanView('year')">연도별 금액</button></div>`;
+
+  if (view === 'tl') {
+    // ── 계좌별 일정(간트): 행 = 계획(같은 계좌는 이어서), x = 연도
+    const rowsP = accIds.length ? _mplanAccOrder().flatMap(id => allPlans.filter(p => p.accId === id)) : allPlans;
+    let y0 = Math.min(...rowsP.map(p => p.startYear || cy), cy);
+    let y1 = Math.max(...rowsP.map(p => p.endYear || cy), cy, isFinite(wdCut) ? wdCut : cy);
+    y1 = Math.min(y1, Math.max(cy, isFinite(wdCut) ? wdCut : cy) + 15, y0 + 45);
+    const span = (y1 + 1 - y0) * 12;
+    const pos = (y, m) => Math.max(0, Math.min(100, ((y - y0) * 12 + (m - 1)) / span * 100));
+    const todayPos = pos(cy, today.getMonth() + 1 + today.getDate() / 31);
+    const step = Math.max(1, Math.ceil((y1 + 1 - y0) / 5));
+    const ticks = []; for (let y = y0; y <= y1 + 1; y += step) ticks.push(y);
+    if (!window._mplanSel || !rowsP.some(p => p.id === window._mplanSel)) window._mplanSel = rowsP[0]?.id;
+    const seen = new Set();
+    const rowHtml = rowsP.map(p => {
+      const col = _mplanColor(p.accId);
+      const S = pos(p.startYear, p.startMonth || 1), E = pos(p.endYear, (p.endMonth || 12) + 1);
+      const cutY = planCutoffFor(p), C = isFinite(cutY) ? pos(cutY, 1) : 101;
+      const seg = (a, b, cls, st) => b - a > 0.05 ? `<div class="mp-bar ${cls}" style="left:${a.toFixed(2)}%;width:${(b - a).toFixed(2)}%;${st || ''}"></div>` : '';
+      let bars = seg(S, Math.min(E, todayPos, Math.max(C, todayPos)), 'past', `background:${col}`)
+        + seg(Math.max(S, todayPos), Math.min(E, C), '', `background:${col}`)
+        + seg(Math.max(S, C, todayPos), E, 'cut');
+      if (p.isaTransfer?.on && p.isaTransfer.maturity) {
+        const [my, mm] = p.isaTransfer.maturity.split('-').map(Number);
+        if (my) bars += `<span class="mp-isa" style="left:${pos(my, mm || 1).toFixed(2)}%" title="만기 → ${getAccName(p.isaTransfer.toAccId)} 이전">🔁</span>`;
+      }
+      const first = !seen.has(p.accId); seen.add(p.accId);
+      const sub = `${_mplanFreqLabel(p)} ${(p.monthlyAmt || 0).toLocaleString('ko-KR')}만`;
+      return `<div class="mp-row${p.id === window._mplanSel ? ' sel' : ''}" onclick="selectMplanRow('${p.id}')">
+        <div class="mp-nm">${first ? getAccName(p.accId) : '<span style="color:#94a3b8">↳</span>'}<small>${sub}</small></div>
+        <div class="mp-lane">${bars}</div></div>`;
+    }).join('');
+    const wdPos = isFinite(wdCut) && wdCut <= y1 ? pos(wdCut, 1) : null;
+    const lines = `<div style="position:absolute;left:var(--nm);right:4px;top:0;bottom:0;pointer-events:none">
+        <div class="mp-vl" style="left:${todayPos.toFixed(2)}%;border-color:#6366f1"></div>
+        ${wdPos != null ? `<div class="mp-vl" style="left:${wdPos.toFixed(2)}%;border-color:#f59e0b"></div>` : ''}</div>`;
+    html += `<div class="mp-tl">
+      <div class="mp-axis"><span></span><div class="yrs" style="margin-right:4px">${ticks.map(y => `<span style="left:${Math.min(97, Math.max(3, pos(y, 1))).toFixed(1)}%">${y}</span>`).join('')}</div></div>
+      <div class="mp-rows">${rowHtml}${lines}</div>
+      <div class="mp-legend"><span><i style="background:#64748b;opacity:.4"></i>지난 적립</span><span><i style="background:#64748b"></i>앞으로 적립</span>
+        <span><i style="background:repeating-linear-gradient(135deg,#e2e8f0 0 3px,#f1f5f9 3px 6px)"></i>인출 이후(계산 제외)</span>
+        <span style="color:#6366f1">┆ 오늘</span>${wdPos != null ? `<span style="color:#f59e0b">┆ 🏁 인출 시작 ${wdCut}</span>` : ''}</div>`;
+    // 선택한 계획 정보 (그래프 카드 안)
+    const sp = rowsP.find(p => p.id === window._mplanSel);
+    if (sp) {
+      const st = _mplanStat(sp), cut = _mplanCutText(sp), isa = _mplanIsaText(sp);
+      const anse = (sp.monthlyAnse || 0) > 0 && !isIsaAccount(sp.accId) ? ` · 안세공 ${sp.monthlyAnse.toLocaleString('ko-KR')}만` : '';
+      html += `<div class="mp-info"><div class="ttl"><i style="background:${_mplanColor(sp.accId)}"></i>${getAccName(sp.accId)}</div>
+        <div class="r"><span>적립</span><b>${_mplanFreqLabel(sp)} ${(sp.monthlyAmt || 0).toLocaleString('ko-KR')}만원${anse}</b></div>
+        <div class="r"><span>기간</span><b>${_mpYM(sp.startYear, sp.startMonth)} ~ ${_mpYM(sp.endYear, sp.endMonth)}</b></div>
+        <div class="r"><span>지금까지 / 앞으로</span><b>${f(st.done)}만 / ${f(st.left)}만원</b></div>
+        ${cut ? `<div class="r"><span>인출 이후</span><b class="${cut.cls}">${cut.txt}</b></div>` : ''}
+        ${isa ? `<div class="r"><span>ISA 만기</span><b class="isa">${isa.replace(/^🔁 /, '')}</b></div>` : ''}</div>`;
+    }
+    html += `</div>`;
+    card.innerHTML = html;
+    return;
+  }
+
+  // ── 연도별 금액: 막대 = 연도별 계좌별 적립액, 선 = 누적
+  if (total <= 0) {
+    card.innerHTML = html + `<div class="mp-empty">앞으로 남은 적립이 없습니다.${isFinite(wdCut) ? `<br>(인출 시작 ${wdCut}년부터는 적립하지 않는 것으로 계산)` : ''}</div>`;
+    return;
+  }
   const accTot = accIds.map(id => ({ id, v: byAcc[id].reduce((a, b) => a + b, 0) })).filter(a => a.v > 0).sort((a, b) => b.v - a.v);
-  const colorOf = id => COLORS[accIds.indexOf(id) % COLORS.length];
-  card.innerHTML = `
-    <div class="pf-head"><span class="pf-title">💰 앞으로 적립할 금액</span>
-      <span class="pf-total">${fe(total)}원${dcTot > 0 ? `<small>퇴직금 제외 ${fe(total - dcTot)}원</small>` : ''}</span></div>
-    <div class="pf-sub">${firstY === endY ? `${firstY}년` : `${firstY}~${endY}년`}
-      ${thisYr > 0 ? ` · 올해 남은 <b>${f(thisYr)}만</b>` : ''}${avgFull > 0 ? ` · 내년부터 연평균 <b>${f(avgFull)}만</b>` : ''}
-      ${anseTot > 0 ? ` · 그중 안세공 <b>${f(anseTot)}만</b>` : ''}
-      ${plans.some(p => (p.endYear || 0) >= planCutoffFor(p)) ? `<br><span style="color:#94a3b8">※ 인출 시작(${planDepositCutoffYear()}년)부터는 적립하지 않는 것으로 계산</span>` : ''}</div>
-    <div class="pf-chips">${accTot.map(a => `<span class="pf-chip"><i style="background:${colorOf(a.id)}"></i>${getAccName(a.id)} <b>${fe(a.v)}</b></span>`).join('')}</div>
-    <div style="position:relative;height:170px;margin-top:8px"><canvas id="planFutureChart"></canvas></div>`;
+  html += `<div class="pf-chips">${accTot.map(a => `<span class="pf-chip"><i style="background:${_mplanColor(a.id)}"></i>${getAccName(a.id)} <b>${f(a.v)}만</b></span>`).join('')}</div>
+    <div style="position:relative;height:190px;margin-top:8px"><canvas id="planFutureChart"></canvas></div>
+    ${plans.some(p => (p.endYear || 0) >= planCutoffFor(p)) ? `<div class="mp-note">※ 인출 시작(${wdCut}년)부터는 적립하지 않는 것으로 계산</div>` : ''}`;
+  card.innerHTML = html;
   if (typeof Chart === 'undefined') return;
-  // 그래프: 첫 적립 연도부터, 막대 = 연도별 계좌별 적립액, 선 = 누적 합계
-  const i0 = years.indexOf(firstY), gYears = years.slice(i0);
+  const i0 = Math.max(0, years.indexOf(firstY)), gYears = years.slice(i0);
   let run = 0; const cum = yearTot.slice(i0).map(v => (run += v));
   _planFutureChart = new Chart(document.getElementById('planFutureChart'), {
     type: 'bar',
     data: { labels: gYears.map(y => y === cy ? `${y}(남은)` : String(y)),
       datasets: [
         { type: 'line', label: '누적', data: cum, yAxisID: 'y1', borderColor: '#166534', backgroundColor: '#166534', borderWidth: 2, pointRadius: 2.5, tension: 0.2, order: 0 },
-        ...accIds.map(id => ({ label: getAccName(id), data: byAcc[id].slice(i0), backgroundColor: colorOf(id), stack: 's', borderRadius: 2, order: 1 })) ] },
+        ...accIds.map(id => ({ label: getAccName(id), data: byAcc[id].slice(i0), backgroundColor: _mplanColor(id), stack: 's', borderRadius: 2, order: 1 })) ] },
     options: { responsive: true, maintainAspectRatio: false, animation: false,
       plugins: { legend: { display: false },
         tooltip: { callbacks: {
@@ -12253,7 +12427,7 @@ function renderPlanFutureSummary() {
           footer: items => `그해 합계 ${f(yearTot[i0 + items[0].dataIndex])}만원` } } },
       scales: { x: { stacked: true, ticks: { font: { size: 10 }, maxRotation: 0, autoSkip: true } },
         y: { stacked: true, ticks: { font: { size: 10 }, callback: v => `${v.toLocaleString()}` }, title: { display: true, text: '연간(만원)', font: { size: 10 } } },
-        y1: { position: 'right', beginAtZero: true, grid: { drawOnChartArea: false }, ticks: { font: { size: 10 }, color: '#166534', callback: v => fe(v) }, title: { display: true, text: '누적', font: { size: 10 }, color: '#166534' } } } }
+        y1: { position: 'right', beginAtZero: true, grid: { drawOnChartArea: false }, ticks: { font: { size: 10 }, color: '#166534', callback: v => v >= 10000 ? `${(v / 10000).toFixed(1).replace(/\.0$/, '')}억` : `${f(v)}만` }, title: { display: true, text: '누적', font: { size: 10 }, color: '#166534' } } } }
   });
 }
 
