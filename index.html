@@ -36,7 +36,7 @@
 </style>
 <script>try{var _fs=(JSON.parse(localStorage.getItem('pension_app_settings_v1')||'{}')||{}).fontScale;if(_fs==='s'||_fs==='l')document.documentElement.classList.add('fs-'+_fs);}catch(e){}</script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" crossorigin="anonymous"></script>
-<script src="js/chart-bottom-tip.js?v=0.883"></script>
+<script src="js/chart-bottom-tip.js?v=0.884"></script>
 <script>
 // Chart.js 가 로드 실패해도 페이지가 깨지지 않도록 가드
 window.__chartJsCDN = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js';
@@ -1766,6 +1766,20 @@ registerMobileTooltipDismiss();
     box-shadow: 0 -4px 16px rgba(0,0,0,0.3);
   }
   #wd-cell-info.visible { display: block; }
+  #wd-cell-info { max-height: 60vh; overflow-y: auto; }
+  #wd-cell-info .wyd-row { display: flex; justify-content: space-between; gap: 10px; }
+  #wd-cell-info .wyd-row > span:last-child { white-space: nowrap; font-variant-numeric: tabular-nums; }
+  #wd-cell-info .wyd-acc { margin-top: 5px; padding-top: 5px; border-top: 1px dashed #475569; }
+  #wd-cell-info .wyd-sub { color: #94a3b8; font-size:var(--f11,11px); padding-left: 8px; }
+  #wd-cell-info .wyd-tax { color: #fca5a5; }
+  #wd-cell-info .wyd-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 3px; }
+  #wd-cell-info .wyd-x { background: none; border: 0; color: #94a3b8; font-size:var(--f15,15px); padding: 0 2px; cursor: pointer; line-height: 1; }
+  #wd-cell-info .wyd-sum { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 2px 10px; font-size:var(--f13,13px); }
+  #wd-cell-info .wyd-brief { margin-top: 2px; color: #cbd5e1; font-size:var(--f11-5,11.5px); line-height: 1.45; }
+  #wd-cell-info .wyd-more { display: none; }
+  #wd-cell-info .wyd-more.open { display: block; }
+  #wd-cell-info .wyd-tg { display: block; margin: 4px 0 0 auto; background: none; border: 0; color: #93c5fd; font-size:var(--f12,12px); font-weight: 600; cursor: pointer; padding: 2px 0; }
+  #wd-cell-info .wyd-sec { margin-top: 7px; color: #93c5fd; font-weight: 700; font-size:var(--f11,11px); }
   #wd-cell-info .wci-title { font-size:var(--f11,11px); font-weight: 700; color: #93c5fd; margin-bottom: 4px; }
   #wd-cell-info .wci-formula { font-size:var(--f12,12px); color: #e2e8f0; line-height: 1.5; }
   #wd-cell-info .wci-formula b { color: #fbbf24; }
@@ -5212,7 +5226,7 @@ InputUX.ageProvider = function () {
   }
 })();
 
-const APP_VERSION = 'MyGP v0.883';
+const APP_VERSION = 'MyGP v0.884';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -21869,7 +21883,8 @@ function buildWdTableHead(years, summary, extraCols = 3) {
     const style = isCurr
       ? `background:#fef3c7;color:${hasnp ? '#d97706' : '#92400e'};font-weight:800`
       : (hasnp ? 'color:#7c3aed;font-weight:800' : '');
-    h += `<th${style ? ` style="${style}"` : ''}>${yr}</th>`;
+    // 연도를 누르면 그해 계좌별 월 인출액·세금 내역을 아래 설명창에 표시
+    h += `<th data-cell-type="year-detail" data-yr="${yr}" onclick="wdShowCellInfo(event,this)" style="cursor:pointer;${style}" title="${yr}년 월 인출·세금 내역 보기">${yr}</th>`;
   }
   return h;
 }
@@ -22198,7 +22213,7 @@ function wdShowCellInfo(event, td) {
   const navH = document.querySelector('.tab-nav')?.offsetHeight || 80;
   panel.style.bottom = navH + 'px';
   panel.classList.add('visible');
-  wdStartDismiss();
+  if (type !== 'year-detail') wdStartDismiss();   // 연도 내역은 읽을 게 많아 자동으로 닫지 않음
 }
 
 function wdStartDismiss() {
@@ -22536,6 +22551,83 @@ function _publicPensionFormula(cfg, valueWon, yr, inf, label, cy, kind) {
   return `<div style="margin:2px 0">${label}: ${f} = <b>${Math.round(valueWon).toLocaleString('ko-KR')}원</b></div>`;
 }
 
+// 연도 머리글 탭: 그해 계좌별 월 인출액과 세금 항목 (명목, 만원/월)
+function _wdYearDetailHtml(yr) {
+  const sim = _lastWdSim;
+  if (!sim) return '';
+  const { summary, withdrawals, allAccIds, startYear } = sim;
+  const s = summary[yr], W = withdrawals[yr] || {};
+  if (!s) return '';
+  const man = v => { const x = (v || 0) / 12 / 10000; return (Math.abs(x) >= 100 ? Math.round(x) : Math.round(x * 10) / 10).toLocaleString('ko-KR'); };
+  const by = Number(appSettings.myBirthYear) || 0;
+  const _wt = getWifeTitle();
+  const isCons = !!(wdConsolidated && wdConsolidated.startYear === startYear)
+    || !!(autoConsolidateLog && (autoConsolidateLog.my || autoConsolidateLog.wife));
+  const consNm = { dc: '퇴직연금(나)', pension1: '개인통합1(나)', pension2: '개인통합2(나)',
+    wife_dc: `퇴직연금(${_wt})`, wife_pension1: `개인통합1(${_wt})`, wife_pension2: `개인통합2(${_wt})` };
+  const nm = id => (isCons && consNm[id]) ? consNm[id] : getAccName(id);
+  const row = (l, r, cls = '') => `<div class="wyd-row ${cls}"><span>${l}</span><span>${r}</span></div>`;
+  // 퇴직소득세는 계좌별 값이 없어 퇴직금 인출액 비율로 나눠 보여줌
+  const dcSum = allAccIds.reduce((a, id) => a + (W[id]?.dcOut || 0), 0);
+  let h = '';
+  let any = false;
+  const brief = [];   // 요약 줄: 계좌별 월 인출(세금)·연금
+  h += `<div class="wyd-sec">🏦 계좌별 인출</div>`;
+  for (const id of allAccIds) {
+    const w = W[id]; if (!w) continue;
+    const out = (w.anseOut || 0) + (w.dcOut || 0) + (w.regularOut || 0);
+    if (out <= 0) continue;
+    any = true;
+    const rt = dcSum > 0 ? (s.retireTax || 0) * (w.dcOut || 0) / dcSum : 0;
+    const pt = w.pensionTax || 0;
+    brief.push(`${nm(id)} <b>${man(out)}</b>${rt + pt > 0 ? ` <span class="wyd-tax">(세 −${man(rt + pt)})</span>` : ''}`);
+    h += `<div class="wyd-acc">` + row(`<b>${nm(id)}</b>`, `<b>${man(out)}</b>`);
+    if (w.anseOut > 0)    h += row(`<span class="wyd-sub">· 비과세분(세액공제 안 받은 원금)</span>`, man(w.anseOut));
+    if (w.dcOut > 0)      h += row(`<span class="wyd-sub">· 퇴직금(이연퇴직소득)</span>`, man(w.dcOut));
+    if (w.regularOut > 0) h += row(`<span class="wyd-sub">· 연금소득(세액공제분·운용수익)</span>`, man(w.regularOut));
+    if (rt > 0) h += row(`<span class="wyd-sub wyd-tax">− 퇴직소득세</span>`, `<span class="wyd-tax">−${man(rt)}</span>`);
+    if (pt > 0) h += row(`<span class="wyd-sub wyd-tax">− 연금소득세</span>`, `<span class="wyd-tax">−${man(pt)}</span>`);
+    h += `</div>`;
+  }
+  if (!any) h += `<div class="wyd-sub">이 해에는 계좌에서 꺼내는 돈이 없습니다.</div>`;
+  const pub = [];
+  if ((s.myPublicInc || 0) > 0) pub.push(['나 공적연금', s.myPublicInc]);
+  if (appSettings.hasWife && (s.wifePublicInc || 0) > 0) pub.push([`${_wt} 공적연금`, s.wifePublicInc]);
+  if ((s.housingInc || 0) > 0) pub.push(['주택연금(비과세)', s.housingInc]);
+  if (pub.length) {
+    h += `<div class="wyd-sec">🏛 연금 수입</div>`;
+    pub.forEach(([l, v]) => { h += row(l, man(v)); brief.push(`${l.replace('(비과세)', '')} <b>${man(v)}</b>`); });
+  }
+  h += `<div class="wyd-sec">🧾 세금·보험료</div>`;
+  h += row('퇴직소득세', man(s.retireTax));
+  h += row('연금소득세', man(s.pensionTax));
+  if ((s.npTax || 0) > 0 || pub.length) h += row('공적연금 소득세', man(s.npTax));
+  if ((s.healthIns || 0) > 0 || s.healthDep) h += row('건강보험료(장기요양 포함)', s.healthDep ? '피부양자 0' : man(s.healthIns));
+  h += row('<b>합계</b>', `<b>${man(s.totalTax)}</b>`, 'wyd-tax');
+  const net = (s.totalInc || 0) - (s.totalTax || 0);
+  const pv = net / Math.pow(1 + (wdPlan.inflation || 2.2) / 100, yr - new Date().getFullYear());
+  h += `<div class="wyd-acc">` + row('<b>총 인출 (계좌+연금)</b>', `<b>${man(s.totalInc)}</b>`)
+    + row('<b style="color:#86efac">세후 실수령</b>', `<b style="color:#86efac">${man(net)}</b>`)
+    + row(`<span class="wyd-sub">오늘 돈 가치로</span>`, `<span style="color:#c4b5fd">${man(pv)}</span>`) + `</div>`;
+  if (dcSum > 0) h += `<div class="wyd-sub" style="margin-top:4px;padding-left:0">퇴직소득세는 계좌별 퇴직금 인출액 비율로 나눠 표시했습니다.</div>`;
+  // 요약(항상) + 자세히(펼침, 연도를 바꿔도 펼침 상태 유지)
+  const head = `<div class="wyd-head"><span class="wci-title" style="margin:0">${yr}년${by ? ` (${yr - by}세)` : ''} <span style="color:#94a3b8;font-weight:400;font-size:var(--f10,10px)">만원/월 · 명목</span></span>`
+    + `<button type="button" class="wyd-x" onclick="event.stopPropagation();wdDismissPanel()" aria-label="닫기">✕</button></div>`;
+  const sum = `<div class="wyd-sum"><span>세후 실수령 <b style="color:#86efac">${man(net)}</b> <span class="wyd-sub" style="padding:0">(오늘 가치 ${man(pv)})</span></span>`
+    + `<span>세금·보험료 <b class="wyd-tax">${man(s.totalTax)}</b></span></div>`
+    + `<div class="wyd-brief">${brief.length ? brief.join(' · ') : '계좌 인출 없음'}</div>`;
+  return head + `<div class="wci-formula">${sum}`
+    + `<div class="wyd-more${_wdYdOpen ? ' open' : ''}">${h}</div>`
+    + `<button type="button" class="wyd-tg" onclick="event.stopPropagation();wdYdToggle(this)">${_wdYdOpen ? '접기 ▴' : '자세히 ▾'}</button></div>`;
+}
+var _wdYdOpen = false;
+function wdYdToggle(btn) {
+  _wdYdOpen = !_wdYdOpen;
+  const box = btn.parentElement.querySelector('.wyd-more');
+  if (box) box.classList.toggle('open', _wdYdOpen);
+  btn.textContent = _wdYdOpen ? '접기 ▴' : '자세히 ▾';
+}
+
 function buildCellInfoLines(type, yr, accId) {
   if (!_lastWdSim) return '';
   const { summary, withdrawals, balances, allAccIds, startYear, wifeExtraIds } = _lastWdSim;
@@ -22554,6 +22646,7 @@ function buildCellInfoLines(type, yr, accId) {
     + `<div class="wci-formula">${formula}</div>`;
 
   switch (type) {
+    case 'year-detail': return _wdYearDetailHtml(yr);
     case 'pub-my': {
       const myCfg = appSettings.my || {};
       const total = s.myPublicInc || 0;
