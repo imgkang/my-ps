@@ -36,7 +36,7 @@
 </style>
 <script>try{var _fs=(JSON.parse(localStorage.getItem('pension_app_settings_v1')||'{}')||{}).fontScale;if(_fs==='s'||_fs==='l')document.documentElement.classList.add('fs-'+_fs);}catch(e){}</script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" crossorigin="anonymous"></script>
-<script src="js/chart-bottom-tip.js?v=0.881"></script>
+<script src="js/chart-bottom-tip.js?v=0.882"></script>
 <script>
 // Chart.js 가 로드 실패해도 페이지가 깨지지 않도록 가드
 window.__chartJsCDN = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js';
@@ -1510,8 +1510,17 @@ registerMobileTooltipDismiss();
   .mp-btns button:hover { background: #f1f5f9; }
   #panel-annual .pf-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 12px 14px; box-shadow: 0 1px 3px rgba(15,23,42,0.05); }
   #panel-annual .mplan-card-add-btn { border-radius: 12px; background: #fff; margin-bottom: 10px; }
-  .an-hero-bar { display: flex; gap: 8px; align-items: center; flex-wrap: nowrap; white-space: nowrap; margin-top: 12px; padding-top: 10px;
+  .an-hero-bar { display: flex; gap: 6px 12px; align-items: center; flex-wrap: wrap; white-space: nowrap; margin-top: 12px; padding-top: 10px;
     border-top: 1px solid #f1f5f9; font-size:var(--f12-5,12.5px); color: #64748b; }
+  .an-rate { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+  .an-rate-seg { display: inline-flex; background: #f1f5f9; border-radius: 10px; padding: 2px; gap: 2px; }
+  .an-rate-seg button { border: 0; background: none; border-radius: 8px; padding: 3px 8px; font-size:var(--f12-5,12.5px); color: #64748b;
+    display: inline-flex; align-items: center; gap: 3px; cursor: pointer; white-space: nowrap; }
+  .an-rate-seg button.on { background: #fff; color: var(--text); box-shadow: 0 1px 2px rgba(15,23,42,.12); font-weight: 600; }
+  .an-rate-seg button:disabled { opacity: .45; cursor: default; }
+  .an-rate-seg input { width: 40px; padding: 2px 4px; border: 1px solid #cbd5e1; border-radius: 6px; font-size:var(--f13,13px); text-align: right; background: #fff; }
+  .an-rate-seg button:not(.on) input { color: #94a3b8; }
+  .an-rate-note { flex-basis: 100%; font-size:var(--f11,11px); color: #94a3b8; white-space: normal; }
   .apt { border-collapse: collapse; font-size:var(--f12,12px); }
   .apt th, .apt td {
     padding: 5px 8px; white-space: nowrap;
@@ -4128,11 +4137,16 @@ registerMobileTooltipDismiss();
     <div class="an-hero-bar">
       <span style="display:flex;align-items:center;gap:3px" title="적립 계획 중 가장 늦게 끝나는 연도 (계획을 편집하면 바뀝니다)"><span style="color:#64748b">📅 적립</span>
         <b id="ayr_planEndYear" style="color:var(--text)">-</b></span>
-      <label style="display:flex;align-items:center;gap:3px;margin-left:12px" title="은퇴 전 적립하는 동안의 예상 수익률 (설정 → 기본·세율 설정에서도 변경)">적립시 수익률
-        <input type="text" inputmode="decimal" id="projRate" min="0" max="50" step="0.5" value="7"
-               style="width:52px;padding:3px 6px;border:1px solid #cbd5e1;border-radius:8px;font-size:var(--f13,13px);margin:0 2px;text-align:right"
-               oninput="annualPlan.projRate=Number(this.value)||7; saveAnnualPlan(); renderEvalTable(); renderAnnualCharts(); renderAccSummary()">%/년
-      </label>
+      <div class="an-rate" title="은퇴 전 적립하는 동안의 예상 수익률 (설정 → 기본·세율 설정에서도 변경)">
+        <span class="an-rate-l">적립시 수익률</span>
+        <div class="an-rate-seg" id="projRateSeg">
+          <button type="button" data-m="input" onclick="setProjRateMode('input')">입력
+            <input type="text" inputmode="decimal" id="projRate" min="0" max="50" step="0.5" value="7"
+               onclick="event.stopPropagation(); if (annualPlan.projRateMode === 'xirr') setProjRateMode('input')"
+               oninput="annualPlan.projRate=Number(this.value)||7; saveAnnualPlan(); renderEvalTable(); renderAnnualCharts(); renderAccSummary()">%</button>
+          <button type="button" data-m="xirr" id="projRateXirrBtn" onclick="setProjRateMode('xirr')">실적 XIRR <b id="projRateXirrVal">-</b></button>
+        </div>
+      </div>
     </div>
     </div>
 
@@ -5194,7 +5208,7 @@ InputUX.ageProvider = function () {
   }
 })();
 
-const APP_VERSION = 'MyGP v0.881';
+const APP_VERSION = 'MyGP v0.882';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -7428,8 +7442,7 @@ function renderAccSummary() {
   if (!wrap) return;
 
   const currentYear = new Date().getFullYear();
-  const projRateEl = document.getElementById('projRate');
-  const projRate = ((projRateEl ? Number(projRateEl.value) : 0) || annualPlan.projRate || 7) / 100;
+  const projRate = getProjRatePct() / 100;
 
   // 포맷 헬퍼: 백만원 소수 1자리
   const m1 = v => v == null ? '-' : (Math.round(v / 100000) / 10).toFixed(1);
@@ -8023,6 +8036,7 @@ function importFromFile(event) {
         newAnnualPlan = {
           format: 2,
           projRate: Number(src.annualPlan.projRate) || 7,
+          projRateMode: src.annualPlan.projRateMode === 'xirr' ? 'xirr' : 'input',
           monthlyPlans: Array.isArray(src.annualPlan.monthlyPlans) ? src.annualPlan.monthlyPlans : []
         };
       }
@@ -10799,7 +10813,7 @@ function loadAnnualPlan() {
       startDay: Number(mp.startDay) || 1,
       endDay:   Number(mp.endDay)   || 1,
     }));
-    const plan = { format: 3, projRate: Number(p.projRate) || 7, monthlyPlans, simEndYear: Number(p.simEndYear) || 0 };
+    const plan = { format: 3, projRate: Number(p.projRate) || 7, projRateMode: p.projRateMode === 'xirr' ? 'xirr' : 'input', monthlyPlans, simEndYear: Number(p.simEndYear) || 0 };
     localStorage.setItem(ANNUAL_PLAN_KEY, JSON.stringify(plan));
     return plan;
   } catch (_) { return { format: 3, projRate: 7, monthlyPlans: [] }; }
@@ -10872,6 +10886,7 @@ function scrollAnnualToCurrentYear() {
 
 // 적립 계획 중 가장 늦은 종료 연도 표시 (읽기 전용)
 function _renderPlanEndYear() {
+  try { _renderProjRateSeg(); } catch (_) {}
   const el = document.getElementById('ayr_planEndYear');
   if (!el) return;
   const ends = (annualPlan.monthlyPlans || []).filter(p => (p.monthlyAmt || 0) > 0)
@@ -10881,10 +10896,60 @@ function _renderPlanEndYear() {
   el.textContent = `${y}년까지` + (by > 0 ? ` (${y - by}세)` : '');
 }
 
+// ===== 적립시 수익률: 입력값 / 실적 XIRR(5년 이상 기록) =====
+const PROJ_XIRR_MIN_YEARS = 5;
+function _projXirrInfo() {
+  try {
+    const sx = getDisplayDerivedForXirr();
+    const x = sx?.data?.totals?.xirr;
+    if (typeof x !== 'number' || !isFinite(x)) return null;
+    let first = null;
+    for (const t of (depositData?.transactions || [])) if (t.date && (!first || t.date < first)) first = t.date;
+    if (!first) return null;
+    const yrs = (Date.now() - new Date(first).getTime()) / (365.25 * 864e5);
+    return { pct: Math.round(x * 1000) / 10, years: Math.floor(yrs), from: first.slice(0, 7), ok: yrs >= PROJ_XIRR_MIN_YEARS };
+  } catch (_) { return null; }
+}
+// 계산에 쓰는 적립시 수익률(%/년)
+function getProjRatePct() {
+  if (annualPlan?.projRateMode === 'xirr') {
+    const xi = _projXirrInfo();
+    if (xi && xi.ok) return xi.pct;
+  }
+  return Number(annualPlan?.projRate) || 7;
+}
+function setProjRateMode(m) {
+  const xi = _projXirrInfo();
+  if (m === 'xirr' && !(xi && xi.ok)) return;
+  annualPlan.projRateMode = m === 'xirr' ? 'xirr' : 'input';
+  saveAnnualPlan();
+  _renderProjRateSeg();
+}
+function _renderProjRateSeg() {
+  const seg = document.getElementById('projRateSeg');
+  if (!seg) return;
+  const xi = _projXirrInfo();
+  const useX = annualPlan.projRateMode === 'xirr' && xi && xi.ok;
+  seg.querySelectorAll('button').forEach(b => b.classList.toggle('on', (b.dataset.m === 'xirr') === !!useX));
+  const xb = document.getElementById('projRateXirrBtn'), xv = document.getElementById('projRateXirrVal');
+  if (xv) xv.textContent = xi ? `${xi.pct}%` : '-';
+  if (xb) {
+    xb.disabled = !(xi && xi.ok);
+    xb.title = !xi ? '실적 수익률(XIRR)을 아직 계산하지 못했습니다'
+      : xi.ok ? `${xi.from}부터 ${xi.years}년간 실제 수익률(XIRR)`
+      : `입금 기록이 ${PROJ_XIRR_MIN_YEARS}년 이상 쌓이면 선택할 수 있습니다 (현재 ${xi.years}년)`;
+  }
+  let note = seg.parentElement.querySelector('.an-rate-note');
+  const txt = !xi ? '' : useX ? `${xi.from}부터 ${xi.years}년간 실제 수익률로 계산 중`
+    : !xi.ok ? `실적 XIRR은 입금 기록 ${PROJ_XIRR_MIN_YEARS}년 이상부터 선택 가능 (현재 ${xi.years}년)` : '';
+  if (txt) { if (!note) { note = document.createElement('div'); note.className = 'an-rate-note'; seg.parentElement.appendChild(note); } note.textContent = txt; }
+  else if (note) note.remove();
+}
+
 function saveAnnualPlan() {
   if (window._obPreviewing) return;   // 미리보기·비교 계산 중 임시 설정은 저장하지 않음
   const projRate = Number(document.getElementById('projRate').value) || 7;
-  annualPlan = { format: 2, projRate, monthlyPlans: annualPlan.monthlyPlans || [], simEndYear: annualPlan.simEndYear || 0 };
+  annualPlan = { format: 2, projRate, projRateMode: annualPlan.projRateMode === 'xirr' ? 'xirr' : 'input', monthlyPlans: annualPlan.monthlyPlans || [], simEndYear: annualPlan.simEndYear || 0 };
   localStorage.setItem(ANNUAL_PLAN_KEY, JSON.stringify(annualPlan));
   scheduleBackendAutoSave();
   renderEvalTable();
@@ -11097,7 +11162,7 @@ function isaMaturityBalanceWon(p, planOverride, earlier, opts = {}) {
   const T = Date.parse((tr.maturity || '') + 'T00:00:00');
   if (!isFinite(T)) return 0;
   const Y = new Date(T).getFullYear();
-  const r = (annualPlan.projRate || 7) / 100;
+  const r = getProjRatePct() / 100;
   const saved = annualPlan.monthlyPlans || [];
   let plans = saved.slice();
   if (planOverride) {
@@ -11125,7 +11190,7 @@ function getIsaTransfers() {
   if (!plans.length) return [];
   const lastRec = monthlyRecords.length ? monthlyRecords[monthlyRecords.length - 1] : null;
   const txns = depositData.transactions || [];
-  const key = JSON.stringify([plans, annualPlan.projRate, planDepositCutoffYear(), wdPersonStartYears(), monthlyRecords.length,
+  const key = JSON.stringify([plans, getProjRatePct(), planDepositCutoffYear(), wdPersonStartYears(), monthlyRecords.length,
     lastRec, txns.length, txns.reduce((s, t) => s + (Number(t.amount) || 0) + (Number(t.anse) || 0), 0)]);
   if (_isaTrCache.key === key) return _isaTrCache.list;
   const cy = new Date().getFullYear();
@@ -11418,7 +11483,7 @@ function renderEvalTable() {
   applyEvalCompact();
   const allYears = getPlanYearRange();
   const currentYear = new Date().getFullYear();
-  const projRate = (Number((document.getElementById('projRate') || {}).value) || annualPlan.projRate || 7) / 100;
+  const projRate = getProjRatePct() / 100;
 
   // Find last year with actual monthlyRecords
   const recYears = [...new Set(monthlyRecords.map(r => r.year))].sort((a, b) => b - a);
@@ -12168,7 +12233,7 @@ function updateMplanIsaTr() {
   const baseOnly = isaMaturityBalanceWon({ ...draft, isaTransfer: tr }, draft, undefined, { excludeAccPlans: true });
   const cnt = _planDepositCountUntil(draft, Date.parse(tr.maturity + 'T00:00:00'));
   const prinThis = cnt * (draft.monthlyAmt || 0);  // 만원
-  info.innerHTML = `만기 예상 잔고 약 <b>${man(B)}만원</b> (예상수익률 ${annualPlan.projRate || 7}%)<br>`
+  info.innerHTML = `만기 예상 잔고 약 <b>${man(B)}만원</b> (예상수익률 ${getProjRatePct()}%)<br>`
     + `<span style="color:var(--muted)">= 기존 잔고분 ${man(baseOnly)} + 계획 입금분 ${man(B - baseOnly)} `
     + `(이 계획 입금 ${cnt}회 · 원금 ${prinThis.toLocaleString('ko-KR')}만원)</span><br>`
     + `→ 이전 <b>${man(X)}만원</b> (받는 계좌 세공 ${man(seg)}${tr.seg == null ? '(자동)' : ''} · 안세공 ${man(X - seg)})${B - X > 0.5 ? `, 남는 ${man(B - X)}만원은 0원 처리` : ''}`;
@@ -12500,6 +12565,7 @@ function _renderMplanSummary(card, allPlans, o) {
 
 // 연간계획 상단 큰 숫자 카드 — 인출 시작 직전(없으면 표의 마지막 해) 예상 평가액
 function _renderAnnualHero(years, evalWon, prinMil, lastRecYear, currentYear) {
+  try { _renderProjRateSeg(); } catch (_) {}
   const el = document.getElementById('annualHeroBody');
   if (!el) return;
   const w = wdPlan?.periods?.[0]?.startYear;
@@ -12529,7 +12595,7 @@ function renderAnnualCharts() {
   if (!ctx) return;
   const years = getPlanYearRange();
   const currentYear = new Date().getFullYear();
-  const projRate = (Number((document.getElementById('projRate') || {}).value) || annualPlan.projRate || 7) / 100;
+  const projRate = getProjRatePct() / 100;
 
   const activeAccs = getActiveAccounts();
   const _wdMyExtraSet   = new Set((appSettings.my?.extraAccounts   || []).map(e => e.id));
@@ -19263,7 +19329,7 @@ function computeAccStartBal(accId, startYear) {
   const currentYear = new Date().getFullYear();
   const recYears = [...new Set(monthlyRecords.map(r => r.year))].sort((a, b) => b - a);
   const lastRecYear = recYears[0] ?? (currentYear - 1);
-  const projR = (annualPlan.projRate || 7) / 100;
+  const projR = getProjRatePct() / 100;
 
   // 최신 record 날짜 (timestamp). currentYear 의 post-record 입금만 base 에 추가하기 위함.
   let lastRecDateT = -Infinity;
