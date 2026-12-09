@@ -36,7 +36,7 @@
 </style>
 <script>try{var _fs=(JSON.parse(localStorage.getItem('pension_app_settings_v1')||'{}')||{}).fontScale;if(_fs==='s'||_fs==='l')document.documentElement.classList.add('fs-'+_fs);}catch(e){}</script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" crossorigin="anonymous"></script>
-<script src="js/chart-bottom-tip.js?v=0.876"></script>
+<script src="js/chart-bottom-tip.js?v=0.878"></script>
 <script>
 // Chart.js 가 로드 실패해도 페이지가 깨지지 않도록 가드
 window.__chartJsCDN = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js';
@@ -1023,6 +1023,7 @@ registerMobileTooltipDismiss();
   .wdb { background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 12px; margin-bottom: 12px;
     flex-shrink: 0; box-shadow: 0 1px 3px rgba(15,23,42,0.05); }
   .wdb-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .wdb-short { margin-top: 8px; background: #fffbeb; border: 1px solid #fde68a; border-radius: 10px; padding: 9px 12px; font-size:var(--f12,12px); color: #78350f; line-height: 1.6; }
   @media (min-width: 900px) { .wdb-grid { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); } }
   .wdb-tile { background: #f8fafc; border-radius: 12px; padding: 10px 12px; min-width: 0; }
   .wdb-l { font-size:var(--f11-5,11.5px); color: #64748b; display: flex; align-items: center; gap: 4px; white-space: nowrap; }
@@ -4917,27 +4918,27 @@ registerMobileTooltipDismiss();
 <div class="modal-backdrop" id="scoreHelpModal" onclick="if(event.target.id==='scoreHelpModal')closeScoreHelp()">
   <div class="modal" style="max-width:360px;max-height:80vh;display:flex;flex-direction:column">
     <div class="modal-header" style="flex-shrink:0">
-      <div><h2>⭐ 생존점수 계산법</h2></div>
+      <div><h2>⭐ 생존 나이 계산법</h2></div>
       <button class="close-btn" onclick="closeScoreHelp()">×</button>
     </div>
     <div style="overflow-y:auto;flex:1;padding:4px 2px 8px;font-size:var(--f12,12px);color:#334155;line-height:1.8">
-      <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:12px 14px;margin-bottom:12px">
-        <div style="font-weight:700;color:#15803d;margin-bottom:6px">✅ <span class="sh-ea">95</span>세까지 생존 (양수)</div>
-        <div style="background:#fff;border-radius:6px;padding:8px 10px;font-family:monospace;font-size:var(--f11-5,11.5px);margin-bottom:6px">
-          점수 = <span class="sh-ea">95</span>세 잔액(현재가치) ÷ (연간목표 × 25) × 100
-        </div>
+      <div style="margin-bottom:10px"><b>계좌 돈이 몇 살까지 버티는지</b>를 본인 나이로 보여 줍니다. 최대 <b>100세</b>.</div>
+      <div style="background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:12px 14px;margin-bottom:12px">
+        <div style="font-weight:700;color:#b45309;margin-bottom:6px">⚠️ <span class="sh-ea">95</span>세 전에 바닥</div>
         <ul style="margin:0;padding-left:16px">
-          <li>4% 룰 기준 — 잔액이 연간목표의 25배면 <b>100점</b></li>
-          <li>잔액이 많을수록 점수 상승 (200점, 300점도 가능)</li>
-          <li>잔액이 정확히 0이면 <b>0점</b> (완전 소진)</li>
+          <li>잔액이 모자라 계획한 금액을 다 꺼내지 못하게 되는 해의 나이</li>
+          <li>요약 카드 아래에 <b><span class="sh-ea">95</span>세까지 쓸 수 있는 최대 월 인출액</b>과 목표 대비 부족액을 함께 보여 줍니다.</li>
         </ul>
       </div>
-      <div style="background:#fff1f2;border:1px solid #fecdd3;border-radius:8px;padding:12px 14px">
-        <div style="font-weight:700;color:#be123c;margin-bottom:6px">❌ <span class="sh-ea">95</span>세 이전 고갈 (음수)</div>
+      <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:12px 14px">
+        <div style="font-weight:700;color:#15803d;margin-bottom:6px">✅ <span class="sh-ea">95</span>세까지 유지</div>
         <div style="background:#fff;border-radius:6px;padding:8px 10px;font-family:monospace;font-size:var(--f11-5,11.5px);margin-bottom:6px">
-          점수 = -(<span class="sh-ea">95</span> - 고갈나이) × 3
+          <span class="sh-ea">95</span> + 남은 잔액 ÷ 마지막 해 인출액
         </div>
-        <ul id="shExList" style="margin:0;padding-left:16px">
+        <ul style="margin:0;padding-left:16px">
+          <li>둘 다 현재가치. 남은 돈을 <b>수익 없이</b> 같은 수준으로 꺼낸다고 본 보수적 계산</li>
+          <li id="shEx100"></li>
+          <li>100세를 넘으면 <b>100세</b>로 표시</li>
         </ul>
       </div>
     </div>
@@ -5192,7 +5193,7 @@ InputUX.ageProvider = function () {
   }
 })();
 
-const APP_VERSION = 'MyGP v0.876';
+const APP_VERSION = 'MyGP v0.878';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -16574,7 +16575,7 @@ function renderOnboardingStep() {
         <input type="hidden" id="ob_retireYear" value="${retireYr}" onchange="obUpdateRetireYear()">
       </div>
       <div class="ob-field-row">
-        <label onmouseenter="obShowTip('인출 시뮬레이션을 본인 몇 세까지 계산할지 정합니다. 생존점수·잔액도 이 나이 기준입니다.')" ontouchstart="obShowTip('인출 시뮬레이션을 본인 몇 세까지 계산할지 정합니다. 생존점수·잔액도 이 나이 기준입니다.')" style="cursor:help">계산 종료 나이 ⓘ</label>
+        <label onmouseenter="obShowTip('인출 시뮬레이션을 본인 몇 세까지 계산할지 정합니다. 잔액·생존 나이도 이 나이 기준입니다.')" ontouchstart="obShowTip('인출 시뮬레이션을 본인 몇 세까지 계산할지 정합니다. 잔액·생존 나이도 이 나이 기준입니다.')" style="cursor:help">계산 종료 나이 ⓘ</label>
         <input type="text" inputmode="numeric" id="ob_endAge" value="${_obData.endAge || 95}" style="width:60px">세
         <span style="color:var(--muted);font-size:var(--f12,12px)">(70~120)</span>
       </div>
@@ -16607,7 +16608,7 @@ function renderOnboardingStep() {
       ${housingSection}`;
     if (multiPeriods) {
       const lbl = document.getElementById('ob_monthlyLabel');
-      if (lbl) lbl.insertAdjacentHTML('afterend', `<div style="width:100%;font-size:var(--f11-5,11.5px);color:#b45309;margin-top:4px">인출 구간이 여러 개라 구간별 금액은 그대로 둡니다(생존점수 기준으로만 사용). 구간 금액은 인출계획에서 수정하세요.</div>`);
+      if (lbl) lbl.insertAdjacentHTML('afterend', `<div style="width:100%;font-size:var(--f11-5,11.5px);color:#b45309;margin-top:4px">인출 구간이 여러 개라 구간별 금액은 그대로 둡니다(생존 나이 계산 기준으로만 사용). 구간 금액은 인출계획에서 수정하세요.</div>`);
     }
 
   } else if (_obStep === 4) {
@@ -17158,12 +17159,12 @@ async function _obRenderFinalSim() {
   const { sim, metrics: m } = res;
   const f = v => Math.round(v || 0).toLocaleString('ko-KR');
   const ea = _obData.endAge || 95;
-  const sColor = m.survivabilityScore >= 100 ? '#16a34a' : m.survivabilityScore >= 0 ? '#d97706' : '#dc2626';
+  const sI = _survInfo(m.survivalAge, m.endAge), sColor = sI.c;
   const by = _obData.myBirthYear || 0;
   const dep = m.depletedYear ? `<div style="color:#dc2626;font-weight:600;margin-top:4px">⚠️ ${m.depletedYear}년${by ? ` (${m.depletedYear - by}세)` : ''}에 계좌 잔액 소진</div>` : '';
   box.innerHTML = `
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;color:var(--text)">
-      <div><span style="font-size:var(--f11-5,11.5px);color:var(--muted)">⭐ 생존점수</span><br><b style="color:${sColor};font-size:var(--f16,16px)">${f(m.survivabilityScore)}</b></div>
+      <div><span style="font-size:var(--f11-5,11.5px);color:var(--muted)">⭐ 생존 나이</span><br><b style="color:${sColor};font-size:var(--f16,16px)">${m.survivalAge != null ? m.survivalAge + '세' : '-'}</b> <span style="font-size:var(--f11-5,11.5px);color:${sColor}">${sI.t}</span></div>
       <div><span style="font-size:var(--f11-5,11.5px);color:var(--muted)">💴 세후 실수령(현재가치)</span><br><b>${f(m.monthlyNetManwon)}만원/월</b><br><span style="font-size:var(--f11,11px);color:var(--muted)">최저 ${f(m.minMonthlyNetManwon)}만원/월</span></div>
       <div><span style="font-size:var(--f11-5,11.5px);color:var(--muted)">🏦 ${ea}세 잔액(현재가치)</span><br><b>${(m.pvBalance / 100).toFixed(1)}억원</b></div>
       <div><span style="font-size:var(--f11-5,11.5px);color:var(--muted)">🧾 실효세율</span><br><b>${m.effectiveTaxRate}%</b></div>
@@ -18849,9 +18850,11 @@ function closeWdMethodHelp() { document.getElementById('wdMethodHelpModal').clas
 function openScoreHelp() {
   const ea = wdEndAge();
   document.querySelectorAll('#scoreHelpModal .sh-ea').forEach(e => { e.textContent = ea; });
-  const ul = document.getElementById('shExList');
-  if (ul) ul.innerHTML = [ea - 1, ea - 10, ea - 20, 60].filter((a, i, arr) => a > 0 && a < ea && arr.indexOf(a) === i)
-    .map(a => `<li>${a}세 고갈 → <b>-${(ea - a) * 3}점</b></li>`).join('');
+  const m = _lastWdSim ? (() => { try { return computeWdMetrics(_lastWdSim); } catch (_) { return null; } })() : null;
+  const ex = document.getElementById('shEx100');
+  if (ex) ex.innerHTML = m && !m.depletedEarly && m.pvBalance > 0 && m.lastPrivPV > 0
+    ? `지금 계획: ${ea}세 잔액 ${(m.pvBalance / 100).toFixed(1)}억 ÷ 연 ${(m.lastPrivPV / 100).toFixed(2)}억 = ${Math.floor(m.pvBalance / m.lastPrivPV)}년 → <b>${m.survivalAge}세</b>`
+    : `예) ${ea}세에 10억이 남고 한 해 6천만원씩 꺼낸다면 ${ea} + 16년 → <b>${Math.min(100, ea + 16)}세</b>`;
   document.getElementById('scoreHelpModal').classList.add('open');
 }
 function openNpTaxHelp()  { document.getElementById('npTaxHelpModal').classList.add('open'); }
@@ -20285,6 +20288,82 @@ async function renderWithdrawalPlan() {
   safe('WdPrepVisibility', () => updateWdPrepVisibility());
 }
 
+// ===== 생존 나이 =====
+// 목표 생활비(백만원/년, 현재가치): 인출계획의 목표인출액, 없으면 첫 구간 금액(만원/월)
+function _wdTargetAnnualM(wp) {
+  if (!wp) return 0;
+  if (Number(wp.annualTarget) > 0) return Number(wp.annualTarget);
+  const p0 = wp.periods?.[0];
+  return p0 && p0.type !== 'pct' && p0.type !== 'drain' && Number(p0.totalAmount) > 0 ? Number(p0.totalAmount) * 12 / 100 : 0;
+}
+// 생존 나이: 돈이 바닥나는 본인 나이 (최대 100세)
+//  · 계산 종료 나이 전에 바닥: 바닥난 해의 나이
+//  · 종료 나이까지 버팀: 종료 나이 + 남은 잔액(현재가치) ÷ 마지막 해 계좌 인출액(현재가치) 년
+//      (수익 없이 그 수준으로 계속 꺼낸다고 본 보수적 연장) — 100세를 넘으면 100
+function _survAgeFrom(m, wp) {
+  if (!m) return null;
+  const ea = Number(m.endAge) || wdEndAge();
+  const by = Number(appSettings.myBirthYear || wp?.myBirthYear) || 0;
+  const early = m.depletedEarly != null ? m.depletedEarly : (m.depletedYear ? (by ? m.depletedYear < by + ea : true) : false);
+  if (early) return by && m.depletedYear ? Math.min(100, m.depletedYear - by) : null;
+  const pv = Math.max(0, Number(m.pvBalance) || 0);
+  if (pv <= 0) return Math.min(100, ea);
+  const annual = Number(m.lastPrivPV) > 0 ? Number(m.lastPrivPV) : _wdTargetAnnualM(wp);
+  if (!(annual > 0)) return 100;
+  return Math.min(100, ea + Math.floor(pv / annual));
+}
+function _survInfo(age, ea) {
+  ea = ea || wdEndAge();
+  if (age == null) return { c: '#94a3b8', t: '' };
+  if (age >= 100) return { c: '#16a34a', t: '100세까지 충분' };
+  if (age > ea)   return { c: '#16a34a', t: `${ea}세 이후 ${age - ea}년 더` };
+  if (age >= ea)  return { c: '#65a30d', t: `${ea}세까지 딱 맞게` };
+  return { c: age >= ea - 5 ? '#d97706' : '#dc2626', t: `${ea}세보다 ${ea - age}년 일찍` };
+}
+// 바닥나는 계획: 종료 나이에 딱 소진되는 최대 월 인출액(서버 계산)을 구해 목표와 비교
+let _wdShortSeq = 0, _wdShortCache = { key: '', html: '' };
+async function _wdUpdateShortfall(m) {
+  const el = document.getElementById('wdbShort');
+  if (!el) return;
+  const wp0 = wdPlan;
+  const by = Number(appSettings.myBirthYear || wp0.myBirthYear) || 0;
+  const ea = wdEndAge();
+  const p0 = wp0.periods?.[0];
+  const tgtM = Math.round(_wdTargetAnnualM(wp0) * 100 / 12);
+  const depTxt = m.depletedYear ? `${m.depletedYear}년${by ? `(${m.depletedYear - by}세)` : ''}부터 계좌 잔액이 모자라 계획한 금액을 다 꺼내지 못합니다.` : '';
+  if (!by || !p0?.startYear) { el.innerHTML = `💡 지금 계획대로면 ${depTxt}`; return; }
+  const key = JSON.stringify([wp0, appSettings.myBirthYear, appSettings.hasWife, m.depletedYear]);
+  if (_wdShortCache.key === key) { el.innerHTML = _wdShortCache.html; return; }
+  el.innerHTML = `💡 지금 계획대로면 ${depTxt} <span style="color:var(--muted)">${ea}세까지 쓸 수 있는 금액 계산 중…</span>`;
+  const seq = ++_wdShortSeq;
+  const tmp = JSON.parse(JSON.stringify(wp0));
+  tmp.periods = [{ ...p0, type: 'drain', drainYear: by + ea, totalAmount: 0, myAmount: 0, wifeAmount: 0,
+    wifeContrib: appSettings.hasWife ? 'ratio' : 'fixed', wifeRatio: 50, publicPensionMode: 'include', _v2: true }];
+  // computeWithdrawalSim 은 첫 await 전에 입력을 다 만들므로 잠깐만 바꿔 끼우고 곧바로 원복
+  const keepWP = wdPlan, keepLast = _lastWdSim, keepOff = window._wdSimOffline;
+  let pr;
+  try { wdPlan = tmp; _lastWdSim = null; pr = computeWithdrawalSim(); }
+  finally { wdPlan = keepWP; _lastWdSim = keepLast; }
+  let sim = null;
+  try { sim = await pr; } catch (_) {}
+  window._wdSimOffline = keepOff;
+  if (seq !== _wdShortSeq || !document.getElementById('wdbShort')) return;
+  const d = Array.isArray(sim?.drainSolved) ? sim.drainSolved[0] : null;
+  let html;
+  if (d && typeof d.total === 'number') {
+    const v = Math.round(d.total), f = n => n.toLocaleString('ko-KR');
+    const cmp = tgtM > 0
+      ? (v < tgtM ? `목표 월 ${f(tgtM)}만원보다 <b style="color:#dc2626">월 ${f(tgtM - v)}만원 부족</b>합니다.`
+                  : `목표 월 ${f(tgtM)}만원 이상입니다.`)
+      : '';
+    html = `💡 지금 계획대로면 ${depTxt}<br>현재 수준으로 ${ea}세까지 쓰려면 <b>최대 월 ${f(v)}만원</b>(세후·현재가치, 공적연금 포함)까지 인출할 수 있어 ${cmp}`;
+  } else {
+    html = `💡 지금 계획대로면 ${depTxt}`;
+  }
+  _wdShortCache = { key, html };
+  el.innerHTML = html;
+}
+
 // ===== 브리핑 =====
 function computeWdMetrics(sim) {
   const { years, balances, summary, allAccIds } = sim;
@@ -20312,22 +20391,18 @@ function computeWdMetrics(sim) {
   let depletedYear = null;
   for (const yr of activeYears) {
     const tot = allAccIds.reduce((s, id) => s + (balances[yr]?.[id]?.total || 0), 0);
-    if (tot <= EPS) { depletedYear = yr; break; }
+    // 전체 잔액이 0 이거나, 잔고가 모자라 계획한 인출액을 못 꺼낸 해(본인·배우자 중 한쪽 계좌만 바닥나도)
+    const unmet = (summary[yr]?.myUnmet || 0) + (summary[yr]?.wifeUnmet || 0);
+    if (tot <= EPS || unmet > 100_000) { depletedYear = yr; break; }
   }
 
-  // Survivability score (no cap)
-  const myBY = appSettings.myBirthYear || wp.myBirthYear || 0;
+  // 생존 나이 (최대 100세)
   const endYear = lastYr || 0;
-  let survivabilityScore;
-  if (depletedYear !== null && depletedYear < endYear) {
-    const _EA = wdEndAge();
-    const depAge = myBY > 0 ? depletedYear - myBY : (_EA - (endYear - depletedYear));
-    survivabilityScore = -(_EA - depAge) * 3;
-  } else {
-    const annualTargetPV = wp.annualTarget || 0;
-    survivabilityScore = annualTargetPV > 0
-      ? Math.round(pvBalance / (annualTargetPV * 25) * 100) : 0;
-  }
+  const depletedEarly = depletedYear !== null && depletedYear < endYear;
+  // 마지막 해 계좌 인출액(현재가치, 백만원/년) — 종료 나이 이후 잔액이 몇 년 버틸지 계산용
+  const lastPrivPV = lastYr && summary[lastYr] ? Math.round((summary[lastYr].totalPriv || 0) / inflFromTodayLast / M * 10) / 10 : 0;
+  const survivalAge = _survAgeFrom({ pvBalance, depletedYear, depletedEarly, endAge: wdEndAge(), lastPrivPV }, wp);
+  const survivabilityScore = survivalAge;   // 예전 필드 이름 호환
 
   // 세후 월 실수령액: 연도별 순수령(세후)을 오늘 화폐가치로 환산한 평균/최저의 월액 (만원)
   const totalNetPV = activeYears.reduce((s, yr) => {
@@ -20350,7 +20425,7 @@ function computeWdMetrics(sim) {
     totalWithdraw, totalTax, totalTarget, finalBalance, pvBalance,
     score: totalWithdraw + finalBalance - totalTax,
     survivabilityScore, monthlyNetManwon, minMonthlyNetManwon,
-    effectiveTaxRate, depletedYear,
+    effectiveTaxRate, depletedYear, depletedEarly, survivalAge, lastPrivPV, scoreV: 3,
     // 요약 카드와 같은 값(시나리오 표용): 계산종료 나이, 건강보험료·세금 현재가치 월평균(만원, 없으면 0)
     endAge: wdEndAge(),
     healthAvgM: Math.round((_wdHealthStats(sim)?.avg || 0) * 10) / 10,
@@ -20363,20 +20438,21 @@ function renderWdBriefing(sim) {
   if (!bar) return;
   const m = computeWdMetrics(sim);
   const fmt = v => Math.round(v).toLocaleString('ko-KR');
-  const sColor = m.survivabilityScore >= 100 ? '#16a34a'
-               : m.survivabilityScore >= 0   ? '#d97706' : '#dc2626';
+  const sInfo = _survInfo(m.survivalAge, m.endAge), sColor = sInfo.c, sSub = sInfo.t;
   bar.style.display = 'block';
   const tile = (lbl, val, sub, extra = '') => `<div class="wdb-tile"><div class="wdb-l">${lbl}${extra}</div><div class="wdb-v">${val}</div>${sub ? `<div class="wdb-s">${sub}</div>` : ''}</div>`;
-  const helpBtn = `<button class="wdb-q" onclick="openScoreHelp()" aria-label="생존점수 설명">?</button>`;
+  const helpBtn = `<button class="wdb-q" onclick="openScoreHelp()" aria-label="생존 나이 설명">?</button>`;
   // 건강보험료·세금 타일은 값이 없어도 자리를 지켜 카드 구조가 바뀌지 않게 한다
   const rows = (_wdHealthBriefHtml(sim) || tile('🏥 건강보험료', '–', '해당 없음'))
              + (_wdTaxBriefHtml(sim) || tile('💸 예상 세금', '–', '해당 없음'));
   bar.innerHTML = `<div class="wdb-grid">`
     + tile('💴 세후 월 수령액', `${fmt(m.monthlyNetManwon)}<small>만원</small>`, `최저 ${fmt(m.minMonthlyNetManwon)}만원 · 오늘 돈 가치`)
     + tile(`🏦 ${wdEndAge()}세 잔액`, `${(m.pvBalance / 100).toFixed(1)}<small>억원</small>`, '오늘 돈 가치')
-    + tile('⭐ 생존점수', `<span style="color:${sColor}">${fmt(m.survivabilityScore)}</span>`, m.survivabilityScore >= 100 ? '여유 있음' : m.survivabilityScore >= 0 ? '빠듯함' : '중간에 바닥', helpBtn)
+    + tile('⭐ 생존 나이', m.survivalAge != null ? `<span style="color:${sColor}">${m.survivalAge}</span><small>세</small>` : '–', sSub, helpBtn)
     + tile('🧾 실효세율', `<span style="color:#dc2626">${m.effectiveTaxRate}</span><small>%</small>`, '인출액 대비 세금')
-    + rows + `</div>`;
+    + rows + `</div>`
+    + (m.depletedEarly ? `<div id="wdbShort" class="wdb-short"></div>` : '');
+  if (m.depletedEarly) _wdUpdateShortfall(m);
 }
 // 결과 요약 카드 골격: 계산 전에 같은 6칸·고정 글씨를 먼저 그려 두고 값 자리에 '(계산중)' 표시
 function _wdBriefSkeleton(val = '(계산중)') {
@@ -20388,7 +20464,7 @@ function _wdBriefSkeleton(val = '(계산중)') {
   bar.innerHTML = `<div class="wdb-grid">`
     + t('💴 세후 월 수령액', '오늘 돈 가치')
     + t(`🏦 ${ea}세 잔액`, '오늘 돈 가치')
-    + t('⭐ 생존점수', '&nbsp;', `<button class="wdb-q" onclick="openScoreHelp()" aria-label="생존점수 설명">?</button>`)
+    + t('⭐ 생존 나이', '&nbsp;', `<button class="wdb-q" onclick="openScoreHelp()" aria-label="생존 나이 설명">?</button>`)
     + t('🧾 실효세율', '인출액 대비 세금')
     + t('🏥 건강보험료', '현재가치')
     + t('💸 예상 세금', '현재가치')
@@ -21205,13 +21281,20 @@ function renderWdScenarioTable() {
     return;
   }
   const hasNew = list.some(s => s.metrics?.survivabilityScore != null);
-  const _survs = list.map(s => s.metrics ? (s.metrics.survivabilityScore ?? s.metrics.score) : null).filter(v => v != null);
+  // 생존 나이: 저장된 지표(잔액·고갈연도)로 계산 (예전 저장본 포함)
+  const _sv = s => {
+    const m = s.metrics; if (!m) return null;
+    if (m.survivalAge != null) return m.survivalAge;
+    if (m.pvBalance != null && m.survivabilityScore != null) return _survAgeFrom(m, s.wdPlan || s.settings || {});
+    return null;
+  };
+  const _survs = list.map(_sv).filter(v => v != null);
   const maxSurv = _survs.length ? Math.max(..._survs) : 0;
   const fmt = v => (v || 0).toLocaleString('ko-KR');
   const _wdNeedLoad = '<span style="color:#94a3b8" title="예전에 저장된 시나리오 — 한 번 선택하면 계산되어 채워집니다">-</span>';
   let h = _wdScenBarHtml(list) + `<div style="overflow-x:auto;margin-top:6px"><table class="wd-scenario-table"><thead><tr>
     <th style="text-align:left">이름</th><th>시작나이</th>
-    <th>수익률</th><th>세후 월 수령</th><th>최저수령</th><th>잔액</th><th>생존점수</th><th>실효세율</th><th>건강보험료</th><th>예상 세금</th><th>저장일</th><th>인출시작</th><th></th>
+    <th>수익률</th><th>세후 월 수령</th><th>최저수령</th><th>잔액</th><th>생존 나이</th><th>실효세율</th><th>건강보험료</th><th>예상 세금</th><th>저장일</th><th>인출시작</th><th></th>
   </tr></thead><tbody>`;
   list.forEach((sc, i) => {
     const m = sc.metrics || {};
@@ -21223,11 +21306,9 @@ function renderWdScenarioTable() {
     const _scBY = Number(appSettings.myBirthYear || cfg.myBirthYear) || 0;
     const _scAge = _scBY > 0 && _scStartYr ? _scStartYr - _scBY : null;
     const hasSurv = m.survivabilityScore != null;
-    const survVal = hasSurv ? m.survivabilityScore : m.score;
+    const survVal = _sv(sc);
     const best = !noM && survVal === maxSurv;
-    const sColor = hasSurv
-      ? (m.survivabilityScore >= 100 ? '#16a34a' : m.survivabilityScore >= 0 ? '#d97706' : '#dc2626')
-      : '#7c3aed';
+    const sColor = _survInfo(survVal, m.endAge).c;
     h += `<tr${isActive ? ' class="wd-sc-active"' : ''}>
       <td><span onclick="loadWdScenario(${i})" title="클릭하여 선택" style="cursor:pointer">${isActive ? '▶ ' : ''}${sc.name}</span> <button onclick="event.stopPropagation();renameWdScenario(${i})" style="background:none;border:none;cursor:pointer;font-size:var(--f11,11px);padding:0 2px;color:#94a3b8" title="이름 변경">✏️</button></td>
       <td>${_scAge != null ? _scAge + '세' : '-'}</td>
@@ -21236,7 +21317,7 @@ function renderWdScenarioTable() {
       <td>${hasSurv && m.minMonthlyNetManwon != null ? fmt(m.minMonthlyNetManwon) + '만/월' : '-'}</td>
       <td>${m.pvBalance != null ? `${(m.pvBalance / 100).toFixed(1)}억${m.endAge ? `<span class="wd-sc-sub">${m.endAge}세</span>` : ''}` : '-'}</td>
       <td ${best ? 'class="wd-scenario-best"' : ''} style="color:${sColor};font-weight:700">
-        ${noM ? '<span style="color:#94a3b8;font-weight:400" title="선택하면 계산됩니다">-</span>' : `${best ? '⭐ ' : ''}${fmt(survVal)}${hasSurv ? '' : 'M'}`}</td>
+        ${noM || survVal == null ? '<span style="color:#94a3b8;font-weight:400" title="선택하면 계산됩니다">-</span>' : `${best ? '⭐ ' : ''}${survVal}세`}</td>
       <td>${hasSurv ? (m.effectiveTaxRate || 0) + '%' : '-'}</td>
       <td>${m.healthAvgM != null ? (m.healthAvgM > 0 ? _wdManF(m.healthAvgM) + '만/월' : '–') : _wdNeedLoad}</td>
       <td>${m.taxAvgM != null ? (m.taxAvgM > 0 ? _wdManF(m.taxAvgM) + '만/월' : '–') : _wdNeedLoad}</td>
