@@ -36,7 +36,7 @@
 </style>
 <script>try{var _fs=(JSON.parse(localStorage.getItem('pension_app_settings_v1')||'{}')||{}).fontScale;if(_fs==='s'||_fs==='l')document.documentElement.classList.add('fs-'+_fs);}catch(e){}</script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" crossorigin="anonymous"></script>
-<script src="js/chart-bottom-tip.js?v=0.884"></script>
+<script src="js/chart-bottom-tip.js?v=0.885"></script>
 <script>
 // Chart.js 가 로드 실패해도 페이지가 깨지지 않도록 가드
 window.__chartJsCDN = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js';
@@ -5226,7 +5226,7 @@ InputUX.ageProvider = function () {
   }
 })();
 
-const APP_VERSION = 'MyGP v0.884';
+const APP_VERSION = 'MyGP v0.885';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -20467,11 +20467,17 @@ async function _wdUpdateShortfall(m) {
   let html;
   if (d && typeof d.total === 'number') {
     const v = Math.round(d.total), f = n => n.toLocaleString('ko-KR');
-    const cmp = tgtM > 0
-      ? (v < tgtM ? `목표 월 ${f(tgtM)}만원보다 <b style="color:#dc2626">월 ${f(tgtM - v)}만원 부족</b>합니다.`
-                  : `목표 월 ${f(tgtM)}만원 이상입니다.`)
-      : '';
-    html = `💡 지금 계획대로면 ${depTxt}<br>현재 수준으로 ${ea}세까지 쓰려면 <b>최대 월 ${f(v)}만원</b>(세후·현재가치, 공적연금 포함)까지 인출할 수 있어 ${cmp}`;
+    if (tgtM > 0 && v >= tgtM) {
+      // 돈은 충분한데 지금 배분·방식 때문에 바닥나는 경우 (예: 한 사람 계좌에서만 꺼냄)
+      const by2 = Number(appSettings.myBirthYear) || 0;
+      html = `💡 지금 배분대로면 ${m.depletedYear}년${by2 ? `(${m.depletedYear - by2}세)` : ''}부터 계획한 금액을 다 꺼내지 못하지만, 돈이 모자란 건 아닙니다.<br>`
+        + `${appSettings.hasWife ? '두 사람 계좌에서 나눠 꺼내도록' : '인출 금액을 해마다 고르게'} 바꾸면 `
+        + `${ea}세까지 <b>최대 월 ${f(v)}만원</b>(세후·현재가치, 공적연금 포함)까지 쓸 수 있어 목표 월 ${f(tgtM)}만원을 채울 수 있습니다. `
+        + `${appSettings.hasWife ? '인출 상세설정의 <b>인출 배분</b>(비율·부족분 충당)을 조정해 보세요.' : '인출 상세설정의 구간·금액 방식을 조정해 보세요.'}`;
+    } else {
+      const cmp = tgtM > 0 ? `목표 월 ${f(tgtM)}만원보다 <b style="color:#dc2626">월 ${f(tgtM - v)}만원 부족</b>합니다.` : '';
+      html = `💡 지금 계획대로면 ${depTxt}<br>현재 수준으로 ${ea}세까지 쓰려면 <b>최대 월 ${f(v)}만원</b>(세후·현재가치, 공적연금 포함)까지 인출할 수 있어 ${cmp}`;
+    }
   } else {
     html = `💡 지금 계획대로면 ${depTxt}`;
   }
