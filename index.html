@@ -36,7 +36,7 @@
 </style>
 <script>try{var _fs=(JSON.parse(localStorage.getItem('pension_app_settings_v1')||'{}')||{}).fontScale;if(_fs==='s'||_fs==='l')document.documentElement.classList.add('fs-'+_fs);}catch(e){}</script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" crossorigin="anonymous"></script>
-<script src="js/chart-bottom-tip.js?v=0.880"></script>
+<script src="js/chart-bottom-tip.js?v=0.881"></script>
 <script>
 // Chart.js 가 로드 실패해도 페이지가 깨지지 않도록 가드
 window.__chartJsCDN = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js';
@@ -5194,7 +5194,7 @@ InputUX.ageProvider = function () {
   }
 })();
 
-const APP_VERSION = 'MyGP v0.880';
+const APP_VERSION = 'MyGP v0.881';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -16975,7 +16975,20 @@ let _obPlanChart = null;
 function obMplanView(v) { _obData._mpView = v; renderObMplan(); }
 function obMplanSel(id) { _obData._mpSel = id; renderObMplan(); }
 function obToggleMplanList() { _obData._mpListOpen = !(_obData._mpListOpen !== false); renderObMplan(); }
+// 마법사에서 바꾼 생년·인출 시작 등을 반영해 (요약 카드와 목록 모두) 그리도록 잠시 전역에 적용했다가 원복 (저장 차단)
 function renderObMplan() {
+  if (!document.getElementById('obMplanWrap')) return;
+  const snapAS = JSON.stringify(appSettings), snapWP = JSON.stringify(wdPlan), wasPrev = window._obPreviewing;
+  window._obPreviewing = true;
+  try {
+    try { _obApplyToGlobals(); } catch (_) {}
+    _renderObMplanBody();
+  } finally {
+    appSettings = JSON.parse(snapAS); wdPlan = JSON.parse(snapWP);
+    window._obPreviewing = wasPrev;
+  }
+}
+function _renderObMplanBody() {
   const wrap = document.getElementById('obMplanWrap');
   if (!wrap) return;
   const plans = annualPlan.monthlyPlans || [];
@@ -17005,18 +17018,9 @@ function renderObMplan() {
     card.innerHTML = `<div class="mp-empty">유지할 적립 계획이 없습니다.<br>아래 목록에서 <b>✅ 유지</b>로 바꾸거나 <b>＋ 추가</b>로 새로 만드세요.</div>`;
     return;
   }
-  // 마법사에서 바꾼 생년·인출 시작 등을 반영해 그리도록 잠시 전역에 적용했다가 원복 (저장 차단)
-  const snapAS = JSON.stringify(appSettings), snapWP = JSON.stringify(wdPlan), wasPrev = window._obPreviewing;
-  window._obPreviewing = true;
-  try {
-    try { _obApplyToGlobals(); } catch (_) {}
-    _renderMplanSummary(card, kept, { view: _obData._mpView === 'year' ? 'year' : 'tl',
-      sel: _obData._mpSel, setSel: v => { _obData._mpSel = v; },
-      fnView: 'obMplanView', fnSel: 'obMplanSel', chartId: 'obPlanFutureChart', setChart: c => { _obPlanChart = c; } });
-  } finally {
-    appSettings = JSON.parse(snapAS); wdPlan = JSON.parse(snapWP);
-    window._obPreviewing = wasPrev;
-  }
+  _renderMplanSummary(card, kept, { view: _obData._mpView === 'year' ? 'year' : 'tl',
+    sel: _obData._mpSel, setSel: v => { _obData._mpSel = v; },
+    fnView: 'obMplanView', fnSel: 'obMplanSel', chartId: 'obPlanFutureChart', setChart: c => { _obPlanChart = c; } });
 }
 
 function obTogglePlanKeep(id) {
