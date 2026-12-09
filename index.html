@@ -36,7 +36,7 @@
 </style>
 <script>try{var _fs=(JSON.parse(localStorage.getItem('pension_app_settings_v1')||'{}')||{}).fontScale;if(_fs==='s'||_fs==='l')document.documentElement.classList.add('fs-'+_fs);}catch(e){}</script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" crossorigin="anonymous"></script>
-<script src="js/chart-bottom-tip.js?v=0.879"></script>
+<script src="js/chart-bottom-tip.js?v=0.880"></script>
 <script>
 // Chart.js 가 로드 실패해도 페이지가 깨지지 않도록 가드
 window.__chartJsCDN = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js';
@@ -5194,7 +5194,7 @@ InputUX.ageProvider = function () {
   }
 })();
 
-const APP_VERSION = 'MyGP v0.879';
+const APP_VERSION = 'MyGP v0.880';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -20325,6 +20325,16 @@ function _survInfo(age, ea) {
 // 한쪽 계좌만 먼저 바닥나는 경우 알림 (가구 생존 나이와 별개)
 function _wdDryWarnHtml(m) {
   const by = Number(appSettings.myBirthYear) || 0, wby = Number(appSettings.wifeBirthYear) || 0;
+  let gap = '';
+  if (m.gapFrom) {
+    const a = y => by ? `(${y - by}세)` : '';
+    const span = m.gapTo && m.gapTo !== m.gapFrom ? `${m.gapFrom}년${a(m.gapFrom)}~${m.gapTo}년${a(m.gapTo)}` : `${m.gapFrom}년${a(m.gapFrom)}`;
+    gap = `<div class="wdb-short">⚠️ <b>${span}에는 꺼낼 수 있는 계좌 잔액이 모자라</b> 계획한 금액을 다 받지 못합니다. `
+      + `이후 계좌에 돈이 들어와 회복되므로 생존 나이에는 넣지 않았습니다. 인출 시작 시점이나 그 구간 금액을 확인해 보세요.</div>`;
+  }
+  return gap + _wdDryWarnOne(m, by, wby);
+}
+function _wdDryWarnOne(m, by, wby) {
   const wt = (typeof getWifeTitle === 'function' ? getWifeTitle() : '') || '배우자';
   const items = [];
   if (m.myDryYear) items.push({ y: m.myDryYear, who: '본인', other: wt, age: by ? m.myDryYear - by : null });
@@ -20406,16 +20416,31 @@ function computeWdMetrics(sim) {
   // 가구 기준 바닥 연도: 전체 잔액이 0 이거나, 한쪽 계좌가 바닥나 못 꺼낸 금액(누적·현재가치)을
   //   남은 두 사람 계좌 합계로도 메우지 못하게 되는 해. (한쪽만 바닥난 해는 myDryYear/wifeDryYear 로 따로 알림)
   const EPS = M;
-  let depletedYear = null, myDryYear = null, wifeDryYear = null, cumUnmetPV = 0;
+  //   바닥은 '다시 회복되지 않는' 마지막 구간만 본다 — 초기에 계좌가 비어 있다가(나중 입금·이전) 회복되는
+  //   일시 부족은 gapFrom~gapTo 로 따로 알림
+  const wdStartYr = Number(wp.periods?.[0]?.startYear || wp.startYear) || 0;
+  let myDryYear = null, wifeDryYear = null, cumUnmetPV = 0;
+  const bad = [], myBad = [], wifeBad = [];
   for (const yr of activeYears) {
     const disc = Math.pow(1 + inf, yr - todayYear);
     const tot = allAccIds.reduce((s, id) => s + (balances[yr]?.[id]?.total || 0), 0);
     const myU = summary[yr]?.myUnmet || 0, wifeU = summary[yr]?.wifeUnmet || 0;
-    if (myDryYear === null && myU > 100_000) myDryYear = yr;
-    if (wifeDryYear === null && wifeU > 100_000) wifeDryYear = yr;
-    if (myU + wifeU > 100_000) cumUnmetPV += (myU + wifeU) / disc;
-    if (depletedYear === null && (tot <= EPS || (cumUnmetPV > 0 && cumUnmetPV >= tot / disc))) depletedYear = yr;
+    const un = myU + wifeU > 100_000;
+    myBad.push(myU > 100_000); wifeBad.push(wifeU > 100_000);
+    // 다른 쪽 돈으로 메울 수 있을 때만 누적 (전체가 비어 있던 해의 부족분은 그냥 못 받은 돈)
+    if (un && tot > EPS) cumUnmetPV += (myU + wifeU) / disc;
+    bad.push((tot <= EPS && (un || yr >= wdStartYr)) || (un && cumUnmetPV >= tot / disc));
   }
+  // 끝에서부터 연속으로 bad 인 구간의 시작 연도
+  const _tailStart = arr => { let i = arr.length; while (i > 0 && arr[i - 1]) i--; return i < arr.length ? i : -1; };
+  const ti = _tailStart(bad);
+  const depletedYear = ti >= 0 ? activeYears[ti] : null;
+  const ti_my = _tailStart(myBad), ti_w = _tailStart(wifeBad);
+  myDryYear = ti_my >= 0 ? activeYears[ti_my] : null;
+  wifeDryYear = ti_w >= 0 ? activeYears[ti_w] : null;
+  // 회복되는 일시 부족 구간
+  let gapFrom = null, gapTo = null;
+  bad.forEach((b, i) => { if (b && (ti < 0 || i < ti)) { if (gapFrom === null) gapFrom = activeYears[i]; gapTo = activeYears[i]; } });
   const unmetPV = Math.round(cumUnmetPV / M);   // 백만원
 
   // 생존 나이 (최대 100세)
@@ -20449,6 +20474,7 @@ function computeWdMetrics(sim) {
     score: totalWithdraw + finalBalance - totalTax,
     survivabilityScore, monthlyNetManwon, minMonthlyNetManwon,
     effectiveTaxRate, depletedYear, depletedEarly, survivalAge, lastPrivPV, unmetPV, scoreV: 4,
+    gapFrom, gapTo,
     myDryYear:   myDryYear   !== null && myDryYear   < endYear ? myDryYear   : null,
     wifeDryYear: wifeDryYear !== null && wifeDryYear < endYear ? wifeDryYear : null,
     // 요약 카드와 같은 값(시나리오 표용): 계산종료 나이, 건강보험료·세금 현재가치 월평균(만원, 없으면 0)
