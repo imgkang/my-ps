@@ -2,6 +2,13 @@
 <html lang="ko">
 <head>
 <meta charset="UTF-8">
+<script>
+// 로그인 게이트 — 토큰이 없으면 첫 화면부터 소개+로그인 화면만 보이게(앱 화면 깜빡임 방지)
+(function(){try{
+  if(!localStorage.getItem('mypm_auth_token') && !/[?&]app_token=/.test(location.search))
+    document.documentElement.classList.add('need-login');
+}catch(e){}})();
+</script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
@@ -29,7 +36,7 @@
 </style>
 <script>try{var _fs=(JSON.parse(localStorage.getItem('pension_app_settings_v1')||'{}')||{}).fontScale;if(_fs==='s'||_fs==='l')document.documentElement.classList.add('fs-'+_fs);}catch(e){}</script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" crossorigin="anonymous"></script>
-<script src="js/chart-bottom-tip.js?v=0.872"></script>
+<script src="js/chart-bottom-tip.js?v=0.873"></script>
 <script>
 // Chart.js 가 로드 실패해도 페이지가 깨지지 않도록 가드
 window.__chartJsCDN = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js';
@@ -1991,6 +1998,31 @@ registerMobileTooltipDismiss();
     #accountModal > .modal { max-width: 620px; }
     .txn-form label { grid-template-columns: 128px 1fr; }
   }
+  /* ===== 로그인 게이트 (소개 + 로그인) ===== */
+  #loginGate { display: none; position: fixed; inset: 0; z-index: 30000; overflow-y: auto;
+    background: linear-gradient(180deg, #ecfdf5 0%, #f4f6f9 42%, #f4f6f9 100%); -webkit-overflow-scrolling: touch; }
+  html.need-login #loginGate { display: block; }
+  html.need-login body { overflow: hidden; }
+  .lg-wrap { max-width: 460px; margin: 0 auto; padding: 48px 20px 36px; word-break: keep-all; display: flex; flex-direction: column; gap: 14px; }
+  .lg-hero { text-align: center; padding: 8px 0 6px; }
+  .lg-logo { width: 76px; height: 76px; margin: 0 auto 14px; border-radius: 24px; display: flex; align-items: center; justify-content: center;
+    background: linear-gradient(135deg, #22c55e, #059669); color: #fff; box-shadow: 0 10px 24px rgba(5,150,105,0.28); }
+  .lg-title { font-size:var(--f28,28px); font-weight: 800; color: #0f172a; letter-spacing: -0.5px; }
+  .lg-sub { margin-top: 8px; font-size:var(--f15,15px); color: #475569; line-height: 1.55; }
+  .lg-feats { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 10px; }
+  .lg-feat { background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 14px 14px 13px;
+    box-shadow: 0 1px 3px rgba(15,23,42,0.05); }
+  .lg-feat-ic { font-size:var(--f24,24px); line-height: 1; }
+  .lg-feat b { display: block; margin-top: 8px; font-size:var(--f15,15px); font-weight: 800; color: #0f172a; }
+  .lg-feat small { display: block; margin-top: 3px; font-size:var(--f12-5,12.5px); color: #64748b; line-height: 1.45; }
+  .lg-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 18px; padding: 20px 18px;
+    box-shadow: 0 4px 14px rgba(15,23,42,0.06); text-align: center; }
+  .lg-card-title { font-size:var(--f17,17px); font-weight: 800; color: #0f172a; }
+  .lg-card-sub { margin: 6px 0 14px; font-size:var(--f13,13px); color: #64748b; line-height: 1.5; }
+  #gateGoogleBtn { display: flex; justify-content: center; min-height: 44px; }
+  .lg-note { font-size:var(--f12,12px); color: #94a3b8; text-align: center; line-height: 1.55; }
+  .lg-msg { margin-top: 10px; font-size:var(--f13,13px); color: #dc2626; }
+  .lg-msg:empty { display: none; }
   /* 모달 공통 */
   .modal { border-radius: 18px; }
   .modal h3 { font-size:var(--f19,19px); font-weight: 800; color: #0f172a; }
@@ -2335,6 +2367,33 @@ registerMobileTooltipDismiss();
 </style>
 </head>
 <body>
+<!-- ===== 로그인 게이트: 로그인 전에는 소개 + 로그인 화면만 표시 ===== -->
+<div id="loginGate" role="dialog" aria-label="로그인">
+  <div class="lg-wrap">
+    <div class="lg-hero">
+      <div class="lg-logo">
+        <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/>
+        </svg>
+      </div>
+      <div class="lg-title">나의 연금 키우기</div>
+      <div class="lg-sub">연금저축·IRP·ISA를 한곳에 모아 기록하고,<br>은퇴 후 얼마씩 꺼내 쓸 수 있는지 미리 계산해 보세요.</div>
+    </div>
+    <div class="lg-feats">
+      <div class="lg-feat"><div class="lg-feat-ic">💰</div><b>원금 기록</b><small>계좌별 입금·세액공제를 한눈에</small></div>
+      <div class="lg-feat"><div class="lg-feat-ic">📈</div><b>포트폴리오</b><small>보유 종목 수익률·배당 자동 계산</small></div>
+      <div class="lg-feat"><div class="lg-feat-ic">🗓️</div><b>연간 계획</b><small>적립 계획과 예상 잔액 추이</small></div>
+      <div class="lg-feat"><div class="lg-feat-ic">🏧</div><b>인출 계획</b><small>세금·건보료까지 반영한 수령액</small></div>
+    </div>
+    <div class="lg-card">
+      <div class="lg-card-title">시작하려면 로그인하세요</div>
+      <div class="lg-card-sub">구글 계정으로 로그인하면 데이터가 안전하게 저장되고 휴대폰·PC 어디서나 이어서 볼 수 있어요.</div>
+      <div id="gateGoogleBtn"></div>
+      <div class="lg-msg" id="gateMsg"></div>
+    </div>
+    <div class="lg-note">처음 로그인하면 「시작하기」 안내가 이어집니다.</div>
+  </div>
+</div>
 <div class="container">
   <header>
     <a href="./" class="hdr-btn active" onclick="refreshAll(); return false;" title="가격 갱신">
@@ -5018,7 +5077,7 @@ InputUX.ageProvider = function () {
   }
 })();
 
-const APP_VERSION = 'MyGP v0.872';
+const APP_VERSION = 'MyGP v0.873';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -5406,16 +5465,19 @@ document.addEventListener('DOMContentLoaded', () => {
   fetchLevelRules();         // 승급 추천 기준(관리자 설정) 받아오기
   if (window.EngageTracker) EngageTracker.init();  // 능동 참여도 수집 시작
   renderTestModeBar();       // 🧪 테스트 모드 표시줄
-  maybeShowOnboarding();     // 신규 설치 시 수준 선택 1회
   if (typeof applyWithdrawalTabVisibility === 'function') applyWithdrawalTabVisibility();
-  // 시작하기 마법사 자동 실행
-  if (sessionStorage.getItem('open_onboarding')) {
+  const _authed = !!(window.MyPMApi && MyPMApi.isAuthenticated());
+  if (!_authed) {
+    // 로그인 전: 소개 + 로그인 화면만 표시(앱 기능 접근 차단). 마법사는 로그인 후에.
+    try { sessionStorage.removeItem('open_onboarding'); } catch (_) {}
+    showLoginGate();
+  } else if (sessionStorage.getItem('open_onboarding')) {
+    // 데이터 초기화 등으로 요청된 시작하기 마법사
     sessionStorage.removeItem('open_onboarding');
     setTimeout(() => openOnboardingModal(), 300);
-  } else if (!freshInstall && !(window.MyPMApi && MyPMApi.isAuthenticated())) {
-    // 비로그인 시 온보딩 마법사 표시 (신규 설치는 수준 선택이 먼저 → 마법사 중복 방지)
-    setTimeout(() => openOnboardingModal(), 300);
   }
+  // 로그인 직후 이 기기에 데이터가 없으면(freshInstall) 서버 최신본을 먼저 확인한 뒤 —
+  // 기존 사용자면 불러와 새로고침, 서버에도 없으면 신규 사용자 → 수준 선택 + 시작하기 마법사 (syncPullOnStartup 이후)
   document.addEventListener('touchstart', e => {
     if (!e.target.closest('#wd-cell-info') && !e.target.closest('[data-cell-type]') && !e.target.closest('canvas[id^="wdChart"]')) wdDismissPanel();
   }, { passive: true });
@@ -10562,6 +10624,18 @@ init();  //render();
 // 초기 pull이 끝난(또는 skip된) 뒤에야 자동저장 허용 → 시작 직후 빈/오래된 데이터 업로드 방지.
 syncPullOnStartup().finally(() => {
   window._appReady = true;
+  // 로그인했는데 이 기기·서버 어디에도 데이터가 없으면 신규 사용자 → 수준 선택 후 시작하기 마법사
+  const _newUserOnboard = () => {
+    if (window._syncPullReloading || isLoginGateOpen()) return;
+    if (!(window.MyPMApi && MyPMApi.isAuthenticated())) return;
+    // 신규 사용자 = 서버에 저장된 데이터가 없고(version 0) 이 기기에도 기록이 없음
+    if (!window._serverBundleEmpty || _localHasUserData() || sessionStorage.getItem('mypm_newuser_ob')) return;
+    try { sessionStorage.setItem('mypm_newuser_ob', '1'); } catch (_) {}
+    const modal = document.getElementById('levelOnboardModal');
+    if (modal) modal.classList.add('open');
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(_newUserOnboard, 200));
+  else setTimeout(_newUserOnboard, 200);
   // 백엔드 최신본을 받은 뒤 자동 계좌기록을 일반 기록으로 합침
   if (!_autoSnapFetched) { _autoSnapFetched = true; refreshAutoSnapshots(); }
   // 예전 마법사가 만든 마이너스 입금 정리 안내(기기당 1회, 서버 최신본 반영 후)
@@ -24075,6 +24149,7 @@ function handleBackendAuthExpired() {
   try { MyPMApi.logout(); } catch (_) {}   // 토큰만 삭제(localStorage.clear 아님 → 데이터 보존)
   try { updateBackendUI(); } catch (_) {}  // 토큰이 사라졌으므로 로그인 섹션 + 구글 버튼 노출
   setBackendStatus('error', '🔑 로그인이 만료되었습니다. 다시 로그인하세요. (데이터는 그대로 유지됩니다)');
+  try { if (!isTestMode()) showLoginGate('로그인이 만료되었습니다. 다시 로그인해 주세요. (데이터는 그대로 유지됩니다)'); } catch (_) {}
 }
 
 function updateBackendUI() {
@@ -24136,6 +24211,44 @@ function renderBackendGoogleBtn() {
   }
 }
 
+// 이 기기에 사용자가 입력한 기록이 있는지 (보유종목·입출금·계좌기록)
+function _localHasUserData() {
+  const n = k => { try { const v = JSON.parse(localStorage.getItem(k) || 'null');
+    if (Array.isArray(v)) return v.length; if (v && Array.isArray(v.transactions)) return v.transactions.length;
+    return v && typeof v === 'object' ? Object.keys(v).length : 0; } catch (_) { return 0; } };
+  return n(STORAGE_KEY) > 0 || n(DEPOSITS_KEY) > 0 || n(MONTHLY_RECORDS_KEY) > 0;
+}
+// ===== 로그인 게이트 =====
+function _renderGsiInto(container, width) {
+  if (!container) return;
+  ensureGsiScript();
+  (function _r(tries) {
+    if (window.google && google.accounts && google.accounts.id) {
+      try {
+        google.accounts.id.initialize({
+          client_id: BACKEND_GOOGLE_CLIENT_ID,
+          ux_mode: 'redirect',
+          login_uri: location.origin + '/api/auth/google-redirect',
+        });
+        container.innerHTML = '';
+        google.accounts.id.renderButton(container, { theme: 'outline', size: 'large', text: 'signin_with', shape: 'pill', width: width || 260 });
+      } catch (e) { const m = document.getElementById('gateMsg'); if (m) m.textContent = '로그인 버튼을 불러오지 못했습니다: ' + (e && e.message); }
+    } else if (tries < 60) {
+      setTimeout(() => _r(tries + 1), 300);
+    } else {
+      const m = document.getElementById('gateMsg'); if (m) m.textContent = '구글 로그인을 불러오지 못했습니다. 인터넷 연결을 확인해 주세요.';
+    }
+  })(0);
+}
+function isLoginGateOpen() { return document.documentElement.classList.contains('need-login'); }
+function showLoginGate(msg) {
+  document.documentElement.classList.add('need-login');
+  try { document.querySelectorAll('.modal-backdrop.open').forEach(m => m.classList.remove('open')); } catch (_) {}
+  try { const ob = document.getElementById('onboardingModal'); if (ob) ob.classList.remove('open'); } catch (_) {}
+  const m = document.getElementById('gateMsg'); if (m) m.textContent = msg || '';
+  _renderGsiInto(document.getElementById('gateGoogleBtn'), 260);
+}
+
 function openGoogleSuggestModal() {
   document.getElementById('googleSuggestModal').classList.add('open');
   _renderGoogleSuggestBtn();
@@ -24181,8 +24294,7 @@ function backendLogout() {
   try { localStorage.clear(); } catch (_) {}
   try { sessionStorage.clear(); } catch (_) {}
   _applyCfgProfilePicture('');
-  // 다음 로드에서 온보딩 강제 표시
-  try { sessionStorage.setItem('open_onboarding', '1'); } catch (_) {}
+  // 다음 로드에서는 토큰이 없으므로 소개 + 로그인 화면(게이트)이 표시된다
   // iOS 홈화면 PWA 에서 클릭 핸들러 내부의 동기 reload 가 무시되는 경우가 있어
   // 핸들러를 벗어난 뒤(setTimeout) 강제 재네비게이션.
   setTimeout(() => {
@@ -24307,7 +24419,7 @@ function _renderSubFrames() {
 }
 // 백그라운드 폴링 — 서버가 시세틱마다 선계산한 최신 스냅샷을 받아 캐시 유지.
 // (pricedAt 이 바뀐 경우에만 전체 수신) 화면 갱신 시 클라는 이 캐시를 즉시 쓸 수 있다.
-let _derivedPollTimer = null;
+var _derivedPollTimer = null;  // var: syncPullOnStartup 이 이 선언보다 먼저 실행돼도 TDZ 오류가 나지 않게
 function startDerivedPolling() {
   if (_derivedPollTimer) return;
   const tick = async () => {
@@ -24469,6 +24581,7 @@ async function syncPullOnStartup() {
   try {
     const meta = await MyPMApi.getMeta();
     if (!meta || meta.version == null) return;
+    if (Number(meta.version) === 0) { window._serverBundleEmpty = true; return; }  // 신규 사용자(서버 데이터 없음)
     const local = localStorage.getItem('mypm_synced_version');
     if (window._syncLog) window._syncLog('syncPullOnStartup: serverVer=' + meta.version + ' localVer=' + local);
     if (local !== null && String(meta.version) === local) return; // 이미 최신 → reload 불필요
@@ -24483,6 +24596,7 @@ async function syncPullOnStartup() {
     if (window._syncLog) window._syncLog('syncPullOnStartup: pull 적용 myBirthYear=' + (res.bundle.appSettings?.myBirthYear ?? '?'));
     _applyImportData(res.bundle);
     localStorage.setItem('mypm_synced_version', String(meta.version));
+    window._syncPullReloading = true;
     location.reload();
   } catch (_) { /* 오프라인/미인증 등 — skip */ }
 }
