@@ -36,7 +36,7 @@
 </style>
 <script>try{var _fs=(JSON.parse(localStorage.getItem('pension_app_settings_v1')||'{}')||{}).fontScale;if(_fs==='s'||_fs==='l')document.documentElement.classList.add('fs-'+_fs);}catch(e){}</script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" crossorigin="anonymous"></script>
-<script src="js/chart-bottom-tip.js?v=0.875"></script>
+<script src="js/chart-bottom-tip.js?v=0.876"></script>
 <script>
 // Chart.js 가 로드 실패해도 페이지가 깨지지 않도록 가드
 window.__chartJsCDN = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js';
@@ -2332,6 +2332,10 @@ registerMobileTooltipDismiss();
   .ob-fs-footer .ob-fs-prev { min-width:96px; padding:13px 0; font-size:var(--f15,15px); }
   /* Option A - 기존 적립계획 목록 */
   .ob-mp { margin-top: 14px; }
+  .ob-rate-sum { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; background: #f8fafc; border: 1px solid #e2e8f0;
+    border-radius: 12px; padding: 10px 12px; margin-bottom: 10px; font-size:var(--f13,13px); color: #475569; }
+  .ob-rate-sum b { color: #0f172a; font-size:var(--f15,15px); }
+  .ob-rate-sum button { margin-left: auto; border: 0; background: none; color: #2563eb; font-size:var(--f12-5,12.5px); font-weight: 600; cursor: pointer; padding: 2px 0; }
   .ob-plan-box { border:1px solid var(--border); border-radius:10px; padding:12px 14px; margin-top:14px; background:#f8fafc; }
   .ob-plan-box-head { display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; }
   .ob-plan-box-title { font-size:var(--f13,13px); font-weight:700; color:var(--text); }
@@ -2896,6 +2900,46 @@ registerMobileTooltipDismiss();
           </div>
         </div>
       </div>
+      <div class="cfg-section">📈 수익률 · 물가인상률 예상</div>
+      <div class="cfg-list">
+        <div class="cfg-item">
+          <button type="button" class="cfg-row" onclick="cfgOpenEdit(this)">
+            <span class="cfg-row-label">적립시 수익률</span>
+            <span class="cfg-row-value" id="cfgVal_accRate">—</span>
+            <span class="cfg-row-chev">›</span>
+          </button>
+          <div class="cfg-row-edit">
+            <div class="cfg-edit-inline">
+              <input id="cfg_accRate" type="text" inputmode="decimal" min="0" max="30" step="0.1" style="width:90px;text-align:right" onchange="_cfgSaveRates()"><span>%/년</span>
+            </div>
+          </div>
+        </div>
+        <div class="cfg-item">
+          <button type="button" class="cfg-row" onclick="cfgOpenEdit(this)">
+            <span class="cfg-row-label">인출시 수익률</span>
+            <span class="cfg-row-value" id="cfgVal_wdRate">—</span>
+            <span class="cfg-row-chev">›</span>
+          </button>
+          <div class="cfg-row-edit">
+            <div class="cfg-edit-inline">
+              <input id="cfg_wdRate" type="text" inputmode="decimal" min="0" max="30" step="0.1" style="width:90px;text-align:right" onchange="_cfgSaveRates()"><span>%/년</span>
+            </div>
+          </div>
+        </div>
+        <div class="cfg-item">
+          <button type="button" class="cfg-row" onclick="cfgOpenEdit(this)">
+            <span class="cfg-row-label">물가인상률</span>
+            <span class="cfg-row-value" id="cfgVal_inflation">—</span>
+            <span class="cfg-row-chev">›</span>
+          </button>
+          <div class="cfg-row-edit">
+            <div class="cfg-edit-inline">
+              <input id="cfg_inflation" type="text" inputmode="decimal" min="0" max="15" step="0.1" style="width:90px;text-align:right" onchange="_cfgSaveRates()"><span>%/년</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="cfg-note">적립시 수익률 = 은퇴 전 쌓는 동안(연간계획) · 인출시 수익률 = 은퇴 후 꺼내 쓰는 동안(인출계획 상세설정과 같은 값) · 물가인상률은 인출계획의 현재가치 계산에 쓰입니다.</div>
       <div class="cfg-section">🏦 세율 설정</div>
       <div class="cfg-list">
         <div class="cfg-item">
@@ -4083,7 +4127,7 @@ registerMobileTooltipDismiss();
     <div class="an-hero-bar">
       <span style="display:flex;align-items:center;gap:3px" title="적립 계획 중 가장 늦게 끝나는 연도 (계획을 편집하면 바뀝니다)"><span style="color:#64748b">📅 적립</span>
         <b id="ayr_planEndYear" style="color:var(--text)">-</b></span>
-      <label style="display:flex;align-items:center;gap:3px;margin-left:12px">수익률
+      <label style="display:flex;align-items:center;gap:3px;margin-left:12px" title="은퇴 전 적립하는 동안의 예상 수익률 (설정 → 기본·세율 설정에서도 변경)">적립시 수익률
         <input type="text" inputmode="decimal" id="projRate" min="0" max="50" step="0.5" value="7"
                style="width:52px;padding:3px 6px;border:1px solid #cbd5e1;border-radius:8px;font-size:var(--f13,13px);margin:0 2px;text-align:right"
                oninput="annualPlan.projRate=Number(this.value)||7; saveAnnualPlan(); renderEvalTable(); renderAnnualCharts(); renderAccSummary()">%/년
@@ -4223,7 +4267,7 @@ registerMobileTooltipDismiss();
       <div id="qwd_cardBody">
       <div id="qwd_pensionSection"></div>
       <div style="display:flex;gap:16px;margin-bottom:8px;flex-wrap:wrap;color:var(--muted)">
-        <label style="display:flex;align-items:center;gap:4px">수익률
+        <label style="display:flex;align-items:center;gap:4px" title="은퇴 후 인출하는 동안의 예상 수익률 (설정 → 기본·세율 설정에서도 변경)">인출시 수익률
           <input id="qwd_returnRate" type="text" inputmode="decimal" min="0" max="20" step="0.1"
                  style="width:50px;padding:2px 5px;border:1px solid #cbd5e1;border-radius:4px;font-size:var(--f12,12px)"
                  oninput="saveQuickWdPlan()">%
@@ -5148,7 +5192,7 @@ InputUX.ageProvider = function () {
   }
 })();
 
-const APP_VERSION = 'MyGP v0.875';
+const APP_VERSION = 'MyGP v0.876';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -16264,6 +16308,7 @@ function openOnboardingModal(opts) {
       if (p0 && (p0.type === 'fixed' || p0.type === 'nominal') && p0.totalAmount > 0) return p0.totalAmount * 12 / 100;
       return wdPlan.annualTarget || (appSettings.hasWife ? 80 : 40);
     })(),
+    accRate: annualPlan.projRate || 7,
     returnRate: wdPlan.returnRate || 4,
     inflationRate: wdPlan.inflation || 2.2,
     endAge: wdEndAge(),
@@ -16292,6 +16337,7 @@ function openOnboardingModal(opts) {
     _obData.startYear = (_obData.myBirthYear || cy - 40) + 60;
     _obData.wifeStartYear = (_obData.wifeBirthYear || cy - 40) + 60;
     _obData.annualTarget = appSettings.hasWife ? 60 : 36;   // 백만원/년 (월 500만/300만)
+    _obData.accRate = 7;
     _obData.returnRate = 4;
     _obData.inflationRate = 2.2;
     _obData.endAge = 95;
@@ -16510,6 +16556,9 @@ function renderOnboardingStep() {
       </div>` : '';
     const multiPeriods = !_obData.freshPlan && (wdPlan.periods || []).length > 1;
     const npTip = '국민연금공단 사이트에서 예상 수령액 조회 가능. 1969년 이후 출생자는 만 65세부터 수급.';
+    const accTip = '은퇴 전까지 적립하며 굴리는 동안의 연 수익률입니다(연간계획). 주식 비중이 높다면 5~7%를 참고하세요.';
+    const wdTip = '은퇴 후 인출하는 동안의 연 수익률입니다(인출계획). 안정 자산 비중이 커지므로 보통 3~4%를 참고하세요.';
+    const infTip3 = '최근 10년 평균 약 2.0%, 5년 평균 약 2.8% (한국). 인상률이 높을수록 미래 필요액이 커집니다.';
     const showSpecialPensions = getUserLevel() >= 3;  // 공무원/사학연금은 숙련 단계에서만 노출
     const wifeSection = _obData.hasWife ? `
       <div style="font-size:var(--f12,12px);font-weight:600;color:var(--muted);margin:14px 0 6px">${_obData.wifeTitle||'배우자'}</div>
@@ -16534,6 +16583,20 @@ function renderOnboardingStep() {
         <input type="text" inputmode="numeric" id="ob_annualTarget" value="${initMonthly.toLocaleString('ko-KR')}" placeholder="0" style="width:90px" oninput="obFmtAmt(this);obUpdateMonthly()">만원/월
         <span style="color:var(--muted);font-size:var(--f12,12px)" id="ob_monthlyLabel">= ${(initMonthly * 12 * 10000).toLocaleString('ko-KR')}원/년</span>
       </div>
+      <div style="font-size:var(--f14,14px);font-weight:700;color:var(--text);margin:22px 0 6px">수익률 · 물가 예상 📈</div>
+      <div class="ob-sub" style="margin-bottom:10px">은퇴 전(적립)과 은퇴 후(인출)는 투자 성향이 달라 수익률을 따로 넣습니다. 나중에 설정 → 기본·세율 설정에서 바꿀 수 있어요.</div>
+      <div class="ob-field-row">
+        <label onmouseenter="obShowTip('${accTip}')" ontouchstart="obShowTip('${accTip}')" style="cursor:help">적립시 수익률 ⓘ</label>
+        <input type="text" inputmode="decimal" id="ob_accRate" value="${_obData.accRate ?? 7}" style="width:68px">%/년
+      </div>
+      <div class="ob-field-row">
+        <label onmouseenter="obShowTip('${wdTip}')" ontouchstart="obShowTip('${wdTip}')" style="cursor:help">인출시 수익률 ⓘ</label>
+        <input type="text" inputmode="decimal" id="ob_returnRate" value="${_obData.returnRate ?? 4}" style="width:68px">%/년
+      </div>
+      <div class="ob-field-row">
+        <label onmouseenter="obShowTip('${infTip3}')" ontouchstart="obShowTip('${infTip3}')" style="cursor:help">물가인상률 ⓘ</label>
+        <input type="text" inputmode="decimal" id="ob_inflationRate" value="${_obData.inflationRate ?? 2.2}" style="width:68px">%/년
+      </div>
       <div style="font-size:var(--f14,14px);font-weight:700;color:var(--text);margin:22px 0 6px">연금 수급 정보 🏛️</div>
       <div class="ob-sub" style="margin-bottom:12px">예상 연금 수급액(현재가치)을 입력해 주세요. 인출 시뮬레이션의 세금·건강보험료·실수령 계산에 반영됩니다.</div>
       <div style="font-size:var(--f12,12px);font-weight:600;color:var(--muted);margin-bottom:6px">본인 <span onmouseenter="obShowTip('${npTip}')" ontouchstart="obShowTip('${npTip}')" style="cursor:help;color:#3b82f6">ⓘ</span></div>
@@ -16554,22 +16617,14 @@ function renderOnboardingStep() {
     const wifeBal = _obData.hasWife ? _obData.wifeAccIds.reduce((s, id) => s + (_obData.accBal[id]||0), 0) : 0;
     _obData.myBalMil = myBal;
     _obData.wifeBalMil = wifeBal;
-    const rTip = '매해 예상하는 복리 수익률입니다(적립·인출 시뮬레이션 공통). 보수적이라면 3~4%, 분산투자 기준 5~7%를 참고하세요.';
-    const infTip = '최근 10년 평균 약 2.0%, 5년 평균 약 2.8% (한국). 인상률이 높을수록 미래 필요액이 커지므로 적립금을 늘려야 합니다.';
     const wifeSection = '';
     const plansSection = obBuildExistingPlansSection();
     body.innerHTML = `
       <div class="ob-title">적립 현황 💰</div>
       <div class="ob-sub">적립 계획을 추가하고 시뮬레이션을 확인하세요.</div>
-      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:8px">
-        <div class="ob-field-row" style="margin-bottom:6px">
-          <label onmouseenter="obShowTip('${rTip}')" ontouchstart="obShowTip('${rTip}')" style="cursor:help">예상 수익률 ⓘ</label>
-          <input type="text" inputmode="decimal" id="ob_returnRate" value="${_obData.returnRate||4}" min="0" max="20" step="0.1" style="width:68px" oninput="updateObSim()">%/년
-        </div>
-        <div class="ob-field-row" style="margin-bottom:6px">
-          <label onmouseenter="obShowTip('${infTip}')" ontouchstart="obShowTip('${infTip}')" style="cursor:help">물가인상률 ⓘ</label>
-          <input type="text" inputmode="decimal" id="ob_inflationRate" value="${_obData.inflationRate||2.2}" min="0" max="10" step="0.1" style="width:68px" oninput="updateObSim()">%/년
-        </div>
+      <div class="ob-rate-sum">
+        <span>📈 적립시 <b>${_obData.accRate ?? 7}%</b></span><span>인출시 <b>${_obData.returnRate ?? 4}%</b></span><span>물가 <b>${_obData.inflationRate ?? 2.2}%</b></span>
+        <button type="button" onclick="onboardingPrev()">은퇴 목표에서 변경 ›</button>
       </div>
       <div style="display:flex;gap:20px;flex-wrap:wrap;margin-bottom:8px;font-size:var(--f13,13px)">
         <div><span style="color:var(--muted);font-size:var(--f12,12px)">본인 잔액</span> <strong>${(myBal*1000).toLocaleString('ko-KR')}원</strong></div>
@@ -16640,7 +16695,7 @@ function renderOnboardingStep() {
     const hs = _obData.housing;
     if (hs && hs.use) obExtraItems += `<div class="ob-summary-item"><span class="ob-summary-icon">🏠</span><div><strong>주택연금</strong>: ${hs.startYear||'-'}년~ ${f0(hs.monthly)}만원/월 (정액·비과세)</div></div>`;
     const keptPeriods = _obData.freshPlan ? 0 : (wdPlan.periods || []).length;
-    obExtraItems += `<div class="ob-summary-item"><span class="ob-summary-icon">📅</span><div><strong>인출 계획</strong>: ${_obData.startYear}년~${birthY + (_obData.endAge || 95)}년 (${_obData.endAge || 95}세까지) · 수익률 ${_obData.returnRate}% · 물가 ${_obData.inflationRate}%`
+    obExtraItems += `<div class="ob-summary-item"><span class="ob-summary-icon">📅</span><div><strong>인출 계획</strong>: ${_obData.startYear}년~${birthY + (_obData.endAge || 95)}년 (${_obData.endAge || 95}세까지) · 수익률 적립 ${_obData.accRate ?? 7}% / 인출 ${_obData.returnRate}% · 물가 ${_obData.inflationRate}%`
       + `<br><span style="font-size:var(--f12,12px);color:var(--muted)">${keptPeriods > 1 ? `기존 인출 구간 ${keptPeriods}개 유지 (구간1 시작 ${_obData.startYear}년)` : keptPeriods === 1 ? '기존 인출 구간 유지' : '고정가치 1구간으로 시작'}</span></div></div>`;
     const items = buildObSummaryItems({
       myBirthYear: birthY, retireYr, retireAge,
@@ -17255,12 +17310,12 @@ async function _obUpdateDrainSrv() {
   }
 }
 function updateObSim() {
-  const rPct  = Number(document.getElementById('ob_returnRate')?.value) || 7;
-  const infPct = Number(document.getElementById('ob_inflationRate')?.value) || 2.2;
-  _obData.returnRate = rPct;
-  _obData.inflationRate = infPct;
+  // 수익률·물가는 3단계(은퇴 목표)에서 입력 — 적립 시뮬레이션은 적립시 수익률, 소진 추정은 인출시 수익률
+  const rPct  = _obData.returnRate ?? 4;
+  const accPct = _obData.accRate ?? 7;
+  const infPct = _obData.inflationRate ?? 2.2;
   const cy = new Date().getFullYear();
-  const r   = rPct / 100;
+  const r   = accPct / 100;
   const inf = infPct / 100;
   const pv  = (_obData.myBalMil + _obData.wifeBalMil) * 1_000;
   const retireYr = (_obData.myBirthYear||cy-40) + (_obData.retireAge||60);
@@ -17396,6 +17451,10 @@ function collectObStep(step) {
     _obData.retireAge  = age;
     _obData.startYear  = ryr;
     _obData.annualTarget = (obReadAmt(g('ob_annualTarget')) || 500) * 12 / 100;  // 万원/월 → 百万원/년
+    const _rate = (id, def, max) => { const raw = String(g(id)?.value ?? '').trim(); const v = Number(raw); return raw !== '' && Number.isFinite(v) && v >= 0 && v <= max ? v : def; };
+    _obData.accRate       = _rate('ob_accRate', _obData.accRate ?? 7, 30);
+    _obData.returnRate    = _rate('ob_returnRate', _obData.returnRate ?? 4, 30);
+    _obData.inflationRate = _rate('ob_inflationRate', _obData.inflationRate ?? 2.2, 15);
     if (_obData.hasWife) {
       // 은퇴 연도는 하나 — 배우자도 같은 해에 은퇴
       _obData.wifeRetireAge = ryr - (_obData.wifeBirthYear || new Date().getFullYear() - 40);
@@ -17429,9 +17488,6 @@ function collectObStep(step) {
         startMonth: Number(g('ob_housing_mon')?.value) || 1,
       };
     }
-  } else if (step === 4) {
-    _obData.returnRate    = Number(g('ob_returnRate')?.value) || 4;
-    _obData.inflationRate = Number(g('ob_inflationRate')?.value) || 2.2;
   }
   return true;
 }
@@ -17574,6 +17630,10 @@ async function finishOnboarding() {
 
   // Option A: 사용자가 '유지'로 선택한 기존 계획만 남기고 나머지는 제거 (추가/편집한 계획은 이미 annualPlan에 저장됨)
   if (!annualPlan.monthlyPlans) annualPlan.monthlyPlans = [];
+  if (_obData.accRate != null) {   // 적립시 수익률 → 연간계획 (saveAnnualPlan 이 #projRate 를 읽음)
+    annualPlan.projRate = _obData.accRate;
+    const prEl = document.getElementById('projRate'); if (prEl) prEl.value = _obData.accRate;
+  }
   const keepSet = new Set((_obData.keepPlanIds || []).map(String));
   annualPlan.monthlyPlans = annualPlan.monthlyPlans.filter(p => keepSet.has(String(p.id)));
   saveAnnualPlan();
@@ -17961,6 +18021,9 @@ function _refreshCfgSummaries() {
   set('cfgVal_wifeTitle', v('cfg_wifeTitle') || '미설정');
   set('cfgVal_wifeBirth', ym('cfg_wifeBirthYear', 'cfg_wifeBirthMonth'));
   set('cfgVal_npTaxRate', pct('cfg_npTaxRate'));
+  set('cfgVal_accRate', pct('cfg_accRate'));
+  set('cfgVal_wdRate', pct('cfg_wdRate'));
+  set('cfgVal_inflation', pct('cfg_inflation'));
   const u70 = v('cfg_pensionTaxRateU70') || '-', m78 = v('cfg_pensionTaxRate7080') || '-', o80 = v('cfg_pensionTaxRateO80') || '-';
   set('cfgVal_pensionTax', `${u70} / ${m78} / ${o80}%`);
   set('cfgVal_excessTax', pct('cfg_excessPensionTaxRate'));
@@ -17983,10 +18046,43 @@ function _refreshCfgSummaries() {
   set('cfgVal_cellInfo',    `${v('cfg_cellInfoDuration') || '5'}초`);
 }
 
+// ===== 수익률·물가인상률 예상 (적립시 = 연간계획 projRate, 인출시 = wdPlan.returnRate, 물가 = wdPlan.inflation) =====
+function _cfgFillRates() {
+  const set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+  set('cfg_accRate', annualPlan.projRate || 7);
+  set('cfg_wdRate', wdPlan.returnRate ?? 4);
+  set('cfg_inflation', wdPlan.inflation ?? 2.2);
+}
+// 한 곳에서 바꾼 수익률·물가를 연간계획·인출계획 화면 입력칸과 계산에 모두 반영
+function applyRateExpectations(acc, wd, inf) {
+  const ok = v => v != null && Number.isFinite(v) && v >= 0 && v <= 30;
+  if (ok(acc)) {   // saveAnnualPlan() 이 #projRate 입력값을 읽으므로 입력부터 맞춤
+    annualPlan.projRate = acc;
+    const pr0 = document.getElementById('projRate'); if (pr0) pr0.value = acc;
+    saveAnnualPlan();
+  }
+  let wdChanged = false;
+  if (ok(wd) && wd !== wdPlan.returnRate) { wdPlan.returnRate = wd; wdChanged = true; }
+  if (ok(inf) && inf !== wdPlan.inflation) { wdPlan.inflation = inf; wdChanged = true; }
+  if (wdChanged) saveWdPlan();
+  const pr = document.getElementById('projRate'); if (pr) pr.value = annualPlan.projRate || 7;
+  ['qwd_returnRate', 'wd_returnRate'].forEach(id => { const el = document.getElementById(id); if (el) el.value = wdPlan.returnRate; });
+  ['qwd_inflation', 'wd_inflation'].forEach(id => { const el = document.getElementById(id); if (el) el.value = wdPlan.inflation; });
+  try { renderEvalTable(); renderAnnualCharts(); renderAccSummary(); } catch (_) {}
+  if (wdChanged && document.getElementById('panel-withdrawal')?.classList.contains('active')) { try { renderWithdrawalPlan(); } catch (_) {} }
+}
+function _cfgSaveRates() {
+  const num = id => { const raw = String(document.getElementById(id)?.value ?? '').trim(); if (raw === '') return null; const v = Number(raw); return Number.isFinite(v) ? v : null; };
+  applyRateExpectations(num('cfg_accRate'), num('cfg_wdRate'), num('cfg_inflation'));
+  _cfgFillRates();
+  _refreshCfgSummaries();
+}
+
 // ===== 전체화면 설정 내비게이션 =====
 const _CFG_DETAIL_TITLES = { app: '앱 · 데이터', basic: '기본 · 세율 설정', my: '본인 정보', wife: '배우자 정보' };
 function openCfgDetail(tab) {
   switchCfgTab(tab);
+  _cfgFillRates();
   const titleEl = document.getElementById('cfgDetailTitle');
   if (titleEl) titleEl.textContent = _CFG_DETAIL_TITLES[tab] || '설정';
   _cfgCloseAllEdits();
