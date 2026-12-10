@@ -36,7 +36,7 @@
 </style>
 <script>try{var _fs=(JSON.parse(localStorage.getItem('pension_app_settings_v1')||'{}')||{}).fontScale;if(_fs==='s'||_fs==='l')document.documentElement.classList.add('fs-'+_fs);}catch(e){}</script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" crossorigin="anonymous"></script>
-<script src="js/chart-bottom-tip.js?v=0.886"></script>
+<script src="js/chart-bottom-tip.js?v=0.887"></script>
 <script>
 // Chart.js 가 로드 실패해도 페이지가 깨지지 않도록 가드
 window.__chartJsCDN = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js';
@@ -5226,7 +5226,7 @@ InputUX.ageProvider = function () {
   }
 })();
 
-const APP_VERSION = 'MyGP v0.886';
+const APP_VERSION = 'MyGP v0.887';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -19437,7 +19437,7 @@ function _wdAccStateAt(accId, initYr) {
     dcPrincipal = initYr > currentYear ? Math.min(getCellManwon(accId, initYr) * 1_000_000, total)
       : Math.min(getAccFundSources(accId, initEnd).retire, total);
   }
-  return { anse, dcPrincipal, regular: Math.max(0, total - anse - dcPrincipal), total };
+  return _wdIrpDc(accId, { anse, dcPrincipal, regular: Math.max(0, total - anse - dcPrincipal), total });
 }
 async function computeWithdrawalSim() {
   window._wdDebugLines = []; // 매 실행마다 로그 초기화
@@ -19546,6 +19546,7 @@ async function computeWithdrawalSim() {
     const _plainMyExtra   = myExtraIds.filter(id => !id.startsWith('wdcons_my_') && !DC_ACC_IDS.has(id));
     const _plainWifeExtra = appSettings.hasWife ? wifeExtraIds.filter(id => !id.startsWith('wdcons_wife_') && !DC_ACC_IDS.has(id)) : [];
     for (const id of [..._plainMyExtra, ..._plainWifeExtra]) comps[id] = computeAccComponents(id, refYear);
+    _wdIrpDcAll(comps);   // DC → IRP(DC): 근로소득분 제외, 나머지 전액 퇴직소득
     if (!comps['pension1'])      comps['pension1']      = { ..._zero };
     if (!comps['wife_pension1']) comps['wife_pension1'] = { ..._zero };
 
@@ -19657,7 +19658,7 @@ async function computeWithdrawalSim() {
           dcPrincipal = Math.min(getAccFundSources(accId, initEnd).retire, total);
         }
       }
-      state[accId] = { anse, dcPrincipal, regular: Math.max(0, total - anse - dcPrincipal), total };
+      state[accId] = _wdIrpDc(accId, { anse, dcPrincipal, regular: Math.max(0, total - anse - dcPrincipal), total });
     }
     // wdcons_wife 계좌가 활성이지만 잔액=0이고 wife_pension1/2에 잔액이 있으면 이전
     // (wdConsolidated 미저장 or 분실 상태에서 wdcons_wife 계좌만 활성인 경우)
@@ -21966,8 +21967,8 @@ function renderWdWithdrawTable(sim) {
   const wp = wdPlan;
   const accMap = Object.fromEntries(ACCOUNTS.map(a => [a.id, getAccName(a.id)]));
   const _wt = getWifeTitle();
-  const consNameMap = { dc:'퇴직연금(나)', pension1:'개인통합1(나)', pension2:'개인통합2(나)',
-    wife_dc:`퇴직연금(${_wt})`, wife_pension1:`개인통합1(${_wt})`, wife_pension2:`개인통합2(${_wt})` };
+  const consNameMap = { dc:'IRP(DC)(나)', pension1:'개인통합1(나)', pension2:'개인통합2(나)',
+    wife_dc:`IRP(DC)(${_wt})`, wife_pension1:`개인통합1(${_wt})`, wife_pension2:`개인통합2(${_wt})` };
   const isConsolidated = !!(wdConsolidated && wdConsolidated.startYear === startYear);
   const isAutoConsolidated = !!(autoConsolidateLog && (autoConsolidateLog.my || autoConsolidateLog.wife));
   const _simEnd = sim.years[sim.years.length - 1] || startYear;
@@ -21978,7 +21979,7 @@ function renderWdWithdrawTable(sim) {
   const dispAccIds = allAccIds.filter(id =>
     (initState[id] && initState[id].total > 0) || _L.has(id) || _hasPlanInPeriod(id)
   );
-  const accName = id => ((isConsolidated || isAutoConsolidated) && consNameMap[id]) ? consNameMap[id] : getAccName(id);
+  const accName = id => ((isConsolidated || isAutoConsolidated || DC_ACC_IDS.has(id)) && consNameMap[id]) ? consNameMap[id] : getAccName(id);
   const mv = (won) => Math.round(won / 1_000_000).toString();
   const m  = (won) => { const v = Math.round(won / 1_000_000); return v > 0 ? v.toString() : ''; };
   const blankTd = `<td style="background:#f3f4f6;padding:0"></td>`;
@@ -22110,8 +22111,8 @@ function renderWdBalanceTable(sim) {
   const wifeExtraSet = new Set(wifeExtraIds || []);
   const wp = wdPlan;
   const _wt = getWifeTitle();
-  const consNameMap = { dc:'퇴직연금(나)', pension1:'개인통합1(나)', pension2:'개인통합2(나)',
-    wife_dc:`퇴직연금(${_wt})`, wife_pension1:`개인통합1(${_wt})`, wife_pension2:`개인통합2(${_wt})` };
+  const consNameMap = { dc:'IRP(DC)(나)', pension1:'개인통합1(나)', pension2:'개인통합2(나)',
+    wife_dc:`IRP(DC)(${_wt})`, wife_pension1:`개인통합1(${_wt})`, wife_pension2:`개인통합2(${_wt})` };
   const isConsolidated = !!(wdConsolidated && wdConsolidated.startYear === startYear);
   const isAutoConsolidated = !!(autoConsolidateLog && (autoConsolidateLog.my || autoConsolidateLog.wife));
   const _simEnd = sim.years[sim.years.length - 1] || startYear;
@@ -22122,7 +22123,7 @@ function renderWdBalanceTable(sim) {
   const dispAccIds = allAccIds.filter(id =>
     (initState[id] && initState[id].total > 0) || _L.has(id) || _hasPlanInPeriod(id)
   );
-  const accName = id => ((isConsolidated || isAutoConsolidated) && consNameMap[id]) ? consNameMap[id] : getAccName(id);
+  const accName = id => ((isConsolidated || isAutoConsolidated || DC_ACC_IDS.has(id)) && consNameMap[id]) ? consNameMap[id] : getAccName(id);
   const mv = (won) => Math.round(won / 1_000_000).toString();
   const mc = (won, prevWon) => {
     const v = Math.round(won / 1_000_000);
@@ -22570,9 +22571,9 @@ function _wdYearDetailHtml(yr) {
   const _wt = getWifeTitle();
   const isCons = !!(wdConsolidated && wdConsolidated.startYear === startYear)
     || !!(autoConsolidateLog && (autoConsolidateLog.my || autoConsolidateLog.wife));
-  const consNm = { dc: '퇴직연금(나)', pension1: '개인통합1(나)', pension2: '개인통합2(나)',
-    wife_dc: `퇴직연금(${_wt})`, wife_pension1: `개인통합1(${_wt})`, wife_pension2: `개인통합2(${_wt})` };
-  const nm = id => (isCons && consNm[id]) ? consNm[id] : getAccName(id);
+  const consNm = { dc: 'IRP(DC)(나)', pension1: '개인통합1(나)', pension2: '개인통합2(나)',
+    wife_dc: `IRP(DC)(${_wt})`, wife_pension1: `개인통합1(${_wt})`, wife_pension2: `개인통합2(${_wt})` };
+  const nm = id => ((isCons || DC_ACC_IDS.has(id)) && consNm[id]) ? consNm[id] : getAccName(id);
   const row = (l, r, cls = '') => `<div class="wyd-row ${cls}"><span>${l}</span><span>${r}</span></div>`;
   // 퇴직소득세는 계좌별 값이 없어 퇴직금 인출액 비율로 나눠 보여줌
   const dcSum = allAccIds.reduce((a, id) => a + (W[id]?.dcOut || 0), 0);
@@ -22865,6 +22866,36 @@ function computeAccComponents(accId, year) {
   return { anse, dcPrincipal, regular: Math.max(0, total - anse - dcPrincipal), total };
 }
 
+// ===== DC → IRP(DC) =====
+// 퇴직 시 DC 는 IRP 로 이전되며 이전액은 운용수익까지 전액 퇴직소득(퇴직소득세 대상).
+// 임원 퇴직금 한도 초과분 등 '근로소득'으로 처리되는 금액은 IRP 로 옮길 수 없어 잔액에서 뺀다.
+// wdPlan.dcEarned = { my: 만원, wife: 만원 }
+function wdDcEarnedManwon(who) { return Math.max(0, Math.round(Number(wdPlan?.dcEarned?.[who]) || 0)); }
+function _wdIrpDc(accId, c) {
+  if (!DC_ACC_IDS.has(accId) || !c) return c;
+  const earned = wdDcEarnedManwon(accId === 'wife_dc' ? 'wife' : 'my') * 10_000;
+  const total = Math.max(0, (c.total || 0) - earned);
+  return { anse: 0, dcPrincipal: total, regular: 0, total };
+}
+function _wdIrpDcAll(comps) { for (const id of Object.keys(comps)) comps[id] = _wdIrpDc(id, comps[id]); return comps; }
+function wdSetDcEarned(who, v) {
+  if (!wdPlan.dcEarned) wdPlan.dcEarned = {};
+  wdPlan.dcEarned[who] = Math.max(0, Math.round(Number(String(v).replace(/[^0-9.]/g, '')) || 0));
+  saveWdPlan();
+  _wdSelectedScenIdx = null;
+  if (_wdStep2Ctx) {
+    const myEl = document.getElementById('wdPrepMyPP1Anse');
+    if (myEl) _wdStep2Ctx.savedMyPP1Anse = +String(myEl.value).replace(/,/g, '');
+    const wifeEl = document.getElementById('wdPrepWifePP1Anse');
+    if (wifeEl) _wdStep2Ctx.savedWifePP1Anse = +String(wifeEl.value).replace(/,/g, '');
+  }
+  const _consModal = document.getElementById('consolidateModal');
+  const _inCons = _consModal && _consModal.classList.contains('open');
+  const content = document.getElementById(_inCons ? 'consContent' : 'wdPrepContent');
+  if (content && _wdStep2Ctx) content.innerHTML = wdPrepStep2Html();
+  try { renderWithdrawalPlan(); } catch (e) {}
+}
+
 // ===== 인출준비 및 시작 탭 =====
 const WD_PREP_TABS = ['계좌현황 및 인출계좌선택'];
 let wdPrepCurrentTab = 1;
@@ -22966,8 +22997,8 @@ function wdPrepStep1Html() {
         name:    getAccName(a.id),
         val:     mv(val),
         anse:    mv(seGong),
-        pension: isDC ? mv(Math.max(0, comp.total - comp.dcPrincipal)) : mv(comp.regular),
-        retire:  isDC ? mv(comp.dcPrincipal) : 0,
+        pension: isDC ? 0 : mv(comp.regular),
+        retire:  isDC ? mv(comp.total) : 0,   // DC → IRP 이전액은 운용수익까지 전액 퇴직소득
         taxFree: isDC ? 0 : mv(comp.anse),
       };
     }).filter(Boolean);
@@ -23107,8 +23138,8 @@ function wdPrepTab1Html() {
         name:    getAccName(a.id),
         val:     mv(val),
         anse:    mv(seGong),
-        pension: isDC ? mv(Math.max(0, comp.total - comp.dcPrincipal)) : mv(comp.regular),
-        retire:  isDC ? mv(comp.dcPrincipal) : 0,
+        pension: isDC ? 0 : mv(comp.regular),
+        retire:  isDC ? mv(comp.total) : 0,   // DC → IRP 이전액은 운용수익까지 전액 퇴직소득
         taxFree: isDC ? 0 : mv(comp.anse),
         btn,
       };
@@ -23243,6 +23274,26 @@ function wdPrepStep2Html() {
   const wifeWdConsIds = appSettings.hasWife ? _wdExtraAccIds('wife') : [];
   for (const id of myWdConsIds) comps[id] = computeAccComponents(id, myBase);
   for (const id of wifeWdConsIds) comps[id] = computeAccComponents(id, wifeBase);
+  const dcRaw = {};
+  for (const id of Object.keys(comps)) if (DC_ACC_IDS.has(id)) dcRaw[id] = comps[id].total;
+  _wdIrpDcAll(comps);   // DC → IRP(DC)
+  // DC 계좌: 퇴직 시 IRP(DC)로 이전 — 근로소득 처리액 입력, 나머지 전액 퇴직소득세 대상
+  const dcIrpHtml = (id) => {
+    const who = id === 'wife_dc' ? 'wife' : 'my';
+    const rawMv = mv(dcRaw[id] || 0), earnedMan = wdDcEarnedManwon(who);
+    const irpMv = mv(comps[id]?.total || 0);
+    return `<div style="flex-basis:100%;margin-top:6px;padding:8px 10px;background:#fffbeb;border:1px solid #fde68a;border-radius:6px;font-size:var(--f11,11px);color:#78350f;line-height:1.7">
+      <div>퇴직 시 <b>IRP(DC)</b>로 이전 · 이전액은 운용수익 포함 <b>전액 퇴직소득세</b> 대상</div>
+      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:4px">
+        <span>근로소득 처리액 <span style="color:#a16207">(임원 한도초과분 등, IRP 이전 불가)</span></span>
+        <input type="text" inputmode="numeric" value="${earnedMan ? earnedMan.toLocaleString() : ''}" placeholder="0"
+          style="width:84px;padding:4px 7px;border:1.5px solid #fcd34d;border-radius:5px;font-size:var(--f12,12px);background:#fff;text-align:right"
+          oninput="liveKRWInput(this)" onchange="wdSetDcEarned('${who}', this.value)">
+        <span>만원</span>
+      </div>
+      <div style="margin-top:3px">DC 잔액 ${fmt(rawMv)} − 근로소득 ${fmt(Math.round(earnedMan / 100))} = <b>IRP(DC) 퇴직소득 ${fmt(irpMv)}</b>백만원</div>
+    </div>`;
+  };
 
   if (!comps['pension1'])      comps['pension1']      = {..._zero};
   if (!comps['wife_pension1']) comps['wife_pension1'] = {..._zero};
@@ -23294,7 +23345,8 @@ function wdPrepStep2Html() {
     return `<div class="wdprep-box wdprep-box-amber" style="text-align:center;padding:20px 16px">
       <div style="font-size:var(--f14,14px);font-weight:700;color:#92400e;margin-bottom:8px">💡 통합이 필요하지 않습니다</div>
       <div style="font-size:var(--f12,12px);color:#78350f">계좌가 1개 이하여서 배분 설정을 건너뜁니다. 아래 실행 섹션을 확인하세요.</div>
-    </div>`;
+    </div>` + [...myAllIds, ...wifeAllIds].filter(id => DC_ACC_IDS.has(id) && mv(dcRaw[id] || 0) > 0)
+      .map(id => `<div style="display:flex;flex-wrap:wrap;margin-top:10px"><b style="font-size:var(--f12,12px)">IRP(DC)${id === 'wife_dc' ? ` (${getWifeTitle()})` : ''}</b>${dcIrpHtml(id)}</div>`).join('');
   }
 
   const myPP1Ids   = _wdStep2Ctx.myPP1Ids;
@@ -23305,9 +23357,10 @@ function wdPrepStep2Html() {
   const defWifePP1Anse = _wdStep2Ctx.savedWifePP1Anse ?? 0;
 
   function renderPersonSection(allIds, pp1Ids, pp2Ids, keepIds, who, pp1InputId, pp1RegId, pp2AnseId, pp2RegId, defPP1Anse) {
-    const visIds = allIds.filter(id => mv(comps[id]?.total||0) > 0 || mv(comps[id]?.anse||0) > 0);
+    const visIds = allIds.filter(id => mv(comps[id]?.total||0) > 0 || mv(comps[id]?.anse||0) > 0 || mv(dcRaw[id]||0) > 0);
     if (visIds.length === 0) return `<div class="wdprep-box wdprep-box-amber">잔액이 있는 계좌가 없습니다.</div>`;
-    if (visIds.length <= 1) return `<div class="wdprep-box wdprep-box-amber">계좌가 1개여서 통합이 필요하지 않습니다.</div>`;
+    if (visIds.length <= 1) return `<div class="wdprep-box wdprep-box-amber">계좌가 1개여서 통합이 필요하지 않습니다.</div>`
+      + visIds.filter(id => DC_ACC_IDS.has(id)).map(id => `<div style="display:flex;flex-wrap:wrap;margin-bottom:10px"><b style="font-size:var(--f12,12px)">IRP(DC)</b>${dcIrpHtml(id)}</div>`).join('');
 
     const consolidatingIds = allIds.filter(id => !keepIds.includes(id));
     const pp1TotalMv  = pp1Ids.reduce((s, id) => s + mv(comps[id]?.total||0), 0);
@@ -23339,10 +23392,10 @@ function wdPrepStep2Html() {
       const bk = inKeep ? 'background:#fef3c7;border-color:#f59e0b;color:#92400e'
                         : 'background:#f8fafc;border-color:#cbd5e1;color:#94a3b8';
       const bkLabel = isDC ? '유지 (권장)' : '유지';
-      const dcBadge = isDC ? `<span style="font-size:var(--f10,10px);background:#fef3c7;color:#b45309;border-radius:3px;padding:1px 4px;margin-left:5px;font-weight:600">DC</span>` : '';
+      const dcBadge = isDC ? `<span style="font-size:var(--f10,10px);background:#fef3c7;color:#b45309;border-radius:3px;padding:1px 4px;margin-left:5px;font-weight:600">퇴직소득</span>` : '';
       return `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 10px;${border}flex-wrap:wrap">
         <div style="font-size:var(--f12,12px)">
-          <span style="font-weight:600">${getAccName(id)}</span>${dcBadge}
+          <span style="font-weight:600">${isDC ? 'IRP(DC)' : getAccName(id)}</span>${dcBadge}
           <span style="color:#64748b;margin-left:6px">${fmt(totMv)}백만원${anseMv > 0 ? ` · 안세공 <b>${fmt(anseMv)}</b>백만원` : ''}</span>
         </div>
         <div style="display:flex;gap:4px;flex-shrink:0">
@@ -23353,6 +23406,7 @@ function wdPrepStep2Html() {
           <button onclick="wdPrepToggleBucket('${id}','${who}',0)"
             style="padding:4px 9px;font-size:var(--f11,11px);border-radius:5px;border:1.5px solid;cursor:pointer;font-weight:700;${bk}">${bkLabel}</button>
         </div>
+        ${isDC ? dcIrpHtml(id) : ''}
       </div>`;
     }).join('');
 
@@ -23712,7 +23766,7 @@ function wdPrepApplyConsolidate(myPP1AnseMv, wifePP1AnseMv) {
     for (const id of [...MY_ACC_IDS, ..._wdExtraAccIds('my')]) c[id] = computeAccComponents(id, wdConsBaseYear('my'));
     if (appSettings.hasWife)
       for (const id of [...WIFE_ACC_IDS, ..._wdExtraAccIds('wife')]) c[id] = computeAccComponents(id, wdConsBaseYear('wife'));
-    return c;
+    return _wdIrpDcAll(c);
   })();
   if (!comps['pension1'])      comps['pension1']      = {..._zero};
   if (!comps['wife_pension1']) comps['wife_pension1'] = {..._zero};
