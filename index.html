@@ -36,7 +36,7 @@
 </style>
 <script>try{var _fs=(JSON.parse(localStorage.getItem('pension_app_settings_v1')||'{}')||{}).fontScale;if(_fs==='s'||_fs==='l')document.documentElement.classList.add('fs-'+_fs);}catch(e){}</script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" crossorigin="anonymous"></script>
-<script src="js/chart-bottom-tip.js?v=0.887"></script>
+<script src="js/chart-bottom-tip.js?v=0.888"></script>
 <script>
 // Chart.js 가 로드 실패해도 페이지가 깨지지 않도록 가드
 window.__chartJsCDN = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js';
@@ -5226,7 +5226,7 @@ InputUX.ageProvider = function () {
   }
 })();
 
-const APP_VERSION = 'MyGP v0.887';
+const APP_VERSION = 'MyGP v0.888';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -8569,15 +8569,14 @@ async function refreshAll() {
 
   if (anyChanged) saveHoldings();
   render();
-  if (statusEl) {
-    const now = new Date();
-    const hh = String(now.getHours()).padStart(2, '0');
-    const mm = String(now.getMinutes()).padStart(2, '0');
-    const ss = String(now.getSeconds()).padStart(2, '0');
-    const mo = String(now.getMonth()+1).padStart(2, '0');
-    const dd = String(now.getDate()).padStart(2, '0');
-    statusEl.textContent = `최근 갱신 ${mo}/${dd} ${hh}:${mm}:${ss}`;
-  }
+  _setRefreshStatusNow();
+}
+function _setRefreshStatusNow() {
+  const statusEl = document.getElementById('refreshStatus');
+  if (!statusEl) return;
+  const now = new Date();
+  const p2 = n => String(n).padStart(2, '0');
+  statusEl.textContent = `최근 갱신 ${p2(now.getMonth()+1)}/${p2(now.getDate())} ${p2(now.getHours())}:${p2(now.getMinutes())}:${p2(now.getSeconds())}`;
 }
 
 // ===== 자동 새로고침 제어 =====
@@ -10747,7 +10746,20 @@ function init() {
     transLogs = {};
   }
 
-  // 2. 데이터가 준비된 후 첫 렌더링 수행
+  // 2. 데이터가 준비된 후 첫 렌더링 수행 — 저장된 서버 선계산 시세가 더 최신이면 먼저 적용(첫 화면부터 최신값)
+  //    (init 은 DERIVED_CACHE_KEY 등 아래쪽 const 선언 전에 실행되므로 키를 직접 읽는다)
+  try {
+    const _snap = isTestMode() ? null : JSON.parse(localStorage.getItem('mypm_derived_v1') || 'null');
+    const _pm = _snap && _snap.data && _snap.data.prices;
+    const _at = _snap && _snap.pricedAt ? Date.parse(_snap.pricedAt) : 0;
+    if (_pm && _at) for (const h of holdings) {
+      const p = _pm[h.code];
+      if (!(p && typeof p.price === 'number' && p.price > 0) || h.updatedAt > _at) continue;   // 라이브로 더 최근에 받은 값은 유지
+      h.price = p.price; h.change = Number(p.change) || 0;
+      const prev = p.price - h.change;
+      h.changeRate = prev > 0 ? (h.change / prev * 100) : 0;
+    }
+  } catch (_) {}
   render();
 
   // 3. 자동 새로고침 설정 초기화 (저장된 분 단위 값 복원)
@@ -10756,9 +10768,10 @@ function init() {
   // 4. 월별 원금·평가금액 추이 차트 렌더링
   renderPortfolioChart();
 
-  // 5. 종목 정보 업데이트 (비동기) - 페이지 로드/F5 시 즉시 조회
+  // 5. 종목 정보 업데이트 (비동기) - 페이지 로드/F5 시: 서버 최신 스냅샷 우선, 빠진 종목만 개별 조회
+  //    (전 종목 라이브 재조회로 첫 화면 직후 숫자가 바뀌던 문제 방지. 수동 갱신·자동 새로고침은 라이브 조회 유지)
   if (holdings && holdings.length > 0) {
-    refreshAll(); // 기존에 구현된 전체 새로고침 함수 호출
+    refreshPricesSilent(true).then(_setRefreshStatusNow).catch(() => {});
   }
 }
 
