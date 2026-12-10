@@ -21967,8 +21967,8 @@ function renderWdWithdrawTable(sim) {
   const wp = wdPlan;
   const accMap = Object.fromEntries(ACCOUNTS.map(a => [a.id, getAccName(a.id)]));
   const _wt = getWifeTitle();
-  const consNameMap = { dc:'IRP(DC)(나)', pension1:'개인통합1(나)', pension2:'개인통합2(나)',
-    wife_dc:`IRP(DC)(${_wt})`, wife_pension1:`개인통합1(${_wt})`, wife_pension2:`개인통합2(${_wt})` };
+  const consNameMap = { dc:'퇴직연금(나)', pension1:'개인통합1(나)', pension2:'개인통합2(나)',
+    wife_dc:`퇴직연금(${_wt})`, wife_pension1:`개인통합1(${_wt})`, wife_pension2:`개인통합2(${_wt})` };
   const isConsolidated = !!(wdConsolidated && wdConsolidated.startYear === startYear);
   const isAutoConsolidated = !!(autoConsolidateLog && (autoConsolidateLog.my || autoConsolidateLog.wife));
   const _simEnd = sim.years[sim.years.length - 1] || startYear;
@@ -21979,7 +21979,7 @@ function renderWdWithdrawTable(sim) {
   const dispAccIds = allAccIds.filter(id =>
     (initState[id] && initState[id].total > 0) || _L.has(id) || _hasPlanInPeriod(id)
   );
-  const accName = id => ((isConsolidated || isAutoConsolidated || DC_ACC_IDS.has(id)) && consNameMap[id]) ? consNameMap[id] : getAccName(id);
+  const accName = id => ((isConsolidated || isAutoConsolidated) && consNameMap[id]) ? consNameMap[id] : getAccName(id);
   const mv = (won) => Math.round(won / 1_000_000).toString();
   const m  = (won) => { const v = Math.round(won / 1_000_000); return v > 0 ? v.toString() : ''; };
   const blankTd = `<td style="background:#f3f4f6;padding:0"></td>`;
@@ -22111,8 +22111,8 @@ function renderWdBalanceTable(sim) {
   const wifeExtraSet = new Set(wifeExtraIds || []);
   const wp = wdPlan;
   const _wt = getWifeTitle();
-  const consNameMap = { dc:'IRP(DC)(나)', pension1:'개인통합1(나)', pension2:'개인통합2(나)',
-    wife_dc:`IRP(DC)(${_wt})`, wife_pension1:`개인통합1(${_wt})`, wife_pension2:`개인통합2(${_wt})` };
+  const consNameMap = { dc:'퇴직연금(나)', pension1:'개인통합1(나)', pension2:'개인통합2(나)',
+    wife_dc:`퇴직연금(${_wt})`, wife_pension1:`개인통합1(${_wt})`, wife_pension2:`개인통합2(${_wt})` };
   const isConsolidated = !!(wdConsolidated && wdConsolidated.startYear === startYear);
   const isAutoConsolidated = !!(autoConsolidateLog && (autoConsolidateLog.my || autoConsolidateLog.wife));
   const _simEnd = sim.years[sim.years.length - 1] || startYear;
@@ -22123,7 +22123,7 @@ function renderWdBalanceTable(sim) {
   const dispAccIds = allAccIds.filter(id =>
     (initState[id] && initState[id].total > 0) || _L.has(id) || _hasPlanInPeriod(id)
   );
-  const accName = id => ((isConsolidated || isAutoConsolidated || DC_ACC_IDS.has(id)) && consNameMap[id]) ? consNameMap[id] : getAccName(id);
+  const accName = id => ((isConsolidated || isAutoConsolidated) && consNameMap[id]) ? consNameMap[id] : getAccName(id);
   const mv = (won) => Math.round(won / 1_000_000).toString();
   const mc = (won, prevWon) => {
     const v = Math.round(won / 1_000_000);
@@ -22571,9 +22571,9 @@ function _wdYearDetailHtml(yr) {
   const _wt = getWifeTitle();
   const isCons = !!(wdConsolidated && wdConsolidated.startYear === startYear)
     || !!(autoConsolidateLog && (autoConsolidateLog.my || autoConsolidateLog.wife));
-  const consNm = { dc: 'IRP(DC)(나)', pension1: '개인통합1(나)', pension2: '개인통합2(나)',
-    wife_dc: `IRP(DC)(${_wt})`, wife_pension1: `개인통합1(${_wt})`, wife_pension2: `개인통합2(${_wt})` };
-  const nm = id => ((isCons || DC_ACC_IDS.has(id)) && consNm[id]) ? consNm[id] : getAccName(id);
+  const consNm = { dc: '퇴직연금(나)', pension1: '개인통합1(나)', pension2: '개인통합2(나)',
+    wife_dc: `퇴직연금(${_wt})`, wife_pension1: `개인통합1(${_wt})`, wife_pension2: `개인통합2(${_wt})` };
+  const nm = id => (isCons && consNm[id]) ? consNm[id] : getAccName(id);
   const row = (l, r, cls = '') => `<div class="wyd-row ${cls}"><span>${l}</span><span>${r}</span></div>`;
   // 퇴직소득세는 계좌별 값이 없어 퇴직금 인출액 비율로 나눠 보여줌
   const dcSum = allAccIds.reduce((a, id) => a + (W[id]?.dcOut || 0), 0);
