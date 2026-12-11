@@ -1013,13 +1013,16 @@ function MergeAutoSnapshots() {
   const snaps = ST.autoSnapshots || [];
   if (!snaps.length) return 0;
   const dismissed = _loadAutoSnapDismissed();
+  // MyPM 에서 파일로 다른 데이터를 불러온 날까지의 자동기록(이전 데이터의 실제 계좌값)은 합치지 않음
+  let after = '';
+  try { after = String((JSON.parse(localStorage.getItem('pension_app_settings_v1') || '{}') || {}).autoSnapAfter || ''); } catch (_) {}
   const key = r => `${r.year}-${String(r.month).padStart(2,'0')}-${String(r.day || 0).padStart(2,'0')}`;
   const have = new Set(ST.monthly.filter(r => r.day).map(key));
   let added = 0;
   for (const sn of snaps) {
     const day = String(sn.day || '');
     const [y, m, d] = day.split('-').map(Number);
-    if (!y || !m || !d || have.has(day) || dismissed.has(day)) continue;
+    if (!y || !m || !d || have.has(day) || dismissed.has(day) || (after && day <= after)) continue;
     const accounts = {};
     for (const [k, v] of Object.entries(sn.accounts || {})) accounts[k] = Number(v) || 0;
     ST.monthly.push({ id: 'auto_' + day, year: y, month: m, day: d, accounts, auto: true });
