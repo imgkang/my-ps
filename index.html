@@ -36,7 +36,7 @@
 </style>
 <script>try{var _fs=(JSON.parse(localStorage.getItem('pension_app_settings_v1')||'{}')||{}).fontScale;if(_fs==='s'||_fs==='l')document.documentElement.classList.add('fs-'+_fs);}catch(e){}</script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" crossorigin="anonymous"></script>
-<script src="js/chart-bottom-tip.js?v=0.893"></script>
+<script src="js/chart-bottom-tip.js?v=0.894"></script>
 <script>
 // Chart.js 가 로드 실패해도 페이지가 깨지지 않도록 가드
 window.__chartJsCDN = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js';
@@ -5250,6 +5250,34 @@ InputUX.ageProvider = function () {
     params.delete('app_token'); params.delete('gp');
     try { history.replaceState(null, '', location.pathname + (params.toString() ? '?' + params.toString() : '')); } catch (_) {}
   }
+  // ===== 계정별 기기 데이터 분리 =====
+  // 이 기기 데이터의 주인(uid)을 기록해 두고, 다른 계정 토큰이면(로그인 만료 후 다른 가족이 로그인 등)
+  // 앱이 데이터를 읽기 전에 이전 계정 데이터를 지운다 → 새 계정의 서버 데이터로 시작.
+  // (이전 계정 데이터는 그 계정 서버에 그대로 있음. 이 기기 자동백업도 함께 지워 다른 가족이 열람 불가)
+  try {
+    var t = localStorage.getItem('mypm_auth_token') || '', dot = t.indexOf('.'), uid = null;
+    if (dot > 0) {
+      var b = t.slice(0, dot).replace(/-/g, '+').replace(/_/g, '/');
+      while (b.length % 4) b += '=';
+      var o = JSON.parse(atob(b));
+      if (o && typeof o.uid === 'number') uid = String(o.uid);
+    }
+    if (uid) {
+      var owner = localStorage.getItem('mypm_data_uid');
+      if (owner && owner !== uid) {
+        var keep = { 'mypm_auth_token': 1, 'mypm_autosave_v1': 1, 'google_login_done': 1, 'cfgGooglePicture': 1 };
+        var re = /^(pension_|nonk_|kdeal_|kd_|mypm_|setup_|onboarding_|google_login|autoRefreshMinutes)/;
+        var del = [];
+        for (var i = 0; i < localStorage.length; i++) {
+          var k = localStorage.key(i);
+          if (k && !keep[k] && (re.test(k) || k === 'drive_token_v2' || k === 'drive_user_hint' || k === 'pension_trans_logs')) del.push(k);
+        }
+        del.forEach(function (k) { try { localStorage.removeItem(k); } catch (_) {} });
+        try { sessionStorage.clear(); } catch (_) {}
+      }
+      if (owner !== uid) localStorage.setItem('mypm_data_uid', uid);
+    }
+  } catch (_) {}
   var err = params.get('login_error');
   if (err) {
     params.delete('login_error');
@@ -5258,7 +5286,7 @@ InputUX.ageProvider = function () {
   }
 })();
 
-const APP_VERSION = 'MyGP v0.893';
+const APP_VERSION = 'MyGP v0.894';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
