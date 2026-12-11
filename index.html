@@ -36,7 +36,7 @@
 </style>
 <script>try{var _fs=(JSON.parse(localStorage.getItem('pension_app_settings_v1')||'{}')||{}).fontScale;if(_fs==='s'||_fs==='l')document.documentElement.classList.add('fs-'+_fs);}catch(e){}</script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" crossorigin="anonymous"></script>
-<script src="js/chart-bottom-tip.js?v=0.890"></script>
+<script src="js/chart-bottom-tip.js?v=0.891"></script>
 <script>
 // Chart.js 가 로드 실패해도 페이지가 깨지지 않도록 가드
 window.__chartJsCDN = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js';
@@ -5251,7 +5251,7 @@ InputUX.ageProvider = function () {
   }
 })();
 
-const APP_VERSION = 'MyGP v0.890';
+const APP_VERSION = 'MyGP v0.891';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -8139,6 +8139,7 @@ function importFromFile(event) {
       if (Array.isArray(src.cashAdjRecords)) { cashAdjRecords = src.cashAdjRecords; saveCashAdjRecords(); }
       _mergeAutoSnapDismissed(src.autoSnapDismissed);
       if (src.holdingsHist && typeof src.holdingsHist === 'object' && !Array.isArray(src.holdingsHist)) { holdingsHist = src.holdingsHist; saveHoldingsHist(); }
+      _markAutoSnapCutoff();   // 이전 데이터의 서버 자동기록(실제 계좌값)이 불러온 데이터에 섞이지 않게
       if (Array.isArray(data.colOrder)) localStorage.setItem('mypm_col_order_v1', JSON.stringify(data.colOrder));
       render();
       renderPortfolioChart();
@@ -8830,16 +8831,25 @@ function _mergeLsDayList(key, arr) {
   arr.forEach(d => { if (typeof d === 'string') set.add(d); });
   try { localStorage.setItem(key, JSON.stringify([...set])); } catch (_) {}
 }
+// 파일로 다른 데이터를 불러오면 그날까지의 서버 자동기록(이전 데이터의 실제 계좌값)은 합치지 않는다.
+//   appSettings.autoSnapAfter = 'YYYY-MM-DD' — 이 날짜 이하 스냅샷은 무시(설정에 담겨 백업·동기화에도 따라감)
+function _todayDayStr() { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }
+function _markAutoSnapCutoff() {
+  appSettings.autoSnapAfter = _todayDayStr();
+  _autoSnapshots = [];
+  saveAppSettings();
+}
 function mergeAutoSnapshotsIntoRecords() {
   if (!_autoSnapshots || !_autoSnapshots.length) return 0;
   const dismissed = _loadAutoSnapDismissed();
+  const after = String((appSettings && appSettings.autoSnapAfter) || '');
   const have = new Set(monthlyRecords.filter(r => r.day).map(r =>
     `${r.year}-${String(r.month).padStart(2,'0')}-${String(r.day).padStart(2,'0')}`));
   let added = 0;
   for (const sn of _autoSnapshots) {
     const day = String(sn.day || '');
     const [y, m, d] = day.split('-').map(Number);
-    if (!y || !m || !d || have.has(day) || dismissed.has(day)) continue;
+    if (!y || !m || !d || have.has(day) || dismissed.has(day) || (after && day <= after)) continue;
     const accounts = {};
     for (const [k, v] of Object.entries(sn.accounts || {})) accounts[k] = Math.round(Number(v) || 0);
     monthlyRecords.push({ id: 'auto_' + day, year: y, month: m, day: d, accounts, auto: true });
@@ -19174,6 +19184,7 @@ function _persistSettingsFromForm() {
     showNonK:  cfgSwitchOn('cfgSwNonK'),
     showKDeal: cfgSwitchOn('cfgSwKDeal'),
     userLevel: (typeof _cfgUserLevel === 'number' ? _cfgUserLevel : (appSettings.userLevel || 3)),
+    ...(appSettings.autoSnapAfter ? { autoSnapAfter: appSettings.autoSnapAfter } : {}),
     wdrecPreview: cfgSwitchOn('cfgSwWdrecPreview'),
     showWdDebugBtn: cfgSwitchOn('cfgSwWdDbg'),
     showSyncDebugBtn: cfgSwitchOn('cfgSwSyncDbg'),
@@ -25055,6 +25066,7 @@ async function driveLoad() {
     const reader = { onload: null };
     // importFromFile이 FileReader 이벤트를 기대하므로 직접 호출
     _applyImportData(data);
+    try { _markAutoSnapCutoff(); } catch (_) {}
     driveLastSync = new Date().toISOString();
     saveDriveSettings();
     setDriveStatus('ok', '✅ 불러오기 완료 — 페이지 새로고침 중...');
