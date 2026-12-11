@@ -36,7 +36,7 @@
 </style>
 <script>try{var _fs=(JSON.parse(localStorage.getItem('pension_app_settings_v1')||'{}')||{}).fontScale;if(_fs==='s'||_fs==='l')document.documentElement.classList.add('fs-'+_fs);}catch(e){}</script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" crossorigin="anonymous"></script>
-<script src="js/chart-bottom-tip.js?v=0.892"></script>
+<script src="js/chart-bottom-tip.js?v=0.893"></script>
 <script>
 // Chart.js 가 로드 실패해도 페이지가 깨지지 않도록 가드
 window.__chartJsCDN = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js';
@@ -2110,6 +2110,8 @@ registerMobileTooltipDismiss();
   .cfg-data-btn small { font-size:var(--f12,12px); color: #64748b; line-height: 1.35; }
   .cfg-data-btn:active { background: #f8fafc; }
   .cfg-data-btn.wide { grid-column: 1 / -1; }
+  .cfg-sync-sub { font-size:var(--f13,13px); font-weight: 700; color: #475569; margin: 14px 0 8px; padding-top: 12px; border-top: 1px solid #e2e8f0; }
+  .cfg-highlight .cfg-data-btn { background: #fff; }
   .cfg-data-btn.accent b { color: #4f46e5; }
   .cfg-data-btn.danger { border-color: #fecaca; background: #fff8f8; }
   .cfg-data-btn.danger b { color: #dc2626; }
@@ -2769,21 +2771,29 @@ registerMobileTooltipDismiss();
       <!-- 백엔드 동기화 -->
       <div class="cfg-highlight" id="backendSyncSection">
         <div id="backendLoginSection">
-          <div class="cfg-highlight-title">☁️ 클라우드 동기화</div>
+          <div class="cfg-highlight-title">☁️ 동기화 · 백업</div>
           <div class="cfg-highlight-sub">구글 계정으로 로그인하면 데이터가 자동으로 동기화됩니다.</div>
           <div id="backendGoogleBtn" style="margin-top:10px;display:flex;justify-content:center"></div>
         </div>
         <div id="backendActionSection" style="display:none">
-          <div class="cfg-highlight-title">☁️ 동기화 연결됨</div>
+          <div class="cfg-highlight-title">☁️ 동기화 · 백업</div>
           <div id="backendStatusMsg" class="drive-status ok" style="margin-top:6px;font-size:var(--f13,13px)"></div>
           <label style="display:flex;align-items:center;gap:8px;margin-top:10px;font-size:var(--f13,13px);cursor:pointer;user-select:none">
             <input type="checkbox" id="backendAutoSaveChk" onchange="toggleAutoSave(this.checked)" style="width:16px;height:16px;flex:none">
             <span>자동저장 — 데이터 변경 시 서버에 자동 동기화</span>
           </label>
           <div style="display:flex;gap:8px;margin-top:10px">
-            <button class="btn-secondary" style="flex:1;font-size:var(--f13,13px);padding:8px" onclick="backendSave(false)">⬆️ 저장</button>
-            <button class="btn-secondary" style="flex:1;font-size:var(--f13,13px);padding:8px" onclick="backendLoad()">⬇️ 불러오기</button>
+            <button class="btn-secondary" style="flex:1;font-size:var(--f13,13px);padding:8px" onclick="backendSave(false)">⬆️ 서버에 저장</button>
+            <button class="btn-secondary" style="flex:1;font-size:var(--f13,13px);padding:8px" onclick="backendLoad()">⬇️ 서버에서 받기</button>
           </div>
+        </div>
+        <!-- 💾 백업 · 파일 (동기화 카드에 통합) -->
+        <div class="cfg-sync-sub">💾 백업 · 파일</div>
+        <div class="cfg-data-grid">
+          <button type="button" class="cfg-data-btn wide" onclick="openBackupModal()" title="전체 데이터를 이름 붙여 백업하고 원할 때 불러옵니다"><b>🗄️ 백업 · 불러오기</b><small>이름 붙여 서버에 보관하고 그 시점으로 되돌리기</small></button>
+          <button type="button" class="cfg-data-btn" onclick="exportToFile()"><b>📤 파일로 저장</b><small>JSON 파일로 내보내기</small></button>
+          <button type="button" class="cfg-data-btn" onclick="document.getElementById('importFile').click()"><b>📥 파일 불러오기</b><small>저장한 파일에서 복원</small></button>
+          <input type="file" id="importFile" accept=".json,application/json" style="display:none" onchange="importFromFile(event)">
         </div>
       </div>
       <div class="cfg-logout-row">
@@ -2814,12 +2824,9 @@ registerMobileTooltipDismiss();
 
     <!-- 앱 탭 -->
     <div class="cfg-tab-pane active" id="cfgPaneApp">
-      <div class="cfg-section">💾 데이터</div>
+      <div class="cfg-section">🧰 앱 데이터</div>
+      <div style="font-size:var(--f12,12px);color:var(--muted);margin:-2px 2px 8px">백업 · 파일 저장/불러오기는 설정 첫 화면 「☁️ 동기화 · 백업」에 있어요.</div>
       <div class="cfg-data-grid">
-        <button type="button" class="cfg-data-btn" onclick="exportToFile()"><b>💾 파일로 저장</b><small>JSON 파일로 내보내기</small></button>
-        <button type="button" class="cfg-data-btn" onclick="document.getElementById('importFile').click()"><b>📂 파일 불러오기</b><small>저장한 파일에서 복원</small></button>
-        <input type="file" id="importFile" accept=".json,application/json" style="display:none" onchange="importFromFile(event)">
-        <button type="button" class="cfg-data-btn wide" onclick="openBackupModal()" title="전체 데이터를 이름 붙여 백업하고 원할 때 불러옵니다"><b>🗄️ 백업 · 불러오기</b><small>이름 붙여 서버에 백업하고 원할 때 되돌리기</small></button>
         <button type="button" class="cfg-data-btn accent" onclick="forceUpdate()" title="캐시를 모두 지우고 최신 버전으로 강제 업데이트"><b>🔄 강제 업데이트</b><small>캐시 지우고 최신 버전</small></button>
         <button type="button" class="cfg-data-btn danger" onclick="resetAllData()"><b>🗑️ 데이터 초기화</b><small>모든 데이터 삭제</small></button>
       </div>
@@ -5251,7 +5258,7 @@ InputUX.ageProvider = function () {
   }
 })();
 
-const APP_VERSION = 'MyGP v0.892';
+const APP_VERSION = 'MyGP v0.893';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
