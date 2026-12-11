@@ -72,6 +72,7 @@ if (env.SERVE_STATIC) {
     allowedPath: (pathName: string) => {
       const p = pathName.toLowerCase();
       if (p === '/server' || p.startsWith('/server/')) return false; // .env·DB 차단
+      if (p === '/mobile' || p.startsWith('/mobile/')) return false; // 모바일 앱 소스는 웹으로 서빙하지 않음
       if (p.startsWith('/.')) return false; // /.git, /.env 등 dotpath 차단
       if (p.split('/').some((seg) => seg.startsWith('.'))) return false; // 중첩 dotfile 차단
       return true;

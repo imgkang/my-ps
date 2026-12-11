@@ -30,7 +30,7 @@
 - 작업 완료 후 커밋된 버전 번호를 사용자에게 알릴 것
 
 ## 현재 버전
-`v0.894` (MyPM / NonK / KDeal 공통)
+`v0.895` (MyPM / NonK / KDeal 공통)
 
 ## 가족여행 앱(/trip) 버전 — MyPM 과 별도 관리
 - 여행앱은 MyPM 과 **완전히 별개 프로그램**. 버전도 따로 매긴다.
@@ -43,6 +43,14 @@
 - **일정은 서버 DB**(trip_schedule)로 옮겨져 소유자가 앱에서 직접 편집(「일정 편집」). trip-data.js 는 DB 일정이 없을 때의 초기값일 뿐. 예약 영수증은 `private/trip-receipts/`(git 제외), 로그인 멤버만 열람.
 - 계정(MyPM 허용목록 + 여행 멤버)은 `admin.html` "계정 관리" 한 화면에서 관리. 소유자(`OWNER_EMAIL`)는 기본으로 둘 다 허용.
 - 커밋 메시지에 `(trip v0.xxx)` 로 표기하고, 완료 후 여행앱 버전을 사용자에게 알릴 것.
+
+## 모바일 앱(mobile/) — Expo(React Native), iOS·Android
+- 웹앱과 같은 서버·계정·데이터 사용. 상세: `mobile/README.md`
+- **계산식은 앱에 넣지 않는다** — 앱은 `/api/derived`·`/api/sync` 결과를 표시만 (서버 `compute/` 는 비공개 원칙)
+- 앱 버전은 `mobile/app.json` 의 `version` 으로 따로 관리. 앱만 바뀐 커밋에서는 MyPM 버전을 올리지 않는다
+  (server/·index.html 등 MyPM 파일을 함께 바꾸면 MyPM 버전 규칙을 따른다)
+- 확인: `cd mobile && npx tsc --noEmit`, 화면은 `EXPO_OFFLINE=1 npx expo export --platform web` 결과를 Playwright(iPhone 15)로 캡처
+- 서버는 `/mobile/` 을 웹으로 서빙하지 않는다(`server/src/server.ts` allowedPath)
 
 ## 배포 구조 (중요)
 `mypm.growpension.com`은 **GitHub Pages가 아닌 집 Windows PC**에서 서빙된다.

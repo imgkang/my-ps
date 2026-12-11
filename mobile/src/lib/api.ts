@@ -1,0 +1,48 @@
+// 백엔드 API 클라이언트 — 앱은 서버가 계산한 결과만 받아 표시한다(계산식은 서버 전용).
+import { API_BASE } from './config';
+
+export class AuthError extends Error {}
+
+export interface AccountDerived { value: number; principal: number; xirr: number | null }
+export interface Derived {
+  dataVersion: number;
+  pricedAt: string | null;
+  data: null | {
+    accounts: Record<string, AccountDerived>;
+    totals: { totalValue: number; totalCash: number; totalPrincipal: number; xirr: number | null };
+    computedAt: string;
+    prices?: Record<string, { price?: number; change?: number }>;
+  };
+}
+export interface Holding {
+  code: string;
+  name?: string;
+  price?: number;
+  change?: number;
+  accounts?: Record<string, { qty?: number; avgPrice?: number }>;
+}
+export interface ExtraAccount { id: string; name: string; active?: boolean }
+export interface AppSettings {
+  wifeTitle?: string;
+  hasWife?: boolean;
+  my?: { extraAccounts?: ExtraAccount[] };
+  wife?: { extraAccounts?: ExtraAccount[] };
+}
+export interface Bundle {
+  version?: number;
+  mypm?: { holdings?: Holding[]; appSettings?: AppSettings; cashAccounts?: Record<string, number> };
+}
+export interface Me { id: number; email: string; name?: string | null }
+
+async function request<T>(path: string, token: string): Promise<T> {
+  const res = await fetch(API_BASE + path, { headers: { Authorization: `Bearer ${token}` } });
+  if (res.status === 401) throw new AuthError('로그인이 만료되었습니다');
+  if (!res.ok) throw new Error(`서버 오류 (${res.status})`);
+  return (await res.json()) as T;
+}
+
+export const api = {
+  me: (t: string) => request<Me>('/api/auth/me', t),
+  derived: (t: string) => request<Derived>('/api/derived', t),
+  bundle: (t: string) => request<Bundle>('/api/sync', t),
+};

@@ -160,9 +160,23 @@ export default async function authRoutes(app: FastifyInstance) {
     }
   );
 
+  // 📱 모바일 앱(mobile/, Expo) 로그인 — 앱이 시스템 인증 브라우저로 이 페이지를 열면
+  //   구글 리다이렉트 로그인 → /api/auth/google-redirect 가 mypm_app_login 표시를 보고
+  //   mypm://auth?app_token=...&state=... 로 앱에 토큰을 돌려준다. (state: 앱이 만든 임의값, 응답 위조 방지용)
+  app.get('/api/auth/app-login', async (req, reply) => {
+    const state = String((req.query as Record<string, string>)?.state ?? '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
+    if (!state) return reply.code(400).send({ error: 'missing state' });
+    reply.header('Set-Cookie', `mypm_app_login=${state}; Path=/api/auth; Max-Age=600; SameSite=None; Secure; HttpOnly`);
+    reply.header('Cache-Control', 'no-store');
+    reply.type('text/html; charset=utf-8');
+    return appLoginPage();
+  });
+
   app.post('/api/auth/google-redirect', async (req, reply) => {
     // 가족여행 앱(홈 화면 앱)에서 시작한 로그인 — 여행앱 로그인 화면이 남긴 trip_login 표시로 구분한다.
     const ck = (n: string) => (req.headers.cookie ?? '').split(';').map((x) => x.trim()).find((x) => x.startsWith(n + '='))?.slice(n.length + 1);
+    const appState = ck('mypm_app_login');
+    if (appState) return appLoginRedirect(req, reply, appState);
     const isTrip = ck('trip_login') === '1';
     const back = (msg: string) => reply.redirect((isTrip ? '/trip/' : '/') + '?login_error=' + encodeURIComponent(msg));
     const credential = (req.body as Record<string, string>)?.credential;
@@ -193,4 +207,54 @@ export default async function authRoutes(app: FastifyInstance) {
       ? reply.redirect(base + '&gp=' + encodeURIComponent(payload.picture))
       : reply.redirect(base);
   });
+}
+
+// ── 📱 모바일 앱 로그인 ──
+const APP_SCHEME = 'mypm://auth';
+async function appLoginRedirect(req: FastifyRequest, reply: FastifyReply, state: string) {
+  const clear = 'mypm_app_login=; Path=/api/auth; Max-Age=0; SameSite=None; Secure; HttpOnly';
+  const back = (q: string) => reply.header('Set-Cookie', clear).redirect(`${APP_SCHEME}?state=${encodeURIComponent(state)}&${q}`);
+  const fail = (msg: string) => back('error=' + encodeURIComponent(msg));
+  const body = (req.body as Record<string, string>) ?? {};
+  if (!body.credential) return fail('credential 없음');
+  // 구글 권장 CSRF 검사: g_csrf_token 쿠키 = 본문 값
+  const ck = (req.headers.cookie ?? '').split(';').map((x) => x.trim()).find((x) => x.startsWith('g_csrf_token='))?.slice(13);
+  if (!body.g_csrf_token || body.g_csrf_token !== ck) return fail('로그인 확인 실패 — 다시 시도해 주세요');
+  if (!env.GOOGLE_CLIENT_ID) return fail('서버 설정 오류');
+  let payload;
+  try {
+    const ticket = await getGoogleClient().verifyIdToken({ idToken: body.credential, audience: env.GOOGLE_CLIENT_ID });
+    payload = ticket.getPayload();
+  } catch {
+    return fail('Google 인증 실패');
+  }
+  if (!payload?.email || !payload.email_verified || !payload.sub) return fail('이메일 미인증');
+  if (!isEmailAllowed(payload.email.toLowerCase())) return fail('허용되지 않은 계정');
+  const user = upsertGoogleUser({ sub: payload.sub, email: payload.email.toLowerCase(), name: payload.name ?? null });
+  return back('app_token=' + encodeURIComponent(signToken(user.id)));
+}
+
+function appLoginPage(): string {
+  const cid = JSON.stringify(env.GOOGLE_CLIENT_ID || '').replace(/</g, '\\u003c');
+  return `<!doctype html>
+<html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex"><title>MyPM 로그인</title>
+<style>
+html,body{margin:0;background:#f5f6f8;color:#0f172a;font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo",sans-serif}
+main{max-width:360px;margin:16vh auto 0;padding:0 16px;text-align:center}
+.card{background:#fff;border-radius:18px;padding:30px 20px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+h1{font-size:21px;margin:0 0 6px}p{color:#64748b;font-size:14px;margin:0 0 22px}
+#btn{display:flex;justify-content:center;min-height:44px}#msg{color:#dc2626;font-size:13px;margin-top:14px;min-height:18px}
+</style></head><body><main><div class="card">
+<h1>🌱 MyPM</h1><p>구글 계정으로 로그인하세요</p><div id="btn"></div><div id="msg"></div></div></main>
+<script src="https://accounts.google.com/gsi/client" async defer onload="init()"></script>
+<script>
+var CID=${cid};
+function init(){
+  if(!CID){document.getElementById('msg').textContent='서버 설정 오류';return}
+  google.accounts.id.initialize({client_id:CID,ux_mode:'redirect',login_uri:location.origin+'/api/auth/google-redirect'});
+  google.accounts.id.renderButton(document.getElementById('btn'),{theme:'outline',size:'large',text:'signin_with',locale:'ko',width:260});
+}
+</script></body></html>`;
 }
