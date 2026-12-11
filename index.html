@@ -36,7 +36,7 @@
 </style>
 <script>try{var _fs=(JSON.parse(localStorage.getItem('pension_app_settings_v1')||'{}')||{}).fontScale;if(_fs==='s'||_fs==='l')document.documentElement.classList.add('fs-'+_fs);}catch(e){}</script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" crossorigin="anonymous"></script>
-<script src="js/chart-bottom-tip.js?v=0.889"></script>
+<script src="js/chart-bottom-tip.js?v=0.890"></script>
 <script>
 // Chart.js 가 로드 실패해도 페이지가 깨지지 않도록 가드
 window.__chartJsCDN = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js';
@@ -4203,7 +4203,6 @@ registerMobileTooltipDismiss();
         <span>📋 계획 목록 · 편집 <b id="mplanListCnt"></b></span><i class="mp-chev">▾</i></button>
       <div id="mplanBody" style="display:none"><div id="monthlyPlanList"></div></div>
     </div>
-    <div id="retirePlanCard" style="margin-top:10px"></div>
     </div><!-- /an-plan-col -->
     </div><!-- /an-duo -->
 
@@ -5252,7 +5251,7 @@ InputUX.ageProvider = function () {
   }
 })();
 
-const APP_VERSION = 'MyGP v0.889';
+const APP_VERSION = 'MyGP v0.890';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -10895,7 +10894,7 @@ function toggleAptSection(bodyId, btn) {
 function updateMplanCountBadge() {
   const badge = document.getElementById('mplanCountBadge');
   if (!badge) return;
-  const n = (annualPlan.monthlyPlans || []).filter(p => !p._retireGen).length;
+  const n = (annualPlan.monthlyPlans || []).filter(p => !p._retireGen).length + ['dc', 'wife_dc'].filter(id => { try { return _rpUsedAcc(id); } catch (_) { return false; } }).length;
   badge.textContent = n ? `${n}개` : '';
   const c = document.getElementById('mplanListCnt'); if (c) c.textContent = n ? `(${n})` : '';
 }
@@ -12135,29 +12134,6 @@ function _rpSummaryLine(who, rp) {
   return { text: parts.join(' · '), s };
 }
 
-// 연간계획·마법사 공용 카드
-function renderRetirePlanCard(elId) {
-  const el = document.getElementById(elId);
-  if (!el) return;
-  const people = ['my'].concat(appSettings.hasWife ? ['wife'] : []);
-  const wt = appSettings.wifeTitle || '배우자';
-  const rows = people.map(who => {
-    const rp = getRetirePlan(who);
-    const nm = who === 'wife' ? wt : '본인';
-    if (!rp.use) return `<div class="rp-row off"><b>${nm}</b><span>사용 안 함</span></div>`;
-    const { text, s } = _rpSummaryLine(who, rp);
-    let bal = 0; try { bal = computeAccStartBal(_rpDcId(who), s.retireYear); } catch (_) {}
-    return `<div class="rp-row"><b>${nm}</b><span>${text}</span>
-      <span class="rp-sum">앞으로 들어올 퇴직연금 <b>${_rpFmtMan(s.totalDep)}</b>${bal > 0 ? ` · 퇴직(${s.retireYear}년 말) 예상 잔액 <b>${_rpFmtMan(bal / 10000)}</b>` : ''}</span></div>`;
-  }).join('');
-  const any = people.some(w => getRetirePlan(w).use);
-  el.innerHTML = `<div class="rp-card">
-    <div class="rp-head"><span class="rp-title">🏢 퇴직연금 적립 (DB·DC)</span>
-      <button type="button" class="mp-add" onclick="openRetirePlanModal()">${any ? '✏️ 편집' : '＋ 설정'}</button></div>
-    ${any ? rows : `<div class="rp-empty">회사 퇴직연금을 <b>연봉·인상률</b>로 계산해 DC 계좌에 자동 적립합니다. DB·DB→DC 전환도 지원합니다.</div>`}
-  </div>`;
-}
-
 // 마법사가 열려 있으면 마법사 입력(은퇴 연도·생년 등)을 잠시 전역에 적용한 상태로 fn 실행 (저장 차단, 끝나면 원복)
 function _rpInWizard() { return !!document.getElementById('onboardingModal')?.classList.contains('open'); }
 function _rpWithWizard(fn) {
@@ -12168,15 +12144,18 @@ function _rpWithWizard(fn) {
   finally { appSettings = JSON.parse(snapAS); wdPlan = JSON.parse(snapWP); window._obPreviewing = wasPrev; }
 }
 
-// ── 설정 창 ──
+// ── 적립 계획 추가 창 안의 퇴직계좌(DB/DC) 설정 ──
 let _rpEdit = null;
-function openRetirePlanModal(who) {
-  _rpEdit = { who: who || 'my', my: getRetirePlan('my'), wife: getRetirePlan('wife') };
-  if (!_rpEdit.my.use && !(annualPlan.retirePlans && annualPlan.retirePlans.my)) _rpEdit.my.use = true;
-  document.getElementById('retirePlanModal')?.classList.add('open');
-  renderRetirePlanModal();
+function _rpBeginEdit(who) {
+  if (!_rpEdit) _rpEdit = { who, my: getRetirePlan('my'), wife: getRetirePlan('wife') };
+  _rpEdit.who = who;
+  _rpEdit[who].use = true;   // 이 계좌를 고른 것 = 사용
 }
-function closeRetirePlanModal() { document.getElementById('retirePlanModal')?.classList.remove('open'); _rpEdit = null; }
+function deleteRetirePlan(who, source) {
+  if (!confirm('퇴직계좌(DB/DC) 적립계획을 삭제할까요?')) return;
+  annualPlan.retirePlans = { ...(annualPlan.retirePlans || {}), [who]: { ...getRetirePlan(who), use: false } };
+  _rpAfterSave(source);
+}
 function rpSet(k, v, rerender) {
   if (!_rpEdit) return;
   const rp = _rpEdit[_rpEdit.who];
@@ -12185,21 +12164,17 @@ function rpSet(k, v, rerender) {
   rp[k] = v;
   if (rerender) renderRetirePlanModal(); else _rpRenderPreview();
 }
-function rpWho(w) { if (_rpEdit) { _rpEdit.who = w; renderRetirePlanModal(); } }
 function renderRetirePlanModal() { _rpWithWizard(_renderRetirePlanModal); }
 function _renderRetirePlanModal() {
-  const body = document.getElementById('retirePlanBody');
+  const body = document.getElementById('mplanRetireFields');
   if (!body || !_rpEdit) return;
   const who = _rpEdit.who, rp = _rpEdit[who];
   const cy = new Date().getFullYear();
-  const wt = appSettings.wifeTitle || '배우자';
   const seg = (k, opts) => `<div class="rp-seg">${opts.map(([v, l]) => `<button type="button" class="${rp[k] === v ? 'on' : ''}" onclick="rpSet('${k}','${v}',true)">${l}</button>`).join('')}</div>`;
   const num = (k, w, ph, fmt) => `<input type="text" inputmode="${fmt === 'dec' ? 'decimal' : 'numeric'}" class="rp-in" style="width:${w}px" value="${rp[k] ? (fmt === 'man' ? Number(rp[k]).toLocaleString('ko-KR') : rp[k]) : ''}" placeholder="${ph}" oninput="${fmt === 'man' ? 'liveKRWInput(this);' : ''}rpSet('${k}',this.value)">`;
   const autoR = rpRetireYear(who, { ...rp, retireYear: 0 });
   body.innerHTML = `
-    ${appSettings.hasWife ? `<div class="rp-seg rp-who"><button type="button" class="${who === 'my' ? 'on' : ''}" onclick="rpWho('my')">본인</button><button type="button" class="${who === 'wife' ? 'on' : ''}" onclick="rpWho('wife')">${wt}</button></div>` : ''}
-    <label class="rp-use"><input type="checkbox" ${rp.use ? 'checked' : ''} onchange="rpSet('use',this.checked,true)"> 퇴직연금 적립계획 사용</label>
-    <div class="rp-form" style="${rp.use ? '' : 'opacity:.45;pointer-events:none'}">
+    <div class="rp-form">
       <div class="rp-f"><label>제도</label>${seg('type', [['dc', 'DC'], ['db', 'DB'], ['db2dc', 'DB → DC 전환']])}</div>
       <div class="rp-f"><label>입사 연도</label>${num('joinYear', 70, cy)}<span class="rp-u">년</span><span class="rp-note">근속연수 = DB 일시금 계산</span></div>
       <div class="rp-f"><label>계산 기준</label>${seg('basis', [['salary', '연봉 기준'], ['contrib', '적립금 기준']])}</div>
@@ -12231,10 +12206,14 @@ function _rpRenderPreviewIn() {
     </tbody></table></div>
     <div class="rp-note" style="margin-top:6px">DB 기간은 회사가 운용하므로 계좌 잔액에 넣지 않고, 퇴직·전환 때 <b>그해 연 적립금 × 근속연수</b>를 한 번에 넣습니다. 이미 지난 입금은 실제 기록을 따릅니다.</div>`;
 }
-function saveRetirePlanModal() {
+function _rpSaveFromForm(source) {
   if (!_rpEdit) return;
-  annualPlan.retirePlans = { ...(annualPlan.retirePlans || {}), my: { ..._rpEdit.my }, wife: { ..._rpEdit.wife } };
-  closeRetirePlanModal();
+  const who = _rpEdit.who;
+  annualPlan.retirePlans = { ...(annualPlan.retirePlans || {}), [who]: { ..._rpEdit[who], use: true } };
+  _rpEdit = null;
+  _rpAfterSave(source);
+}
+function _rpAfterSave(source) {
   const inWizard = _rpInWizard();
   if (!inWizard && _rpEnsureDcActive()) { try { saveAppSettings(); } catch (_) {} }
   _rpWithWizard(syncRetirePlans);
@@ -12245,29 +12224,46 @@ function saveRetirePlanModal() {
     }
   }
   saveAnnualPlan();
-  try { renderMonthlyPlanList(); } catch (_) {}
-  try { renderRetirePlanCard('retirePlanCard'); } catch (_) {}
-  if (inWizard) { try { renderObMplan(); if (typeof updateObSim === 'function') updateObSim(); } catch (_) {} }
+  if (source === 'wizard' || inWizard) { try { renderOnboardingStep(); } catch (_) {} }
+  else { try { renderMonthlyPlanList(); renderPrincipalTable(); } catch (_) {} }
+}
+// 계획 목록의 퇴직계좌 행 (사람별 1줄)
+function _rpListRow(accId, o) {
+  const who = accId === 'wife_dc' ? 'wife' : 'my';
+  const rp = getRetirePlan(who);
+  if (!rp.use || (who === 'wife' && !appSettings.hasWife)) return '';
+  const src = o && o.keep ? 'wizard' : 'annual';
+  const { text, s: sc } = _rpSummaryLine(who, rp);
+  return `<div class="mp-pl">
+    <div class="mp-amt"><span>${_rpFmtMan(sc.totalDep)}<small> 예정</small></span></div>
+    <div class="mp-pd">🏢 ${text}<div class="mplan-cut-note cont">자동 적립 · 앞으로 ${_rpFmtMan(sc.totalDep)}원</div></div>
+    <div class="mp-btns"><button type="button" onclick="openMplanForm('rpcfg_${who}','${src}')" title="편집">✏️</button><button type="button" onclick="deleteRetirePlan('${who}','${src}')" title="삭제">🗑️</button></div>
+  </div>`;
+}
+function _rpUsedAcc(accId) {
+  if (!DC_ACC_IDS.has(accId)) return false;
+  const who = accId === 'wife_dc' ? 'wife' : 'my';
+  return getRetirePlan(who).use && (who === 'my' || appSettings.hasWife);
 }
 
 function renderMonthlyPlanList() {
   try { _renderPlanEndYear(); } catch (_) {}
   updateMplanCountBadge();
   try { renderPlanFutureSummary(); } catch (e) { console.warn('planFuture', e); }
-  try { renderRetirePlanCard('retirePlanCard'); } catch (e) { console.warn('retirePlanCard', e); }
   const wrap = document.getElementById('monthlyPlanList');
   if (!wrap) return;
   const plans = (annualPlan.monthlyPlans || []).filter(p => !p._retireGen);   // 퇴직연금 자동 계획은 퇴직연금 카드에서 관리
   const btn = document.getElementById('mplanToggleBtn');
-  if (btn) btn.style.display = plans.length ? '' : 'none';
-  if (!plans.length) { wrap.innerHTML = ''; return; }
+  const _rpAny = ['dc', 'wife_dc'].some(_rpUsedAcc);
+  if (btn) btn.style.display = (plans.length || _rpAny) ? '' : 'none';
+  if (!plans.length && !_rpAny) { wrap.innerHTML = ''; return; }
   wrap.innerHTML = _mplanListHtml(plans, {});
 }
 // 계좌별로 묶은 적립 계획 목록. o.keep(Set) 이 있으면 마법사용(유지/삭제 토글, 삭제 대신)
 function _mplanListHtml(plans, o) {
   const now = Date.now();
   const wiz = !!o.keep;
-  return _mplanAccOrder().filter(accId => plans.some(p => p.accId === accId)).map(accId => {
+  return _mplanAccOrder().filter(accId => plans.some(p => p.accId === accId) || _rpUsedAcc(accId)).map(accId => {
     const ps = plans.filter(p => p.accId === accId);
     const col = _mplanColor(accId);
     let accLeft = 0;
@@ -12294,7 +12290,8 @@ function _mplanListHtml(plans, o) {
           : `<button type="button" onclick="openMplanForm('${p.id}','annual')" title="편집">✏️</button><button type="button" onclick="deleteMonthlyPlan('${p.id}')" title="삭제">🗑️</button>`}</div>
       </div>`;
     }).join('');
-    return `<div class="mp-acc"><div class="mp-acc-h"><i style="background:${col}"></i><b>${getAccName(accId)}</b><span>${accLeft > 0 ? `남은 ${accLeft.toLocaleString('ko-KR')}만` : '남은 적립 없음'}</span></div>${rows}</div>`;
+    const rpRow = _rpUsedAcc(accId) ? _rpListRow(accId, o) : '';
+    return `<div class="mp-acc"><div class="mp-acc-h"><i style="background:${col}"></i><b>${DC_ACC_IDS.has(accId) ? '퇴직계좌 (DB/DC)' + (accId === 'wife_dc' ? ` · ${getWifeTitle()}` : '') : getAccName(accId)}</b><span>${accLeft > 0 ? `남은 ${accLeft.toLocaleString('ko-KR')}만` : (rpRow ? '자동 적립' : '남은 적립 없음')}</span></div>${rpRow}${rows}</div>`;
   }).join('');
 }
 
@@ -12374,7 +12371,16 @@ function openMplanForm(id, source) {
   if (!modal) return;
   const accSel = document.getElementById('mplanFormAcc');
   const accs = getActiveAccounts();
-  accSel.innerHTML = accs.map(a => `<option value="${a.id}">${getAccName(a.id)}</option>`).join('');
+  // 퇴직계좌(DB/DC): 활성화 안 돼 있어도(DB 등 아직 계좌가 없어도) 고를 수 있게 항상 넣는다
+  const _wifeOn = _rpInWizard() && typeof _obData === 'object' && _obData ? !!_obData.hasWife : !!appSettings.hasWife;
+  const _ids = accs.map(a => a.id);
+  const _optIds = [...(_ids.includes('dc') ? [] : ['dc']), ..._ids, ...(_wifeOn && !_ids.includes('wife_dc') ? ['wife_dc'] : [])]
+    .filter(x => x !== 'wife_dc' || _wifeOn);
+  const _wtl = (_rpInWizard() && _obData && _obData.wifeTitle) || getWifeTitle();
+  accSel.innerHTML = _optIds.map(x => `<option value="${x}">${x === 'dc' ? '퇴직계좌 (DB/DC)' : x === 'wife_dc' ? `퇴직계좌 (DB/DC) · ${_wtl}` : getAccName(x)}</option>`).join('');
+  _rpEdit = null;
+  _mplanRpCfg = id && /^rpcfg_/.test(String(id)) ? String(id).slice(6) : null;   // 퇴직계좌 설정 편집
+  if (_mplanRpCfg) { _mplanFormEditId = null; id = null; }
   if (id) {
     const p = (annualPlan.monthlyPlans || []).find(x => x.id === String(id));
     if (!p) return;
@@ -12413,8 +12419,11 @@ function openMplanForm(id, source) {
     document.getElementById('mplanIsaTrAmt').value = '';
     document.getElementById('mplanIsaTrSeg').value = '';
   }
-  accSel.onchange = updateMplanIsaTr;
+  if (_mplanRpCfg) { accSel.value = _rpDcId(_mplanRpCfg); }
+  else if (!id && accSel.value && DC_ACC_IDS.has(accSel.value) && accs.length) accSel.value = accs.find(a => !DC_ACC_IDS.has(a.id))?.id || accSel.value;   // 새 계획 기본은 일반 계좌
+  accSel.onchange = () => { updateMplanIsaTr(); _mplanToggleRetire(); };
   document.getElementById('mplanFormFreq').onchange = updateMplanIsaTr;
+  _mplanToggleRetire();
   ['mplanFormAmt', 'mplanFormStart', 'mplanFormEnd'].forEach(id => { const el = document.getElementById(id); if (el) el.oninput = updateMplanIsaTr; });
   updateMplanIsaTr();
   modal.style.display = 'flex';
@@ -12529,9 +12538,37 @@ function closeMplanForm() {
   const modal = document.getElementById('mplanFormModal');
   if (modal) modal.style.display = 'none';
   _mplanFormEditId = null;
+  _mplanRpCfg = null; _rpEdit = null;
+}
+// 퇴직계좌(DB/DC)를 고르면(기존 일반 DC 계획 편집이 아닐 때) 퇴직연금 옵션으로 바꾼다
+let _mplanRpCfg = null;
+function _mplanIsRetireMode() {
+  const accId = document.getElementById('mplanFormAcc')?.value;
+  return DC_ACC_IDS.has(accId) && !_mplanFormEditId;
+}
+function _mplanToggleRetire() {
+  const on = _mplanIsRetireMode();
+  const rf = document.getElementById('mplanRetireFields'), nf = document.getElementById('mplanNormalFields');
+  if (nf) nf.style.display = on ? 'none' : '';
+  if (rf) rf.style.display = on ? '' : 'none';
+  const t = document.getElementById('mplanFormTitle');
+  if (on) {
+    const who = document.getElementById('mplanFormAcc').value === 'wife_dc' ? 'wife' : 'my';
+    _rpBeginEdit(who);
+    if (t) t.textContent = '🏢 퇴직계좌 (DB/DC) 적립계획';
+    renderRetirePlanModal();
+  } else if (t && /퇴직계좌/.test(t.textContent)) t.textContent = '적립 계획 추가';
 }
 
 function saveMplanForm() {
+  if (_mplanIsRetireMode()) {
+    const src = _mplanFormSource;
+    const rpE = _rpEdit;
+    const modal = document.getElementById('mplanFormModal'); if (modal) modal.style.display = 'none';
+    _mplanFormEditId = null; _mplanRpCfg = null; _rpEdit = rpE;
+    _rpSaveFromForm(src);
+    return;
+  }
   const accId = document.getElementById('mplanFormAcc').value;
   const frequency = document.getElementById('mplanFormFreq').value || 'monthly';
   const monthlyAmt = Number(document.getElementById('mplanFormAmt').value) || 0;
@@ -12799,7 +12836,7 @@ function _renderMplanSummary(card, allPlans, o) {
       const first = !seen.has(p.accId); seen.add(p.accId);
       const sub = p._rpAgg ? `퇴직연금 자동 ${_rpFmtMan(p._total)}` : `${_mplanFreqLabel(p)} ${(p.monthlyAmt || 0).toLocaleString('ko-KR')}만`;
       return `<div class="mp-row${p.id === sel ? ' sel' : ''}" onclick="${o.fnSel}('${p.id}')">
-        <div class="mp-nm">${first ? getAccName(p.accId) : '<span style="color:#94a3b8">↳</span>'}<small>${sub}</small></div>
+        <div class="mp-nm">${first ? (DC_ACC_IDS.has(p.accId) ? '퇴직계좌' + (p.accId === 'wife_dc' ? ` · ${getWifeTitle()}` : '') : getAccName(p.accId)) : '<span style="color:#94a3b8">↳</span>'}<small>${sub}</small></div>
         <div class="mp-lane">${bars}</div></div>`;
     }).join('');
     const wdPos = isFinite(wdCut) && wdCut <= y1 ? pos(wdCut, 1) : null;
@@ -12820,7 +12857,7 @@ function _renderMplanSummary(card, allPlans, o) {
         <div class="r"><span>계획</span><b>${line.text}</b></div>
         <div class="r"><span>기간</span><b>${_mpYM(sp.startYear, sp.startMonth)} ~ ${_mpYM(sp.endYear, sp.endMonth)}</b></div>
         <div class="r"><span>앞으로 들어올 금액</span><b>${_rpFmtMan(sp._total)}원</b></div>
-        <div class="r"><span>수정</span><b>아래 「🏢 퇴직연금 적립」 카드</b></div></div>`;
+        <div class="r"><span>수정</span><b>계획 목록의 퇴직계좌 ✏️</b></div></div>`;
     } else if (sp) {
       const st = _mplanStat(sp), cut = _mplanCutText(sp), isa = _mplanIsaText(sp);
       const anse = (sp.monthlyAnse || 0) > 0 && !isIsaAccount(sp.accId) ? ` · 안세공 ${sp.monthlyAnse.toLocaleString('ko-KR')}만` : '';
@@ -16991,7 +17028,7 @@ function renderOnboardingStep() {
     _obData.myBalMil = myBal;
     _obData.wifeBalMil = wifeBal;
     const wifeSection = '';
-    const plansSection = `<div id="obRetirePlanCard" style="margin-bottom:10px"></div>` + obBuildExistingPlansSection();
+    const plansSection = obBuildExistingPlansSection();
     body.innerHTML = `
       <div class="ob-title">적립 현황 💰</div>
       <div class="ob-sub">적립 계획을 추가하고 시뮬레이션을 확인하세요.</div>
@@ -17354,7 +17391,7 @@ function renderObMplan() {
   window._obPreviewing = true;
   try {
     try { _obApplyToGlobals(); } catch (_) {}
-    try { syncRetirePlans(); renderRetirePlanCard('obRetirePlanCard'); } catch (e) { console.warn('obRetirePlan', e); }   // 마법사 은퇴 연도 기준
+    try { syncRetirePlans(); } catch (e) { console.warn('obRetirePlan', e); }   // 마법사 은퇴 연도 기준 퇴직연금 자동 적립
     _renderObMplanBody();
   } finally {
     appSettings = JSON.parse(snapAS); wdPlan = JSON.parse(snapWP); annualPlan.monthlyPlans = snapMP;
@@ -17379,7 +17416,7 @@ function _renderObMplanBody() {
       <span class="mp-cnt">${plans.length ? (allKept ? `${plans.length}개` : `${kept.length}/${plans.length}개 유지`) : ''}</span>
       <button type="button" class="mp-add" onclick="openMplanForm(null,'wizard')">＋ 추가</button></div>
     <div id="obPlanFutureCard"></div>
-    ${plans.length ? `<button type="button" class="mp-more${open ? ' open' : ''}" onclick="obToggleMplanList()">
+    ${(plans.length || ['dc', 'wife_dc'].some(_rpUsedAcc)) ? `<button type="button" class="mp-more${open ? ' open' : ''}" onclick="obToggleMplanList()">
         <span>📋 계획 목록 · 유지/편집 <b>(${plans.length})</b></span><i class="mp-chev">▾</i></button>
       <div style="display:${open ? '' : 'none'}">${_mplanListHtml(plans, { keep })}
         <div class="ob-plan-hint" style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:8px">
@@ -25653,26 +25690,15 @@ window.addEventListener('message', e => {
 </div>
 
 <!-- ===== 적립계획 추가/편집 폼 모달 ===== -->
-<div class="modal-backdrop" id="retirePlanModal" style="z-index:1185" onclick="if(event.target.id==='retirePlanModal')closeRetirePlanModal()">
-  <div class="modal" style="max-width:440px;max-height:90vh;display:flex;flex-direction:column">
-    <div class="modal-header" style="flex-shrink:0">
-      <div><h2>🏢 퇴직연금 적립계획</h2></div>
-      <button class="close-btn" onclick="closeRetirePlanModal()" aria-label="닫기">×</button>
-    </div>
-    <div id="retirePlanBody" style="overflow-y:auto;flex:1;padding:2px 2px 8px"></div>
-    <div style="display:flex;gap:8px;justify-content:flex-end;flex-shrink:0;padding-top:10px;border-top:1px solid #e2e8f0">
-      <button type="button" class="btn-secondary" onclick="closeRetirePlanModal()">취소</button>
-      <button type="button" class="btn-primary" onclick="saveRetirePlanModal()">저장</button>
-    </div>
-  </div>
-</div>
 <div class="modal-backdrop" id="mplanFormModal" style="display:none;z-index:1180" onclick="if(event.target.id==='mplanFormModal')closeMplanForm()">
-  <div class="modal" style="max-width:380px">
+  <div class="modal" style="max-width:420px;max-height:92vh;overflow-y:auto">
     <h3 id="mplanFormTitle" style="margin-bottom:16px">적립 계획 추가</h3>
     <div class="mplan-form-row">
       <label>계좌</label>
       <select id="mplanFormAcc"></select>
     </div>
+    <div id="mplanRetireFields" style="display:none"></div>
+    <div id="mplanNormalFields">
     <div class="mplan-form-row">
       <label>주기</label>
       <select id="mplanFormFreq">
@@ -25734,6 +25760,7 @@ window.addEventListener('message', e => {
         <div id="mplanIsaTrInfo" class="mplan-isa-info"></div>
       </div>
     </div>
+    </div><!-- /mplanNormalFields -->
     <div style="display:flex;gap:8px;margin-top:20px;justify-content:flex-end">
       <button class="btn-secondary" onclick="closeMplanForm()">취소</button>
       <button class="btn-primary" onclick="saveMplanForm()">저장</button>
