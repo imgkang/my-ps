@@ -36,7 +36,7 @@
 </style>
 <script>try{var _fs=(JSON.parse(localStorage.getItem('pension_app_settings_v1')||'{}')||{}).fontScale;if(_fs==='s'||_fs==='l')document.documentElement.classList.add('fs-'+_fs);}catch(e){}</script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" crossorigin="anonymous"></script>
-<script src="js/chart-bottom-tip.js?v=0.891"></script>
+<script src="js/chart-bottom-tip.js?v=0.892"></script>
 <script>
 // Chart.js 가 로드 실패해도 페이지가 깨지지 않도록 가드
 window.__chartJsCDN = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js';
@@ -5251,7 +5251,7 @@ InputUX.ageProvider = function () {
   }
 })();
 
-const APP_VERSION = 'MyGP v0.891';
+const APP_VERSION = 'MyGP v0.892';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -5860,6 +5860,7 @@ function loadAppSettings() {
     result.wdChartPV = { ...def.wdChartPV, ...(saved.wdChartPV || {}) };
     // 마이그레이션: userLevel이 없는 기존 사용자는 숙련(3)으로 두어 화면 변화가 없게 한다.
     if (saved.userLevel === undefined) result.userLevel = 3;
+    try { const ax = localStorage.getItem('mypm_auto_snap_after_v1') || ''; if (ax && ax > String(result.autoSnapAfter || '')) result.autoSnapAfter = ax; } catch (_) {}
     return result;
   } catch(_) { return getDefaultAppSettings(); }
 }
@@ -8834,15 +8835,22 @@ function _mergeLsDayList(key, arr) {
 // 파일로 다른 데이터를 불러오면 그날까지의 서버 자동기록(이전 데이터의 실제 계좌값)은 합치지 않는다.
 //   appSettings.autoSnapAfter = 'YYYY-MM-DD' — 이 날짜 이하 스냅샷은 무시(설정에 담겨 백업·동기화에도 따라감)
 function _todayDayStr() { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }
+const AUTO_SNAP_AFTER_KEY = 'mypm_auto_snap_after_v1';   // 초기화로 설정이 지워져도 남는 보조 기준일
+function _autoSnapAfterDay() {
+  const a = String((appSettings && appSettings.autoSnapAfter) || '');
+  const b = String(localStorage.getItem('mypm_auto_snap_after_v1') || '');
+  return a > b ? a : b;
+}
 function _markAutoSnapCutoff() {
   appSettings.autoSnapAfter = _todayDayStr();
+  try { localStorage.setItem(AUTO_SNAP_AFTER_KEY, appSettings.autoSnapAfter); } catch (_) {}
   _autoSnapshots = [];
   saveAppSettings();
 }
 function mergeAutoSnapshotsIntoRecords() {
   if (!_autoSnapshots || !_autoSnapshots.length) return 0;
   const dismissed = _loadAutoSnapDismissed();
-  const after = String((appSettings && appSettings.autoSnapAfter) || '');
+  const after = _autoSnapAfterDay();
   const have = new Set(monthlyRecords.filter(r => r.day).map(r =>
     `${r.year}-${String(r.month).padStart(2,'0')}-${String(r.day).padStart(2,'0')}`));
   let added = 0;
@@ -18297,6 +18305,8 @@ function doReset(andOnboard) {
     localStorage.setItem(DRIVE_SETTINGS_KEY, JSON.stringify({ clientId: savedClientId, fileId: null, lastSync: null }));
   }
   closeResetConfirmModal();
+  // 초기화 전 데이터의 서버 자동 계좌기록(실제 계좌값)이 새 데이터에 다시 합쳐지지 않게 오늘을 기준일로
+  try { const d = new Date(); localStorage.setItem('mypm_auto_snap_after_v1', `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`); } catch (_) {}
   if (andOnboard) sessionStorage.setItem('open_onboarding', '1');
   // iOS 홈화면 PWA 에서 클릭 핸들러 내부의 동기 location.reload() 가 무시되는 경우가 있어
   // 핸들러를 벗어난 뒤(setTimeout) 강제 재네비게이션. (앱 내 다른 reload 들과 동일한 지연 패턴)
