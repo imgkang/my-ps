@@ -30,6 +30,17 @@ npx expo start             # 개발 서버 (아이폰: 개발용 빌드 필요 �
 npx expo export --platform web   # 화면 미리보기용 웹 빌드
 ```
 
+## 아이폰에서 바로 실행해 보기 (Expo Go · 개발자 승인 불필요)
+1. 아이폰 App Store 에서 **Expo Go** 설치
+2. PC 에서 `cd mobile` → `npm install` → `npx expo start`
+3. 나온 QR 코드를 아이폰 카메라로 찍기 (PC·아이폰이 같은 Wi-Fi, Windows 방화벽 허용)
+
+Expo Go 안에서는 구글 로그인이 앱(`mypm://`)으로 돌아오지 못하므로, 로그인 화면의
+**「샘플 데이터로 둘러보기 (개발용)」** 로 화면을 확인한다(`src/lib/demo.ts`).
+- 개발 중(`__DEV__`)에만 보이고 동작 — TestFlight·앱스토어 빌드에서는 버튼·샘플 응답 모두 꺼짐
+- 서버에 접속하지 않고, 토큰도 저장하지 않음(앱을 다시 열면 로그인 화면)
+- 숫자는 화면 확인용 임의 값(서버 계산식과 무관)
+
 ## 빌드·배포 (Mac 없이 — EAS 클라우드 빌드)
 1. Apple Developer Program 가입(연 $99), Expo 계정 생성
 2. `npx eas-cli@latest login` → `npx eas-cli@latest build -p ios --profile production`

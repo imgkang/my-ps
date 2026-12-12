@@ -1,5 +1,6 @@
 // 백엔드 API 클라이언트 — 앱은 서버가 계산한 결과만 받아 표시한다(계산식은 서버 전용).
 import { API_BASE } from './config';
+import { demoBundle, demoDerived, demoMe, isDemo } from './demo';
 
 export class AuthError extends Error {}
 
@@ -35,10 +36,18 @@ export interface Bundle {
 export interface Me { id: number; email: string; name?: string | null }
 
 async function request<T>(path: string, token: string): Promise<T> {
+  if (isDemo(token)) return demoResponse(path) as T; // 미리보기 모드(개발 중에만): 서버 대신 샘플 데이터
   const res = await fetch(API_BASE + path, { headers: { Authorization: `Bearer ${token}` } });
   if (res.status === 401) throw new AuthError('로그인이 만료되었습니다');
   if (!res.ok) throw new Error(`서버 오류 (${res.status})`);
   return (await res.json()) as T;
+}
+
+function demoResponse(path: string): unknown {
+  if (path === '/api/auth/me') return demoMe;
+  if (path === '/api/derived') return demoDerived;
+  if (path === '/api/sync') return demoBundle;
+  throw new Error('미리보기 모드에서는 쓸 수 없는 기능이에요');
 }
 
 export const api = {
@@ -47,6 +56,7 @@ export const api = {
   bundle: (t: string) => request<Bundle>('/api/sync', t),
   // 계정 삭제 — 서버의 계정과 모든 데이터를 영구 삭제
   deleteAccount: async (t: string): Promise<void> => {
+    if (isDemo(t)) return; // 미리보기: 서버에 아무것도 보내지 않음
     const res = await fetch(API_BASE + '/api/auth/delete-account', {
       method: 'POST',
       headers: { Authorization: `Bearer ${t}`, 'Content-Type': 'application/json' },
