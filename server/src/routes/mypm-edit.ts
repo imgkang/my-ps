@@ -7,6 +7,7 @@
 //                            { op:'delete', id }
 //   → { ok, version, txn? }
 //   POST /api/mypm/records   계좌기록 한 건 (아래 설명)
+//   POST /api/mypm/dividends 배당기록 한 건 (아래 설명)
 //
 // 입출금 저장 시 함께 바뀌는 것(웹 saveTxn/deleteTxn 과 동일):
 //   - 해당 계좌 현금(cashAccounts) += 금액
@@ -99,6 +100,111 @@ export default async function mypmEditRoutes(app: FastifyInstance) {
       });
       try { recomputeDerivedForUser(uid); } catch (e) { req.log.error(e, 'derived recompute failed'); }
       return { ok: true, version };
+    } catch (e) {
+      if (e instanceof EditError) return reply.code(e.code).send({ error: e.message });
+      throw e;
+    }
+  });
+
+  // 배당기록 한 건 — 웹 addDividendRecord / addMiscDividendRecord / deleteDividendRecord 와 같은 규칙
+  //   종목 배당: { op:'add'|'update', id?, date, stocksPerShare:{코드: 주당원}, stocksShares:{코드:{계좌id: 수량}} }
+  //   기타 배당: { op:'add'|'update', id?, date, misc:{ memo, accounts:{계좌id: 원} }, skipCash? }
+  //   삭제:      { op:'delete', id }
+  //   함께 바뀌는 것: 계좌 현금(cashAccounts) ± 배당금, 거래내역(cashAdjRecords)의 '배당입력(자동)' 기록(divId)
+  //   (기타 배당의 skipCash=true 는 현금·거래내역을 건드리지 않음)
+  //   → { ok, version, id?, negative:[{accId, cash}] }  (반영 후 현금이 마이너스가 된 계좌)
+  app.post('/api/mypm/dividends', async (req, reply) => {
+    const uid = userId(req);
+    const b = (req.body || {}) as any;
+    const op = String(b.op || '');
+    if (!['add', 'update', 'delete'].includes(op)) return reply.code(400).send({ error: '알 수 없는 요청이에요' });
+    try {
+      const { version, result } = editMypm(uid, (m) => {
+        m.dividendRecords = Array.isArray(m.dividendRecords) ? m.dividendRecords : [];
+        m.cashAccounts = m.cashAccounts && typeof m.cashAccounts === 'object' ? m.cashAccounts : {};
+        m.cashAdjRecords = Array.isArray(m.cashAdjRecords) ? m.cashAdjRecords : [];
+        const recs: any[] = m.dividendRecords;
+        const cash: Record<string, number> = m.cashAccounts;
+        const active = activeAccountIds(m.appSettings);
+        const activeSet = new Set(active);
+        const touched = new Set<string>();
+        // 웹 applyDividendCashDelta / pushDividendCashAdj / removeDividendCashAdj
+        const applyCash = (accounts: Record<string, any>, sign: number) => {
+          for (const [accId, amount] of Object.entries(accounts || {})) {
+            const amt = Number(amount) || 0;
+            if (!activeSet.has(accId) || !amt) continue;
+            cash[accId] = (Number(cash[accId]) || 0) + sign * amt;
+            touched.add(accId);
+          }
+        };
+        const pushAdj = (divId: string, date: string, accounts: Record<string, any>) => {
+          for (const [accId, amount] of Object.entries(accounts || {})) {
+            const amt = Number(amount) || 0;
+            if (!activeSet.has(accId) || !amt) continue;
+            m.cashAdjRecords.push({ id: genId(), date, accId, type: amt >= 0 ? 'add' : 'sub', amount: Math.abs(amt), note: '배당입력(자동)', divId });
+          }
+        };
+        const removeAdj = (divId: string) => { m.cashAdjRecords = m.cashAdjRecords.filter((r: any) => r.divId !== divId); };
+        const negative = () => [...touched].filter((a) => (Number(cash[a]) || 0) < 0).map((accId) => ({ accId, cash: Number(cash[accId]) || 0 }));
+
+        const id = String(b.id || '');
+        const idx = op === 'add' ? -1 : recs.findIndex((r) => String(r.id) === id);
+        const cur = idx >= 0 ? recs[idx] : null;
+        if (op !== 'add' && !cur) throw new EditError(404, op === 'delete' ? '이미 삭제된 기록이에요' : '기록을 찾을 수 없어요');
+
+        if (op === 'delete') {
+          recs.splice(idx, 1);
+          if (!cur.skipCash) { applyCash(cur.accounts || {}, -1); removeAdj(String(cur.id)); }
+          return { id, negative: negative() };
+        }
+
+        const date = String(b.date || '');
+        const [year, month, day] = date.split('-').map(Number);
+        if (!DATE_RE.test(date) || isNaN(Date.parse(date)) || year < 2000 || year > 2100) throw new EditError(400, '날짜를 확인해 주세요');
+
+        let rec: any;
+        if (b.misc && typeof b.misc === 'object') {
+          const memo = String(b.misc.memo || '').trim();
+          if (!memo) throw new EditError(400, '메모를 입력해 주세요');
+          const accounts: Record<string, number> = {};
+          for (const [accId, v] of Object.entries(b.misc.accounts || {})) {
+            const n = Math.round(Number(v) || 0);
+            if (n && activeSet.has(accId)) accounts[accId] = n;
+          }
+          rec = { year, month, day, stocksPerShare: {}, stocksShares: {}, accounts, misc: { memo, accounts: { ...accounts } }, skipCash: !!b.skipCash };
+        } else {
+          const stocksPerShare: Record<string, number> = {};
+          const stocksShares: Record<string, Record<string, number>> = {};
+          for (const [code, psRaw] of Object.entries(b.stocksPerShare || {})) {
+            const ps = Number(psRaw) || 0;
+            if (ps < 0) throw new EditError(400, '주당 배당금은 0 이상이어야 해요');
+            const byAcc: Record<string, number> = {};
+            for (const [accId, q] of Object.entries((b.stocksShares || {})[code] || {})) {
+              const qty = Number(q) || 0;
+              if (qty < 0) throw new EditError(400, '수량은 0 이상이어야 해요');
+              byAcc[accId] = qty;
+            }
+            const totalQty = Object.values(byAcc).reduce((s, v) => s + v, 0);
+            if (ps > 0 && totalQty > 0) { stocksPerShare[code] = ps; stocksShares[code] = byAcc; }
+          }
+          const accounts: Record<string, number> = {};
+          for (const a of active) accounts[a] = 0;
+          for (const code of Object.keys(stocksShares)) {
+            const ps = stocksPerShare[code];
+            for (const [accId, qty] of Object.entries(stocksShares[code])) accounts[accId] = (accounts[accId] || 0) + Math.round(ps * qty);
+          }
+          rec = { year, month, day, stocksPerShare, stocksShares, accounts };
+        }
+
+        const recId = cur ? String(cur.id) : String(Date.now()) + Math.floor(Math.random() * 1000);
+        if (cur && !cur.skipCash) { applyCash(cur.accounts || {}, -1); removeAdj(recId); }
+        rec = { id: cur ? cur.id : recId, ...rec };
+        if (cur) recs[idx] = rec; else recs.push(rec);
+        if (!rec.skipCash) { applyCash(rec.accounts, +1); pushAdj(recId, date, rec.accounts); }
+        return { id: recId, negative: negative() };
+      });
+      try { recomputeDerivedForUser(uid); } catch (e) { req.log.error(e, 'derived recompute failed'); }
+      return { ok: true, version, ...result };
     } catch (e) {
       if (e instanceof EditError) return reply.code(e.code).send({ error: e.message });
       throw e;

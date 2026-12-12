@@ -124,8 +124,11 @@ export function demoDividends(year: number): DividendView {
   const actual = months.reduce((s, m) => s + m.actual, 0), estimated = months.reduce((s, m) => s + m.estimated, 0);
   const recs = new Map<number, DividendView['records'][number]>();
   for (const e of entries.filter((x) => !x.auto)) {
-    const r = recs.get(e.month) || { id: `r${y}${e.month}`, date: `${y}-${String(e.month).padStart(2, '0')}-15`, total: 0, misc: false, items: [] };
+    const r = recs.get(e.month) || { id: `r${y}${e.month}`, date: `${y}-${String(e.month).padStart(2, '0')}-15`, total: 0, misc: false, items: [], perShare: {}, shares: {}, accounts: {}, memo: null, skipCash: false };
     r.total += e.amt; r.items.push({ code: e.code, name: e.name, amt: e.amt }); recs.set(e.month, r);
+    const a0 = Object.keys(e.perAcc)[0];
+    const q = demoBundle.mypm?.holdings?.find((h) => h.code === e.code)?.accounts?.[a0]?.qty || 100;
+    r.perShare[e.code] = Math.round(e.amt / q); r.shares[e.code] = { [a0]: q }; r.accounts[a0] = (r.accounts[a0] || 0) + e.amt;
   }
   return {
     dataVersion: 1, year: y,

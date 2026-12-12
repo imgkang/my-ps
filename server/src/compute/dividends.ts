@@ -70,6 +70,16 @@ function normRecords(arr: any): any[] {
   })).filter((r) => r.year > 0 && r.month >= 1 && r.month <= 12);
 }
 
+// 배당 기록 한 건(목록·편집용). 편집 화면이 그대로 채울 수 있게 원본 입력값도 함께 준다
+export interface DivRecordView {
+  id: string; date: string; total: number; misc: boolean;
+  items: { code: string; name: string; amt: number }[];
+  perShare: Record<string, number>;                 // 종목별 주당 배당금(구버전 기록은 비어 있음)
+  shares: Record<string, Record<string, number>>;  // 종목별 계좌별 수량(구버전 숫자형은 제외)
+  accounts: Record<string, number>;                // 계좌별 배당금
+  memo: string | null; skipCash: boolean;           // 기타 배당
+}
+
 // 한 해의 배당 항목(월·종목 단위). auto = ETF 분배금 자료로 추정한 것
 export interface DivEntry { month: number; day: number | null; code: string; name: string; amt: number; perAcc: Record<string, number>; auto: boolean; recId?: string }
 
@@ -212,7 +222,7 @@ export interface DividendView {
   byStock: { code: string; name: string; amt: number; estimated: number }[];
   byAccount: { accId: string; amt: number; estimated: number }[];
   yoc: { rate: number; principal: number } | null; // 투자배당률: 전년도 말 누적 원금 기준
-  records: { id: string; date: string; total: number; misc: boolean; items: { code: string; name: string; amt: number }[] }[];
+  records: DivRecordView[];
 }
 
 export function computeDividends(mypm: any, etf: Map<string, Dist[]>, year: number, now = new Date()): DividendView {
@@ -253,7 +263,13 @@ export function computeDividends(mypm: any, etf: Map<string, Dist[]>, year: numb
       total: recTotal(r),
       misc: !!r.misc || !codesOf(r).length,
       items: codesOf(r).map((code) => ({ code, name: c.holdings.find((h) => String(h.code) === code)?.name || code, amt: recAmount(r, code) })).filter((x) => x.amt),
-    }))
+      perShare: Object.fromEntries(Object.entries(r.stocksPerShare).map(([k, v]) => [k, Number(v) || 0])),
+      shares: Object.fromEntries(Object.entries(r.stocksShares).filter(([, v]) => v && typeof v === 'object')
+        .map(([k, v]) => [k, Object.fromEntries(Object.entries(v as any).map(([a, q]) => [a, Number(q) || 0]))])),
+      accounts: Object.fromEntries(Object.entries((r.misc?.accounts || r.accounts) as Record<string, unknown>).map(([a, v]) => [a, Number(v) || 0])),
+      memo: r.misc ? String(r.misc.memo || '') : null,
+      skipCash: !!r.skipCash,
+    } as DivRecordView))
     .sort((a, b) => (a.date < b.date ? 1 : -1));
 
   return {

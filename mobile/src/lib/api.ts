@@ -57,7 +57,14 @@ export interface DividendView {
   byStock: { code: string; name: string; amt: number; estimated: number }[];
   byAccount: { accId: string; amt: number; estimated: number }[];
   yoc: { rate: number; principal: number } | null;
-  records: { id: string; date: string; total: number; misc: boolean; items: { code: string; name: string; amt: number }[] }[];
+  records: DivRecordView[];
+}
+// 배당 기록 한 건 — 편집 화면이 그대로 채울 수 있게 원본 입력값 포함
+export interface DivRecordView {
+  id: string; date: string; total: number; misc: boolean;
+  items: { code: string; name: string; amt: number }[];
+  perShare: Record<string, number>; shares: Record<string, Record<string, number>>;
+  accounts: Record<string, number>; memo: string | null; skipCash: boolean;
 }
 export interface Me { id: number; email: string; name?: string | null }
 
@@ -90,6 +97,16 @@ export type RecordEdit =
   | { op: 'update'; id: string; date: string; accounts: Record<string, number> }
   | { op: 'delete'; id: string };
 
+// 배당기록 한 건 — 종목(주당 × 계좌별 수량) 또는 기타(메모 + 계좌별 금액). 계좌 현금·거래내역도 서버가 함께 반영
+type DivBody =
+  | { stocksPerShare: Record<string, number>; stocksShares: Record<string, Record<string, number>> }
+  | { misc: { memo: string; accounts: Record<string, number> }; skipCash?: boolean };
+export type DividendEdit =
+  | ({ op: 'add'; date: string } & DivBody)
+  | ({ op: 'update'; id: string; date: string } & DivBody)
+  | { op: 'delete'; id: string };
+export interface DividendEditResult { ok: true; version: number; id: string; negative: { accId: string; cash: number }[] }
+
 async function post<T>(path: string, token: string, body: unknown): Promise<T> {
   const res = await fetch(API_BASE + path, {
     method: 'POST',
@@ -105,6 +122,8 @@ async function post<T>(path: string, token: string, body: unknown): Promise<T> {
 export const api = {
   editRecord: (t: string, e: RecordEdit) =>
     isDemo(t) ? Promise.resolve({ ok: true as const, version: 1 }) : post<{ ok: true; version: number }>('/api/mypm/records', t, e),
+  editDividend: (t: string, e: DividendEdit) =>
+    isDemo(t) ? Promise.resolve<DividendEditResult>({ ok: true, version: 1, id: 'demo', negative: [] }) : post<DividendEditResult>('/api/mypm/dividends', t, e),
   editDeposit: (t: string, e: DepositEdit) =>
     isDemo(t) ? Promise.resolve(demoEditDeposit(e)) : post<{ ok: true; version: number }>('/api/mypm/deposits', t, e),
   me: (t: string) => request<Me>('/api/auth/me', t),

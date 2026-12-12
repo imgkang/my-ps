@@ -1,11 +1,12 @@
 // 기록 › 배당 — 실제 배당 + ETF 분배금 자료로 추정한 예상 배당. 계산은 서버(/api/mypm/dividends)
 import { useEffect, useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
+import { DividendEditor } from '@/components/DividendEditor';
 import { StackBars } from '@/components/StackBars';
 import { Card, Centered, SectionTitle } from '@/components/ui';
 import { accName } from '@/lib/accounts';
-import { api, AuthError, type DividendView } from '@/lib/api';
+import { api, AuthError, type DividendView, type DivRecordView } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { eok, won } from '@/lib/format';
 import { useTheme, type Theme } from '@/lib/theme';
@@ -40,6 +41,7 @@ export default function Dividends() {
   const [chart, setChart] = useState<'month' | 'year'>('month');
   const [sel, setSel] = useState<number | null>(null);
   const [mode, setMode] = useState<'stock' | 'account'>('stock');
+  const [editor, setEditor] = useState<{ rec: DivRecordView | null } | null>(null); // 배당 추가·수정 시트
   const dataVersion = data?.derived.dataVersion;
 
   useEffect(() => {
@@ -56,6 +58,7 @@ export default function Dividends() {
   if (!data || !view || view.year !== year) return <Centered loading={!err} message={err ?? ''} />;
 
   const settings = data.settings;
+  const accIds = Object.keys(data.derived.data?.accounts ?? {});
   const cur = new Date().getFullYear();
   const yrs = Array.from(new Set([...view.years.map((y) => y.year), cur])).sort((a, b) => a - b);
   const yi = yrs.indexOf(year);
@@ -163,22 +166,40 @@ export default function Dividends() {
         })}
       </Card>
 
-      <SectionTitle>{year}년 배당 기록</SectionTitle>
+      <SectionTitle right={
+        <Pressable onPress={() => { tap(); setEditor({ rec: null }); }} hitSlop={8} style={[s.addBtn, { backgroundColor: t.accent }]}>
+          <Text style={s.addText}>＋ 추가</Text>
+        </Pressable>
+      }>{year}년 배당 기록</SectionTitle>
       <Card style={{ paddingVertical: 4 }}>
         {view.records.length === 0 ? <Text style={[s.empty, { color: t.sub }]}>직접 입력한 기록이 없어요</Text> : null}
         {view.records.map((r, k) => (
-          <View key={r.id} style={[s.rRow, k > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.line }]}>
+          <Pressable key={r.id} onPress={() => { tap(); setEditor({ rec: r }); }} style={({ pressed }) => [s.rRow, k > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.line }, pressed && { opacity: 0.6 }]}>
             <View style={{ flex: 1, paddingRight: 10 }}>
               <Text style={[s.rDate, { color: t.text }]}>{r.date.slice(5).replace('-', '.')}</Text>
               <Text style={[s.rItems, { color: t.sub }]} numberOfLines={2}>
-                {r.misc ? '기타 배당' : r.items.map((i) => i.name).join(', ')}
+                {r.misc ? `기타${r.memo ? ' · ' + r.memo : ''}${r.skipCash ? ' (현금 미반영)' : ''}` : r.items.map((i) => i.name).join(', ')}
               </Text>
             </View>
             <Text style={[s.rAmt, { color: t.text }]}>{won(r.total)}</Text>
-          </View>
+            <Text style={[s.chev, { color: t.sub }]}>›</Text>
+          </Pressable>
         ))}
       </Card>
       <Text style={[s.foot, { color: t.sub }]}>「예상」은 ETF 분배금 자료와 보유 수량으로 추정한 금액이에요. 실제 배당을 기록하면 그 달은 기록 금액으로 바뀌어요.</Text>
+      <DividendEditor
+        visible={!!editor}
+        rec={editor?.rec ?? null}
+        accIds={accIds}
+        holdings={data.holdings}
+        settings={settings}
+        onClose={() => setEditor(null)}
+        onSaved={(neg) => {
+          setEditor(null);
+          reload();
+          if (neg.length) Alert.alert('현금이 부족한 계좌가 있어요', neg.map((n) => `${accName(n.accId, settings)}: ${won(n.cash)}원`).join('\n'));
+        }}
+      />
     </ScrollView>
   );
 }
@@ -222,6 +243,9 @@ const s = StyleSheet.create({
   rRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 11 },
   rDate: { fontSize: 15, fontWeight: '600', fontVariant: ['tabular-nums'] },
   rItems: { fontSize: 13, marginTop: 2 },
+  chev: { fontSize: 20, marginLeft: 8, marginTop: -2 },
+  addBtn: { borderRadius: 999, paddingHorizontal: 11, paddingVertical: 6 },
+  addText: { color: '#fff', fontSize: 13, fontWeight: '700' },
   rAmt: { fontSize: 15, fontWeight: '700', fontVariant: ['tabular-nums'] },
   empty: { textAlign: 'center', paddingVertical: 12, fontSize: 15 },
   foot: { fontSize: 12.5, marginHorizontal: 20, marginTop: 4, lineHeight: 18 },
