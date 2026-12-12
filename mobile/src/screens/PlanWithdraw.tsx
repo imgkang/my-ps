@@ -464,7 +464,8 @@ export default function PlanWithdraw() {
         </Pressable>
       }>인출 구간</SectionTitle>
       <Card>
-        <WdTimeline view={view} onSave={(periods) => edit({ op: 'periods', periods })} onOpen={(i) => { tap(); setSheet({ idx: i, insertAt: i }); }} />
+        <WdTimeline view={view} onSave={(periods) => edit({ op: 'periods', periods })} onOpen={(i) => { tap(); setSheet({ idx: i, insertAt: i }); }}
+          onAdd={(at) => setSheet({ idx: null, insertAt: at })} />
       </Card>
       <Pressable onPress={() => { tap(); setPList((x) => !x); }} style={s.pToggle}>
         <Text style={[s.pToggleT, { color: t.sub }]}>구간 목록 자세히 {pList ? '▴' : '▾'}</Text>
