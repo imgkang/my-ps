@@ -2,6 +2,7 @@
 import { TabScreen } from '@/components/TabScreen';
 import { WebPanel } from '@/components/WebPanel';
 import Deposits from '@/screens/Deposits';
+import Records from '@/screens/Records';
 
 export default function RecordsTab() {
   return (
@@ -10,7 +11,7 @@ export default function RecordsTab() {
       segments={[
         { key: 'deposit', label: '원금', render: () => <Deposits /> },
         { key: 'dividend', label: '배당', render: () => <WebPanel path="/?app=1&tab=dividend" label="배당기록" /> },
-        { key: 'records', label: '계좌', render: () => <WebPanel path="/?app=1&tab=records" label="계좌기록" /> },
+        { key: 'records', label: '계좌', render: () => <Records /> },
       ]}
     />
   );

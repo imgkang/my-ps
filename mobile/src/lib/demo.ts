@@ -1,7 +1,7 @@
 // 미리보기 모드 — 개발 중(Expo Go·개발 서버)에만 켜지는 샘플 데이터 화면.
 //   정식 빌드(TestFlight·앱스토어)에서는 __DEV__ 가 false 라 버튼도, 샘플 응답도 모두 꺼진다.
 //   숫자는 화면 확인용으로 지어낸 값이며 서버 계산식과 무관하다(계산식은 서버 전용 원칙 유지).
-import type { Bundle, DepositEdit, Derived, Holding, Me, Txn } from './api';
+import type { Bundle, DepositEdit, Derived, Holding, Me, RecordsView, RecRow, Txn } from './api';
 
 export const DEMO_ENABLED = __DEV__;
 export const DEMO_TOKEN = '__mypm_demo__';
@@ -69,4 +69,30 @@ export function demoEditDeposit(e: DepositEdit): { ok: true; version: number } {
     if (t) Object.assign(t, { accId: e.accId, date: e.date, amount: e.amount, anse: e.anse || undefined });
   }
   return { ok: true, version: 1 };
+}
+
+// 미리보기: 계좌기록 샘플(분기마다 한 번 기록한 것처럼). 숫자는 화면 확인용으로 지어낸 값
+export function demoRecords(acc: string | null): RecordsView {
+  const accIds = acc ? [acc] : Object.keys(DEMO_PRINCIPAL);
+  const rows: RecRow[] = [];
+  let i = 0;
+  for (let y = 2019; y <= 2026; y++) for (const m of [3, 6, 9, 12]) {
+    if (y === 2026 && m === 12) continue;
+    i++;
+    const date = `${y}-${String(m).padStart(2, '0')}-28`;
+    const p = demoTxns.filter((x) => accIds.includes(x.accId) && x.date <= date).reduce((s, x) => s + x.amount, 0);
+    const v = Math.round(p * (1 + 0.0085 * i + 0.04 * Math.sin(i / 2.3)));
+    const prev = rows[rows.length - 1];
+    const profit = prev ? (v - prev.v) - (p - prev.p) : null;
+    rows.push({ id: `d${i}`, year: y, month: m, day: 28, date, label: `${y}.${String(m).padStart(2, '0')}.28`, auto: y === 2026 && m === 9,
+      v, p, profit, rate: prev && profit != null && prev.v > 0 ? (profit / prev.v) * 100 : null, accounts: {} });
+  }
+  const last = new Map<number, RecRow>();
+  rows.forEach((r) => last.set(r.year, r));
+  const years = [...last.values()].map((r, k, arr) => {
+    const prev = arr[k - 1];
+    const profit = prev ? (r.v - prev.v) - (r.p - prev.p) : null;
+    return { ...r, profit, rate: prev && profit != null && prev.v > 0 ? (profit / prev.v) * 100 : null };
+  });
+  return { dataVersion: 1, accIds, records: rows.filter((r) => r.v || r.p), years };
 }

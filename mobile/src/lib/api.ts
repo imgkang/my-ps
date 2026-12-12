@@ -1,6 +1,6 @@
 // 백엔드 API 클라이언트 — 앱은 서버가 계산한 결과만 받아 표시한다(계산식은 서버 전용).
 import { API_BASE } from './config';
-import { demoBundle, demoDerived, demoEditDeposit, demoMe, isDemo } from './demo';
+import { demoBundle, demoDerived, demoEditDeposit, demoMe, demoRecords, isDemo } from './demo';
 
 export class AuthError extends Error {}
 
@@ -40,6 +40,12 @@ export interface Bundle {
   version?: number;
   mypm?: { holdings?: Holding[]; appSettings?: AppSettings; cashAccounts?: Record<string, number>; deposits?: { transactions?: Txn[] } };
 }
+// 계좌기록(서버 계산): 기록별 평가액 v·원금 p·직전 대비 기간손익 profit·기간수익률 rate(%)
+export interface RecRow {
+  id: string; year: number; month: number; day?: number; date: string; label: string; auto: boolean;
+  v: number; p: number; profit: number | null; rate: number | null; accounts: Record<string, number>;
+}
+export interface RecordsView { dataVersion: number; accIds: string[]; records: RecRow[]; years: RecRow[] }
 export interface Me { id: number; email: string; name?: string | null }
 
 async function request<T>(path: string, token: string): Promise<T> {
@@ -54,6 +60,7 @@ function demoResponse(path: string): unknown {
   if (path === '/api/auth/me') return demoMe;
   if (path === '/api/derived') return demoDerived;
   if (path === '/api/sync') return demoBundle;
+  if (path.startsWith('/api/mypm/records')) return demoRecords(new URLSearchParams(path.split('?')[1] || '').get('acc'));
   throw new Error('미리보기 모드에서는 쓸 수 없는 기능이에요');
 }
 
@@ -81,6 +88,7 @@ export const api = {
   me: (t: string) => request<Me>('/api/auth/me', t),
   derived: (t: string) => request<Derived>('/api/derived', t),
   bundle: (t: string) => request<Bundle>('/api/sync', t),
+  records: (t: string, acc?: string | null) => request<RecordsView>('/api/mypm/records' + (acc ? `?acc=${encodeURIComponent(acc)}` : ''), t),
   // 계정 삭제 — 서버의 계정과 모든 데이터를 영구 삭제
   deleteAccount: async (t: string): Promise<void> => {
     if (isDemo(t)) return; // 미리보기: 서버에 아무것도 보내지 않음
