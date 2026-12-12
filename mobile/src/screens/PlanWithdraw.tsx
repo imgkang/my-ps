@@ -80,10 +80,10 @@ type YtCell = { top?: string; topColor?: string; bot?: string; botColor?: string
 type YtLine = { label: string; cells: YtCell[]; bold?: boolean; strong?: boolean; fk?: string };
 type HSync = {
   x: number; driver: string | null; refs: Map<string, ScrollViewInstance | null>; w: Map<string, number>;
-  timer: ReturnType<typeof setTimeout> | null; lock: (on: boolean) => void; settle: (i: number) => void;
+  sel: number; fromScroll: boolean; lock: (on: boolean) => void; settle: (i: number) => void;
 };
-const COL_W = 62, HEAD_H = 28;
-function YearTable({ id, sync, ys, selY, onPick, lines, t, labelW = 58, fxKey, onFx }: {
+const COL_W = 70, HEAD_H = 28;
+function YearTable({ id, sync, ys, selY, onPick, lines, t, labelW = 64, fxKey, onFx }: {
   id: string; sync: HSync; ys: number[]; selY: number; onPick: (y: number) => void; lines: YtLine[]; t: Theme;
   labelW?: number; fxKey?: string | null; onFx?: (k: string) => void;
 }) {
@@ -97,10 +97,11 @@ function YearTable({ id, sync, ys, selY, onPick, lines, t, labelW = 58, fxKey, o
     if (Math.abs(x - sync.x) < 1) return;
     sync.x = x;
     sync.refs.forEach((r, k) => { if (k !== id) r?.scrollTo({ x, animated: false }); });
-    // 멈추면 가운데 보이는 해를 선택
-    if (sync.timer) clearTimeout(sync.timer);
+    // 선택한 해 = 오른쪽 끝에서 두 번째로 '다 보이는' 열 (4칸이 보이면 세 번째 열)
+    //   → 오른쪽으로 넘기다 선택 해 오른쪽 열이 가려지기 시작하면 한 칸 왼쪽, 반대로 오른쪽 두 번째 열이 다 보이면 한 칸 오른쪽
     const w = sync.w.get(id) ?? COL_W * 4;
-    sync.timer = setTimeout(() => { sync.timer = null; sync.settle(Math.round((x + (w - COL_W) / 2) / COL_W)); }, 250);
+    const i = Math.floor((x + w + 0.5) / COL_W) - 2;
+    if (i !== sync.sel) { sync.sel = i; sync.settle(i); }
   };
   return (
     <View style={[s.tb, { backgroundColor: t.card, borderColor: t.line, flexDirection: 'row' }]}>
@@ -108,7 +109,7 @@ function YearTable({ id, sync, ys, selY, onPick, lines, t, labelW = 58, fxKey, o
         <View style={[s.tcell0, { height: HEAD_H, backgroundColor: t.chip }]}><Text style={[s.th, { color: t.sub }]}>만원</Text></View>
         {lines.map((ln, i) => (
           <Pressable key={ln.label + i} disabled={!ln.fk || !onFx} onPress={() => ln.fk && onFx?.(ln.fk)} style={[s.tcell0, { height: lineH(ln) }, border(ln)]}>
-            <Text style={[s.td, { color: ln.fk && fxKey === ln.fk ? t.down : ln.bold ? t.text : t.sub, fontWeight: ln.bold ? '800' : '400' }]} numberOfLines={2}>{ln.label}{ln.fk && onFx ? ' ⓘ' : ''}</Text>
+            <Text style={[s.td, { color: ln.fk && fxKey === ln.fk ? t.down : ln.bold ? t.text : t.sub, fontWeight: ln.bold ? '800' : '400' }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>{ln.label}{ln.fk && onFx ? ' ⓘ' : ''}</Text>
           </Pressable>
         ))}
       </View>
@@ -131,8 +132,8 @@ function YearTable({ id, sync, ys, selY, onPick, lines, t, labelW = 58, fxKey, o
             <View key={ln.label + i} style={[{ flexDirection: 'row', height: lineH(ln) }, border(ln)]}>
               {ln.cells.map((c, j) => (
                 <View key={j} style={[s.tcell, ys[j] === selY && { backgroundColor: hi }]}>
-                  <Text style={[s.td, { color: c.topColor ?? t.text, textAlign: 'right', fontWeight: ln.bold ? '800' : '500' }]} numberOfLines={1}>{c.top ?? ''}</Text>
-                  {c.bot ? <Text style={[s.tdS, { color: c.botColor ?? '#7c3aed', textAlign: 'right' }]} numberOfLines={1}>{c.bot}</Text> : null}
+                  <Text style={[s.td, { color: c.topColor ?? t.text, textAlign: 'right', fontWeight: ln.bold ? '800' : '500' }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>{c.top ?? ''}</Text>
+                  {c.bot ? <Text style={[s.tdS, { color: c.botColor ?? '#7c3aed', textAlign: 'right' }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>{c.bot}</Text> : null}
                 </View>
               ))}
             </View>
@@ -285,11 +286,12 @@ export default function PlanWithdraw() {
   const [fx, setFx] = useState<WdYearFx | null>(null);   // 선택한 해의 항목별 계산식
   const [fxOpen, setFxOpen] = useState<string | null>(null);
   const fxSeq = useRef(0);
+  const fxYearRef = useRef<number | undefined>(undefined);
   // 자세히 표들의 가로 넘김 맞추기 — 손으로 넘기는 표(driver)를 다른 표가 따라감. 넘기는 동안 세로 스크롤은 멈춤
   const [lockY, setLockY] = useState(false);
-  const hsync = useRef<HSync>({ x: 0, driver: null, refs: new Map(), w: new Map(), timer: null, lock: () => {}, settle: () => {} }).current;
+  const hsync = useRef<HSync>({ x: 0, driver: null, refs: new Map(), w: new Map(), sel: -1, fromScroll: false, lock: () => {}, settle: () => {} }).current;
   hsync.lock = (on) => setLockY(on);
-  hsync.settle = (i) => { const n = Math.max(0, Math.min(i, rows.length - 1)); setSel((cur) => (cur === n ? cur : n)); };
+  hsync.settle = (i) => { const n = Math.max(0, Math.min(i, rows.length - 1)); if (n === rows.findIndex((x) => x.y === fxYearRef.current)) return; hsync.fromScroll = true; setSel(n); };
   const [web, setWeb] = useState(false);
   const [scPick, setScPick] = useState(false);   // 시나리오 드롭다운 목록
   const [nameEdit, setNameEdit] = useState<Parameters<typeof NameEdit>[0]['cfg']>(null);
@@ -359,12 +361,16 @@ export default function PlanWithdraw() {
     const my = ++fxSeq.current;
     api.wdYear(token, fxYear).then((v) => { if (my === fxSeq.current) setFx(v); }).catch(() => { if (my === fxSeq.current) setFx(null); });
   }, [token, fxYear, view]);
-  // 선택한 해가 바뀌면 모든 표를 그 해가 가운데 오게 넘김
+  fxYearRef.current = fxYear;
+  // 선택한 해가 (‹ ›·그래프·연도 머리로) 바뀌면 그 해가 오른쪽에서 두 번째 다 보이는 열(=4칸 중 세 번째)에 오게 넘김.
+  //   표를 손으로 넘겨서 바뀐 경우는 그대로 둠(넘기는 중에 끌어당기지 않음)
   useEffect(() => {
     const i = rows.findIndex((x) => x.y === fxYear);
     if (i < 0) return;
-    const vw = hsync.w.get('sum') ?? Math.min(Dimensions.get('window').width, 640) - 32 - 32 - 58;   // 표에서 연도 칸이 보이는 폭
-    const x = Math.max(0, Math.min(i * COL_W - (vw - COL_W) / 2, rows.length * COL_W - vw));
+    if (hsync.fromScroll) { hsync.fromScroll = false; return; }
+    hsync.sel = i;
+    const vw = hsync.w.get('sum') ?? Math.min(Dimensions.get('window').width, 640) - 32 - 32 - 64;   // 표에서 연도 칸이 보이는 폭
+    const x = Math.max(0, Math.min((i + 2) * COL_W - vw, rows.length * COL_W - vw));
     hsync.x = x;
     hsync.refs.forEach((r) => r?.scrollTo({ x, animated: false }));
   }, [fxYear, rows, hsync]);
@@ -771,6 +777,7 @@ export default function PlanWithdraw() {
                 <Card>
                   <Text style={[s.dSec, { color: t.text, marginTop: 0 }]}>한눈에</Text>
                   <YearTable id="sum" sync={hsync} ys={years} selY={r.y} onPick={pickY} t={t} lines={[
+                    { label: view.hasWife ? '내 나이' : '나이', cells: win.map((rr) => ({ top: rr.myAge != null ? `${rr.myAge}세` : '–', topColor: t.sub })) },
                     { label: '총 인출', cells: win.map((rr) => ({ top: sm(mm(rr.inc)) })) },
                     { label: '세금', cells: win.map((rr) => { const x = taxOf(rr); return { top: x > 0 ? `−${sm(mm(x))}` : '–', topColor: x > 0 ? t.up : t.sub }; }) },
                     { label: '세후', bold: true, strong: true, cells: win.map((rr) => ({ top: sm(mm(rr.inc - taxOf(rr))), topColor: '#16a34a' })) },
@@ -794,14 +801,14 @@ export default function PlanWithdraw() {
                     if (win.some((rr) => rtOf(rr) + (rr.w[a.id]?.[3] ?? 0) > 0)) lines.push({ label: '세금', cells: win.map((rr) => { const x = rtOf(rr) + (rr.w[a.id]?.[3] ?? 0); return { top: x > 0 ? `−${sm(mm(x))}` : '–', topColor: x > 0 ? t.up : t.sub }; }) });
                     if (parts.length > 1) lines.push({ label: '합계', bold: true, strong: true, cells: win.map((rr) => { const w = rr.w[a.id]; const o = w ? w[0] + w[1] + w[2] : 0; return { top: o > 0 ? sm(mm(o)) : '–', topColor: o > 0 ? t.text : t.sub, bot: sm(fmtMan(rr.bal?.[a.id] ?? 0)) }; }) });
                     return (
-                      <View key={a.id} style={[s.accBox, { backgroundColor: t.chip }]}>
+                      <View key={a.id} style={s.accBox}>
                         <Pressable disabled={!f} onPress={() => { tap(); setFxOpen(on ? null : `acc:${a.id}`); }} style={[s.kv, { marginBottom: 2 }]}>
                           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 }}>
                             <View style={[s.dot, { backgroundColor: a.color }]} />
                             <Text style={[s.accTitle, { color: t.text }]} numberOfLines={1}>{a.name}{f ? ' ⓘ' : ''}</Text>
                           </View>
                         </Pressable>
-                        {on ? <FxBox f={f!} t={t} card /> : null}
+                        {on ? <FxBox f={f!} t={t} /> : null}
                         <YearTable id={`acc:${a.id}`} sync={hsync} ys={years} selY={r.y} onPick={pickY} lines={lines} t={t} />
                       </View>
                     );
@@ -811,7 +818,7 @@ export default function PlanWithdraw() {
                   {pubLines.length ? (
                     <>
                       <Text style={[s.dSec, { color: t.text }]}>연금 수입</Text>
-                      <YearTable id="pub" sync={hsync} ys={years} selY={r.y} onPick={pickY} t={t} labelW={62} lines={pubLines}
+                      <YearTable id="pub" sync={hsync} ys={years} selY={r.y} onPick={pickY} t={t} lines={pubLines}
                         fxKey={fxOpen} onFx={(k) => { tap(); setFxOpen(fxOpen === k ? null : k); }} />
                       {fxOpen && pubLines.some((x) => x.fk === fxOpen) && fxOf(fxOpen) ? <FxBox f={fxOf(fxOpen)!} t={t} /> : null}
                     </>
@@ -910,7 +917,7 @@ const s = StyleSheet.create({
   v: { fontSize: 14, fontWeight: '700', fontVariant: ['tabular-nums'] },
   dot: { width: 9, height: 9, borderRadius: 5 },
   sep: { height: StyleSheet.hairlineWidth, marginVertical: 2 },
-  accBox: { borderRadius: 10, padding: 10, gap: 4, marginTop: 4 },
+  accBox: { gap: 4, marginTop: 8 },   // 표 폭·왼쪽 위치를 한눈에 표와 같게 (세로줄 정렬)
   accTitle: { fontSize: 14, fontWeight: '700', flexShrink: 1 },
   tb: { borderRadius: 8, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
   th: { fontSize: 11.5, fontWeight: '700' },
