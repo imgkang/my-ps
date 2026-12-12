@@ -4,8 +4,8 @@ import { RefreshControl, ScrollView, StyleSheet, Text, View, Pressable } from 'r
 import * as Haptics from 'expo-haptics';
 import { CashSheet } from '@/components/CashSheet';
 import { TradeSheet } from '@/components/TradeSheet';
+import { AccountChips } from '@/components/AccountChips';
 import { Card, Centered, SectionTitle } from '@/components/ui';
-import { accName } from '@/lib/accounts';
 import { pfRows } from '@/lib/portfolio';
 import { asOf, eok, pct, won } from '@/lib/format';
 import { signColor, useTheme } from '@/lib/theme';
@@ -43,17 +43,7 @@ export default function Holdings() {
       contentContainerStyle={{ paddingTop: 4, paddingBottom: 120 }}
       refreshControl={<RefreshControl refreshing={loading} onRefresh={() => { Haptics.selectionAsync().catch(() => {}); reload(); }} tintColor={t.accent} />}
     >
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.filters}>
-        {['all', ...accIds].map((id) => {
-          const on = id === acc;
-          return (
-            <Pressable key={id} onPress={() => { Haptics.selectionAsync().catch(() => {}); setAcc(id); }}
-              style={[s.filter, { backgroundColor: on ? t.accent : t.card, borderColor: on ? t.accent : t.line }]}>
-              <Text style={[s.filterText, { color: on ? '#fff' : t.text }]}>{id === 'all' ? '전체' : accName(id, data.settings)}</Text>
-            </Pressable>
-          );
-        })}
-      </ScrollView>
+      <AccountChips accIds={accIds} value={acc === 'all' ? null : acc} onChange={(id) => setAcc(id ?? 'all')} settings={data.settings} />
 
       <Card>
         <Text style={[s.label, { color: t.sub }]}>평가금액 (현금 포함) · {asOf(data.derived.pricedAt)}</Text>
@@ -131,9 +121,6 @@ export default function Holdings() {
 }
 
 const s = StyleSheet.create({
-  filters: { paddingHorizontal: 16, gap: 8, paddingBottom: 12 },
-  filter: { borderRadius: 999, paddingHorizontal: 14, paddingVertical: 8, borderWidth: 1 },
-  filterText: { fontSize: 14, fontWeight: '600' },
   label: { fontSize: 14 },
   big: { fontSize: 30, fontWeight: '800', marginTop: 6, fontVariant: ['tabular-nums'] },
   unit: { fontSize: 17, fontWeight: '600' },

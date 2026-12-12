@@ -5,6 +5,7 @@ import { useMemo, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { CashSheet } from '@/components/CashSheet';
+import { AccountChips, FilterChips } from '@/components/AccountChips';
 import { Card, Centered } from '@/components/ui';
 import { accName } from '@/lib/accounts';
 import { Alert } from '@/lib/alert';
@@ -104,28 +105,15 @@ export default function Trades() {
     ]);
   };
 
-  const chip = (key: string, label: string, on: boolean, onPress: () => void) => (
-    <Pressable key={key} onPress={() => { Haptics.selectionAsync().catch(() => {}); onPress(); }}
-      style={[s.filter, { backgroundColor: on ? t.accent : t.card, borderColor: on ? t.accent : t.line }]}>
-      <Text style={[s.filterText, { color: on ? '#fff' : t.text }]} numberOfLines={1}>{label}</Text>
-    </Pressable>
-  );
-
   return (
     <ScrollView
       style={{ backgroundColor: t.bg }}
       contentContainerStyle={{ paddingTop: 4, paddingBottom: 120 }}
       refreshControl={<RefreshControl refreshing={loading} onRefresh={() => { Haptics.selectionAsync().catch(() => {}); reload(); }} tintColor={t.accent} />}
     >
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.filters}>
-        {chip('all', '전체 계좌', acc === 'all', () => { setAcc('all'); setCode('all'); })}
-        {[...accIds, ...cashAccIds].map((id) => chip(id, accName(id, data.settings), acc === id, () => { setAcc(id); setCode('all'); }))}
-      </ScrollView>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.filters}>
-        {chip('all', '전체 종목', code === 'all', () => setCode('all'))}
-        {codes.map((c) => chip(c, nameOf(c), code === c, () => setCode(c)))}
-        {hasCash ? chip(CASH, '현금', code === CASH, () => setCode(CASH)) : null}
-      </ScrollView>
+      <AccountChips accIds={[...accIds, ...cashAccIds]} value={acc === 'all' ? null : acc} onChange={(id) => { setAcc(id ?? 'all'); setCode('all'); }} settings={data.settings} />
+      <FilterChips allLabel="전체 종목" value={code === 'all' ? null : code} onChange={(c) => setCode(c ?? 'all')}
+        items={[...codes.map((c) => [c, nameOf(c)] as const), ...(hasCash ? [[CASH, '현금'] as const] : [])]} />
 
       <Card>
         <View style={s.sumRow}>
@@ -194,9 +182,6 @@ export default function Trades() {
 }
 
 const s = StyleSheet.create({
-  filters: { paddingHorizontal: 16, gap: 8, paddingBottom: 10 },
-  filter: { borderRadius: 999, paddingHorizontal: 14, paddingVertical: 8, borderWidth: 1, maxWidth: 200 },
-  filterText: { fontSize: 14, fontWeight: '600' },
   sumRow: { flexDirection: 'row' },
   sumK: { fontSize: 13 },
   sumV: { fontSize: 18, fontWeight: '800', marginTop: 4, fontVariant: ['tabular-nums'] },
