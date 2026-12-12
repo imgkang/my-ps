@@ -37,7 +37,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // 시스템 인증 브라우저(iOS ASWebAuthenticationSession)로 서버 로그인 페이지를 열고,
     // 서버가 mypm://auth?app_token=...&state=... 로 돌려주면 토큰을 저장한다.
     const state = randomState();
-    const res = await WebBrowser.openAuthSessionAsync(`${API_BASE}/api/auth/app-login?state=${state}`, AUTH_CALLBACK);
+    const res = await WebBrowser.openAuthSessionAsync(`${API_BASE}/api/auth/app-login?state=${state}&cb=${encodeURIComponent(AUTH_CALLBACK)}`, AUTH_CALLBACK);
     if (res.type !== 'success') return res.type === 'cancel' || res.type === 'dismiss' ? null : '로그인을 완료하지 못했어요';
     const { queryParams } = Linking.parse(res.url);
     const q = (k: string) => (typeof queryParams?.[k] === 'string' ? (queryParams[k] as string) : '');

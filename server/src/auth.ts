@@ -198,7 +198,16 @@ export default async function authRoutes(app: FastifyInstance) {
   app.get('/api/auth/app-login', async (req, reply) => {
     const state = String((req.query as Record<string, string>)?.state ?? '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
     if (!state) return reply.code(400).send({ error: 'missing state' });
-    reply.header('Set-Cookie', `mypm_app_login=${state}; Path=/api/auth; Max-Age=600; SameSite=None; Secure; HttpOnly`);
+    // 개발용(Expo Go) 콜백 — exp://<개발서버>/--/auth 형태만 허용하고, 실제 토큰은 소유자 계정에게만 돌려준다(appLoginRedirect).
+    const cb = String((req.query as Record<string, string>)?.cb ?? '');
+    const cookies = [`mypm_app_login=${state}; Path=/api/auth; Max-Age=600; SameSite=None; Secure; HttpOnly`];
+    if (cb && cb !== APP_SCHEME) {
+      if (!DEV_CALLBACK_RE.test(cb)) return reply.code(400).send({ error: 'invalid callback' });
+      cookies.push(`mypm_app_dev=${Buffer.from(cb).toString('base64url')}; Path=/api/auth; Max-Age=600; SameSite=None; Secure; HttpOnly`);
+    } else {
+      cookies.push('mypm_app_dev=; Path=/api/auth; Max-Age=0; SameSite=None; Secure; HttpOnly');
+    }
+    reply.header('Set-Cookie', cookies);
     reply.header('Cache-Control', 'no-store');
     reply.type('text/html; charset=utf-8');
     return appLoginPage();
@@ -243,9 +252,20 @@ export default async function authRoutes(app: FastifyInstance) {
 
 // ── 📱 모바일 앱 로그인 ──
 const APP_SCHEME = 'mypm://auth';
+// Expo Go 개발 서버 주소(예: exp://abc-anonymous-8081.exp.direct/--/auth, exp://192.168.0.5:8081/--/auth)
+const DEV_CALLBACK_RE = /^exp:\/\/[A-Za-z0-9.-]{1,200}(:\d{1,5})?\/--\/auth$/;
 async function appLoginRedirect(req: FastifyRequest, reply: FastifyReply, state: string) {
-  const clear = 'mypm_app_login=; Path=/api/auth; Max-Age=0; SameSite=None; Secure; HttpOnly';
-  const back = (q: string) => reply.header('Set-Cookie', clear).redirect(`${APP_SCHEME}?state=${encodeURIComponent(state)}&${q}`);
+  const clear = [
+    'mypm_app_login=; Path=/api/auth; Max-Age=0; SameSite=None; Secure; HttpOnly',
+    'mypm_app_dev=; Path=/api/auth; Max-Age=0; SameSite=None; Secure; HttpOnly',
+  ];
+  const devRaw = (req.headers.cookie ?? '').split(';').map((x) => x.trim()).find((x) => x.startsWith('mypm_app_dev='))?.slice(13);
+  let devCb: string | null = null;
+  if (devRaw) {
+    try { const u = Buffer.from(devRaw, 'base64url').toString('utf8'); if (DEV_CALLBACK_RE.test(u)) devCb = u; } catch { /* 무시 */ }
+  }
+  const target = devCb ?? APP_SCHEME;
+  const back = (q: string) => reply.header('Set-Cookie', clear).redirect(`${target}?state=${encodeURIComponent(state)}&${q}`);
   const fail = (msg: string) => back('error=' + encodeURIComponent(msg));
   const body = (req.body as Record<string, string>) ?? {};
   if (!body.credential) return fail('credential 없음');
@@ -262,6 +282,10 @@ async function appLoginRedirect(req: FastifyRequest, reply: FastifyReply, state:
   }
   if (!payload?.email || !payload.email_verified || !payload.sub) return fail('이메일 미인증');
   if (!isEmailAllowed(payload.email.toLowerCase())) return fail('허용되지 않은 계정');
+  // 개발용(Expo Go) 로그인은 소유자 계정만 — 다른 계정의 토큰이 개발 서버 주소로 넘어가지 않게 한다.
+  if (devCb && !(env.OWNER_EMAIL && payload.email.toLowerCase() === env.OWNER_EMAIL.toLowerCase())) {
+    return fail('개발용 앱(Expo Go) 로그인은 소유자 계정만 가능합니다');
+  }
   const user = upsertGoogleUser({ sub: payload.sub, email: payload.email.toLowerCase(), name: payload.name ?? null });
   return back('app_token=' + encodeURIComponent(signToken(user.id)));
 }

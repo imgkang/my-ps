@@ -53,7 +53,7 @@ export default function Home() {
       </View>
       {demo ? (
         <View style={[s.demoBar, { backgroundColor: t.accentSoft }]}>
-          <Text style={[s.demoBarText, { color: t.accent }]}>미리보기 모드 · 샘플 데이터 (서버에 접속하지 않음)</Text>
+          <Text style={[s.demoBarText, { color: t.accent }]}>미리보기 · 샘플 데이터</Text>
         </View>
       ) : null}
 
