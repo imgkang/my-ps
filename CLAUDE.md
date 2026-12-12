@@ -30,7 +30,7 @@
 - 작업 완료 후 커밋된 버전 번호를 사용자에게 알릴 것
 
 ## 현재 버전
-`v0.914` (MyPM / NonK / KDeal 공통)
+`v0.915` (MyPM / NonK / KDeal 공통)
 
 ## 가족여행 앱(/trip) 버전 — MyPM 과 별도 관리
 - 여행앱은 MyPM 과 **완전히 별개 프로그램**. 버전도 따로 매긴다.
@@ -56,7 +56,7 @@
   - 앱: 기록을 **더하기·묶기·정렬·필터·표시 형식** 하는 정도(연도별 합계, 목록 그룹 등)는 앱에서 직접 해도 됨
   - 서버 계산은 데이터가 바뀔 때(동기화·시세 갱신) 한 번 해서 저장해 두므로(`derived` 테이블) 조회 부담은 거의 없음
 - **앱의 데이터 수정은 서버 편집 API로 한 건씩** (`server/src/routes/mypm-edit.ts`, 예: `POST /api/mypm/deposits`)
-  - 지금 있는 것: 입출금 `POST /api/mypm/deposits`, 계좌기록 `POST /api/mypm/records`, 배당기록 `POST /api/mypm/dividends`, 매수·매도 `POST /api/mypm/trades`, 현금 조정·잔액 맞추기 `POST /api/mypm/cash`, 과거 기록 일괄·계좌이전은 deposits 의 op `bulk`/`transfer`/`transferEdit`, 연간 적립 계획 `POST /api/mypm/plan`(add/update/delete/rate/retire). 조회용 계산은 `routes/mypm-view.ts`, 연간계획 화면 계산은 `GET /api/mypm/annual`(`compute/annual.ts`), 인출계획은 조회 `GET /api/mypm/withdrawal`·편집 `POST /api/mypm/wdplan`(settings/periods/income/housing, `compute/wdplan.ts`)
+  - 지금 있는 것: 입출금 `POST /api/mypm/deposits`, 계좌기록 `POST /api/mypm/records`, 배당기록 `POST /api/mypm/dividends`, 매수·매도 `POST /api/mypm/trades`, 현금 조정·잔액 맞추기 `POST /api/mypm/cash`, 과거 기록 일괄·계좌이전은 deposits 의 op `bulk`/`transfer`/`transferEdit`, 연간 적립 계획 `POST /api/mypm/plan`(add/update/delete/rate/retire). 조회용 계산은 `routes/mypm-view.ts`, 연간계획 화면 계산은 `GET /api/mypm/annual`(`compute/annual.ts`), 인출계획은 조회 `GET /api/mypm/withdrawal`·편집 `POST /api/mypm/wdplan`(settings/periods/income/housing, 시나리오 scenSave/scenLoad/scenRename/scenDelete/scenMove, `compute/wdplan.ts`·`compute/wdscen.ts`), 시나리오 비교 `POST /api/mypm/wdcompare`
   - 앱은 번들 전체를 `PUT /api/sync` 하지 않는다(웹의 최신 데이터를 덮어쓸 위험). 서버가 최신 번들에 반영·version+1·derived 재계산
   - 웹 저장과 같은 연동 처리(현금·거래내역 등)를 서버 쪽에도 똑같이 넣을 것. 웹은 화면 복귀 시 새 버전을 받아 감
 - 앱 버전은 `mobile/app.json` 의 `version` 으로 따로 관리. 앱만 바뀐 커밋에서는 MyPM 버전을 올리지 않는다

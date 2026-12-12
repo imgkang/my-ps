@@ -21,13 +21,25 @@ export function smoothPath(pts: [number, number][]): string {
   return d;
 }
 
+// NaN 으로 끊긴 구간마다 따로 그린다
+function segPath(vals: number[], X: (x: number) => number, Y: (v: number) => number, xs: number[]): string {
+  const segs: [number, number][][] = [];
+  let cur: [number, number][] = [];
+  vals.forEach((v, i) => {
+    if (Number.isFinite(v)) cur.push([X(xs[i]), Y(v)]);
+    else if (cur.length) { segs.push(cur); cur = []; }
+  });
+  if (cur.length) segs.push(cur);
+  return segs.map(smoothPath).join(' ');
+}
+
 export function LineChart({ xs, series, selected, onSelect, height = 180 }: {
   xs: number[]; series: Series[]; selected: number; onSelect: (i: number) => void; height?: number;
 }) {
   const t = useTheme();
   const [w, setW] = useState(0);
   const pad = 8;
-  const all = series.flatMap((s) => s.values);
+  const all = series.flatMap((s) => s.values).filter((v) => Number.isFinite(v));   // 값이 없는 해(NaN)는 선을 끊는다
   const lo = Math.min(...all, 0) , hi = Math.max(...all, 1);
   const x0 = xs[0] ?? 0, x1 = xs[xs.length - 1] ?? 1;
   const X = (x: number) => pad + (x1 > x0 ? ((x - x0) / (x1 - x0)) * (w - pad * 2) : (w - pad * 2) / 2);
@@ -55,13 +67,13 @@ export function LineChart({ xs, series, selected, onSelect, height = 180 }: {
             <Line key={f} x1={0} x2={w} y1={pad + f * (height - pad * 2)} y2={pad + f * (height - pad * 2)} stroke={t.line} strokeWidth={1} />
           ))}
           {series.map((s, k) => (
-            <Path key={k} d={smoothPath(s.values.map((v, i) => [X(xs[i]), Y(v)]))} stroke={s.color} strokeWidth={s.width ?? 2.5}
+            <Path key={k} d={segPath(s.values, X, Y, xs)} stroke={s.color} strokeWidth={s.width ?? 2.5}
               strokeDasharray={s.dashed ? '5,4' : undefined} fill="none" strokeLinecap="round" />
           ))}
           {xs[selected] != null ? (
             <>
               <Line x1={X(xs[selected])} x2={X(xs[selected])} y1={0} y2={height} stroke={t.sub} strokeWidth={1} strokeDasharray="3,3" />
-              {series.map((s, k) => <Circle key={k} cx={X(xs[selected])} cy={Y(s.values[selected])} r={4.5} fill={t.card} stroke={s.color} strokeWidth={2.5} />)}
+              {series.map((s, k) => !Number.isFinite(s.values[selected]) ? null : <Circle key={k} cx={X(xs[selected])} cy={Y(s.values[selected])} r={4.5} fill={t.card} stroke={s.color} strokeWidth={2.5} />)}
             </>
           ) : null}
         </Svg>

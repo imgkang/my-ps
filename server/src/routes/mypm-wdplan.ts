@@ -4,7 +4,11 @@
 //                          { op:'periods',  periods:[…] }                       인출 구간 전체 저장(추가·삭제·수정)
 //                          { op:'income',   who:'my'|'wife', k:'np'|'gp'|'sp', monthlyManwon?, mode?:'none'|'delay'|'early', years? }
 //                          { op:'housing',  monthlyManwon }
+//                          { op:'scenSave', name, overIdx? }                    현재 설정을 시나리오로 저장(새로/덮어쓰기)
+//                          { op:'scenLoad'|'scenDelete', idx, name }            불러오기(가정·인출설정·적립계획) / 삭제
+//                          { op:'scenRename', idx, name, newName } · { op:'scenMove', idx, name, dir:-1|1 }
 //   → { ok, version }
+//   POST /api/mypm/wdcompare { keys:['cur'|'0'|'1'…] (2~3개), endAge? } → 시나리오 비교(지금 잔액에서 다시 계산, 수익률 ±1·±2%p 포함)
 //
 // 웹 saveQuickWdPlan / saveWdPlan(퇴직연금 자동계획 다시 만들기) / applyWdDrainSolved / onQwdPension / onQwdHousing 과 같은 처리.
 import type { FastifyInstance } from 'fastify';
@@ -14,6 +18,24 @@ import { applyDrainSolved, buildWdInput, computeWdView, minPeriodStartYear, norm
 import { recomputeDerivedForUser } from '../derived-store.js';
 import { EditError, editMypm } from './mypm-edit.js';
 import { ctxFor, derivedInfo, ensureShape, newCtx, readMypm } from './mypm-plan.js';
+import { compareOne, metricsFor, scenarioList, scenarioMypm } from '../compute/wdscen.js';
+
+const SCEN_OPS = ['scenSave', 'scenLoad', 'scenDelete', 'scenRename', 'scenMove'];
+const scenName = (v: any) => String(v ?? '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, 40);
+// 앱 목록용 요약
+function scenarioViews(mypm: any) {
+  return scenarioList(mypm).map((sc: any, idx: number) => {
+    if (!sc || typeof sc !== 'object') return null;
+    const cfg = sc.wdPlan || sc.settings || {};
+    const m = sc.metrics || {};
+    return {
+      idx, name: String(sc.name || `시나리오 ${idx + 1}`), savedAt: String(sc.savedAt || ''),
+      startYear: Number(cfg.periods?.[0]?.startYear || cfg.startYear) || null, returnRate: cfg.returnRate != null ? Number(cfg.returnRate) : null,
+      monthlyNet: m.monthlyNetManwon != null ? Number(m.monthlyNetManwon) : null,
+      survivalAge: m.survivalAge != null ? Number(m.survivalAge) : null, hasPlan: !!sc.annualPlan,
+    };
+  }).filter(Boolean);
+}
 
 const TYPES = ['fixed', 'nominal', 'drain', 'pct'];
 const CONTRIBS = ['fixed', 'topup', 'ratio', 'drain'];
@@ -88,14 +110,38 @@ export default async function mypmWdPlanRoutes(app: FastifyInstance) {
   app.get('/api/mypm/withdrawal', async (req) => {
     const uid = userId(req);
     const { version, mypm } = readMypm(uid);
-    return { dataVersion: version, ...computeWdView(ctxFor(uid, mypm), mypm) };
+    return { dataVersion: version, ...computeWdView(ctxFor(uid, mypm), mypm), scenarios: scenarioViews(mypm) };
+  });
+
+  // 시나리오 비교 — 저장하지 않고 계산만 (웹 runWdCompare)
+  app.post('/api/mypm/wdcompare', async (req, reply) => {
+    const uid = userId(req);
+    const b = (req.body || {}) as any;
+    const keys: string[] = Array.isArray(b.keys) ? [...new Set(b.keys.map((k: any) => String(k)))].slice(0, 3) as string[] : [];
+    if (keys.length < 2) return reply.code(400).send({ error: '비교할 시나리오를 2개 이상 고르세요' });
+    const ea = b.endAge != null && b.endAge !== '' ? Math.round(num(b.endAge)) : null;
+    if (ea != null && !(ea >= 70 && ea <= 120)) return reply.code(400).send({ error: '비교 시점은 70~120세로 입력하세요' });
+    const { mypm } = readMypm(uid);
+    const { values, xirr } = derivedInfo(uid);
+    const list = scenarioList(mypm);
+    const cy = new Date().getFullYear();
+    const items = keys.map((k) => {
+      const sc = k === 'cur' ? null : list[Number(k)];
+      if (k !== 'cur' && (!sc || typeof sc !== 'object')) return { key: k, name: '', res: null };
+      const m2 = sc ? scenarioMypm(mypm, sc, cy) : mypm;
+      try {
+        const res = compareOne(newCtx(uid, m2, values, xirr), m2, { endAge: ea, hasPlan: !sc || !!sc.annualPlan });
+        return { key: k, name: sc ? String(sc.name || '') : '현재 설정', res };
+      } catch (e) { req.log.warn(e, 'wdcompare failed'); return { key: k, name: sc ? String(sc.name || '') : '현재 설정', res: null }; }
+    });
+    return { items: items.map((it) => ({ key: it.key, name: it.name, r: it.res?.r ?? null, stress: it.res?.stress ?? null })) };
   });
 
   app.post('/api/mypm/wdplan', async (req, reply) => {
     const uid = userId(req);
     const b = (req.body || {}) as any;
     const op = String(b.op || '');
-    if (!['settings', 'periods', 'income', 'housing'].includes(op)) return reply.code(400).send({ error: '알 수 없는 요청이에요' });
+    if (!['settings', 'periods', 'income', 'housing', ...SCEN_OPS].includes(op)) return reply.code(400).send({ error: '알 수 없는 요청이에요' });
     const { values, xirr } = derivedInfo(uid);
     try {
       const { version, result } = editMypm(uid, (m) => {
@@ -104,9 +150,60 @@ export default async function mypmWdPlanRoutes(app: FastifyInstance) {
         const s = normSettings(m.appSettings, cy);
         const raw = m.wdPlan && typeof m.wdPlan === 'object' ? m.wdPlan : {};
         const wp = normWdPlan(raw, cy);
-        let wdChanged = false;
+        let wdChanged = false, plansSync = false;
 
-        if (op === 'settings') {
+        if (SCEN_OPS.includes(op)) {
+          const list: any[] = Array.isArray(m.wdScenarios) ? m.wdScenarios : (m.wdScenarios = []);
+          if (op === 'scenSave') {
+            const name = scenName(b.name);
+            const over = b.overIdx != null;
+            if (!over && !name) throw new EditError(400, '이름을 입력하세요');
+            const idx = over ? Math.round(num(b.overIdx)) : list.findIndex((x) => x?.name === name);   // 같은 이름이 있으면 덮어쓰기
+            if (over && !(list[idx] && String(list[idx].name || '') === String(b.overName ?? ''))) throw new EditError(409, '시나리오 목록이 바뀌었어요. 다시 열어 주세요');
+            const now = new Date();
+            const entry = {
+              name: over ? list[idx].name : name,
+              savedAt: `${now.getMonth() + 1}/${now.getDate()}`,
+              wdPlan: { ...wp }, appSettings: JSON.parse(JSON.stringify(m.appSettings || {})),
+              annualPlan: JSON.parse(JSON.stringify(m.annualPlan || { monthlyPlans: [] })),
+              metrics: metricsFor(newCtx(uid, m, values, xirr), m),
+            };
+            if (idx >= 0 && list[idx]) list[idx] = entry; else list.push(entry);
+            return { ok: true };
+          }
+          const idx = Math.round(num(b.idx));
+          const sc = list[idx];
+          if (!sc || typeof sc !== 'object' || String(sc.name || '') !== String(b.name ?? '')) throw new EditError(409, '시나리오 목록이 바뀌었어요. 다시 열어 주세요');
+          if (op === 'scenDelete') { list.splice(idx, 1); return { ok: true }; }
+          if (op === 'scenRename') {
+            const nn = scenName(b.newName);
+            if (!nn) throw new EditError(400, '이름을 입력하세요');
+            sc.name = nn;
+            return { ok: true };
+          }
+          if (op === 'scenMove') {
+            const j = idx + (Number(b.dir) < 0 ? -1 : 1);
+            if (j < 0 || j >= list.length) return { ok: true };
+            [list[idx], list[j]] = [list[j], list[idx]];
+            return { ok: true };
+          }
+          // scenLoad: 가정(연금·주택·건보·세율)·인출 설정·적립계획을 시나리오 것으로
+          const m2 = scenarioMypm(m, sc, cy);
+          m.appSettings = m2.appSettings;
+          m.wdPlan = { ...m2.wdPlan, _v2: true };
+          if (sc.annualPlan && typeof sc.annualPlan === 'object') m.annualPlan = m2.annualPlan;
+          ensureShape(m);
+          plansSync = true;
+          // 예전 저장본(지표 없음·옛 지표)은 불러온 설정으로 계산해 채운다 (웹 loadWdScenario)
+          if (!sc.metrics || sc.metrics.healthAvgM === undefined || (sc.metrics.scoreV || 0) < 4) {
+            const nm = metricsFor(newCtx(uid, m, values, xirr), m);
+            const o = sc.metrics;
+            // 예전 저장본은 저장 당시 지표를 그대로 두고, 없던 칸·생존 나이 관련 값만 새로
+            if (nm) sc.metrics = o ? { ...o, endAge: o.endAge ?? nm.endAge, pvBalance: o.pvBalance ?? nm.pvBalance, healthAvgM: nm.healthAvgM, taxAvgM: nm.taxAvgM,
+              depletedYear: nm.depletedYear, depletedEarly: nm.depletedEarly, survivalAge: nm.survivalAge, survivabilityScore: nm.survivabilityScore,
+              lastPrivPV: nm.lastPrivPV, unmetPV: nm.unmetPV, myDryYear: nm.myDryYear, wifeDryYear: nm.wifeDryYear, scoreV: nm.scoreV } : nm;
+          }
+        } else if (op === 'settings') {
           if (b.returnRate != null) {
             const v = num(b.returnRate);
             if (!(v > 0 && v <= 20)) throw new EditError(400, '인출시 수익률은 0~20% 사이로 입력해 주세요');
@@ -172,6 +269,9 @@ export default async function mypmWdPlanRoutes(app: FastifyInstance) {
           } else { next.periods = wp.periods; next.startYear = wp.startYear; }
           if (!raw._v2) next.periods = wp.periods;   // 구버전 금액 단위를 바꿔 읽었으면 바꾼 값으로 저장
           m.wdPlan = next;
+          plansSync = true;
+        }
+        if (plansSync) {
           // 퇴직연금 자동 적립은 '인출 시작 전 해'까지 → 인출 시작이 바뀌면 다시 만든다 (웹 saveWdPlan → syncRetirePlans)
           const ap = m.annualPlan;
           if (ap.retirePlans && (ap.retirePlans.my?.use || ap.retirePlans.wife?.use)) {
