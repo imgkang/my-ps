@@ -30,7 +30,7 @@ const ETF_PATH = resolve(process.cwd(), '..', 'etf_distributions.json'); // 서�
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const BASE_ACC = new Set(['dc', 'pension1', 'pension2', 'irp', 'isa', 'wife_dc', 'wife_pension1', 'wife_pension2', 'wife_irp', 'wife_isa']);
-const genId = () => 'tx_' + Date.now().toString(36) + '_' + randomBytes(4).toString('hex').slice(0, 6);
+export const genId = () => 'tx_' + Date.now().toString(36) + '_' + randomBytes(4).toString('hex').slice(0, 6);
 
 function isIsa(accId: string, s: any): boolean {
   if (accId === 'isa' || accId === 'wife_isa') return true;
@@ -39,10 +39,11 @@ function isIsa(accId: string, s: any): boolean {
   return /ISA/i.test(String(ex?.name || accId));
 }
 
-class EditError extends Error { constructor(public code: number, msg: string) { super(msg); } }
+export class EditError extends Error { constructor(public code: number, msg: string) { super(msg); } }
 
 // 최신 번들의 mypm 을 꺼내 fn 으로 고친 뒤 version+1 로 저장(한 트랜잭션). derived 재계산은 호출부에서.
-function editMypm<T>(uid: number, fn: (m: any) => T): { version: number; result: T } {
+//   fn 이 { ok:false } 를 돌려주면(사용자 확인 필요 등) 저장하지 않는다.
+export function editMypm<T>(uid: number, fn: (m: any) => T): { version: number; result: T } {
   return db.transaction(() => {
     const row = db.prepare('SELECT version, json FROM data_bundle WHERE user_id = ?').get(uid) as { version: number; json: string } | undefined;
     if (!row) throw new EditError(409, '서버에 저장된 데이터가 없어요. 웹에서 먼저 저장해 주세요.');
@@ -50,6 +51,7 @@ function editMypm<T>(uid: number, fn: (m: any) => T): { version: number; result:
     const m = bundle?.mypm;
     if (!m || typeof m !== 'object') throw new EditError(409, '데이터 형식이 오래됐어요. 웹에서 한 번 저장해 주세요.');
     const result = fn(m);
+    if ((result as any)?.ok === false) return { version: row.version, result };
     const version = row.version + 1;
     bundle.version = version;
     bundle.exportedAt = new Date().toISOString();

@@ -1,7 +1,7 @@
 // 미리보기 모드 — 개발 중(Expo Go·개발 서버)에만 켜지는 샘플 데이터 화면.
 //   정식 빌드(TestFlight·앱스토어)에서는 __DEV__ 가 false 라 버튼도, 샘플 응답도 모두 꺼진다.
 //   숫자는 화면 확인용으로 지어낸 값이며 서버 계산식과 무관하다(계산식은 서버 전용 원칙 유지).
-import type { Bundle, CashAdj, CashEdit, DepositEdit, Derived, DividendView, DivEntry, Holding, Me, RecordsView, RecRow, Txn } from './api';
+import type { AnnualView, Bundle, CashAdj, CashEdit, DepositEdit, Derived, DividendView, DivEntry, Holding, Me, PlanEdit, PlanEditResult, PlanItem, RecordsView, RecRow, Txn } from './api';
 
 export const DEMO_ENABLED = __DEV__;
 export const DEMO_TOKEN = '__mypm_demo__';
@@ -196,4 +196,88 @@ export function demoDividends(year: number): DividendView {
     yoc: { rate: ((actual + estimated) / 200000000) * 100, principal: 200000000 },
     records: [...recs.values()].sort((a, b) => (a.date < b.date ? 1 : -1)),
   };
+}
+
+// 미리보기: 연간계획 샘플 — 숫자는 화면 확인용(단순 복리로 지어낸 값, 서버 계산식과 무관)
+const PLAN_COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6'];
+const demoPlans: PlanItem[] = [
+  { accId: 'pension1', amt: 50, anse: 0, f: 'monthly' as const, sy: 2024, ey: 2032 },
+  { accId: 'irp', amt: 300, anse: 0, f: 'annual' as const, sy: 2025, ey: 2032 },
+  { accId: 'pension2', amt: 30, anse: 10, f: 'monthly' as const, sy: 2026, ey: 2035 },
+  { accId: 'wife_pension1', amt: 25, anse: 0, f: 'monthly' as const, sy: 2026, ey: 2034 },
+].map((p, i) => ({
+  id: `dp${i}`, accId: p.accId, color: PLAN_COLORS[i], frequency: p.f, monthlyAmt: p.amt, monthlyAnse: p.anse,
+  startYear: p.sy, startMonth: 1, startDay: 1, endYear: p.ey, endMonth: 12, endDay: 1, continueAfterWd: false, annualJan1: false, isaTransfer: null,
+  done: p.amt * (p.f === 'annual' ? 2 : 30), left: p.amt * (p.f === 'annual' ? 7 : 80), progress: 25 + i * 10,
+  cut: p.ey >= 2033 ? { ok: false, text: '2033년부터 계산 제외 (인출 시작)' } : null, isa: null, hasAutoTxns: i === 0, fromWizard: false,
+}));
+let demoRate = 6;
+export function demoAnnual(): AnnualView {
+  const cy = new Date().getFullYear();
+  const years: number[] = []; for (let y = 2019; y <= 2032; y++) years.push(y);
+  const accs = [['dc', 'DC 계좌', 'dc', 'my', 8.5], ['pension1', '개인연금 1', 'pen', 'my', 6.2], ['pension2', '개인연금 2', 'pen', 'my', 3], ['irp', 'IRP', 'pen', 'my', 3.6], ['wife_pension1', '배우자 개인연금 1', 'pen', 'wife', 3.5]] as const;
+  const r = demoRate / 100;
+  const cellsOf = (base: number) => {
+    let ev = 0, prin = 0, prevEv = 0, prevPrin = 0;
+    return years.map((y, i) => {
+      prevEv = ev; prevPrin = prin;
+      prin += base * (y <= cy ? 1 : 0.8);
+      ev = (ev * (1 + (y <= cy ? 0.04 + 0.05 * Math.sin(i) : r))) + base * (y <= cy ? 1 : 0.8) * 1e6;
+      const evM = ev / 1e6;
+      return { ev, prin, anse: prin * 0.1, segong: prin * 0.9, retire: 0, yearly: i ? (evM - prevEv / 1e6) - (prin - prevPrin) : null, cum: evM - prin, planRem: y === cy ? base * 0.1 : 0 };
+    });
+  };
+  const rows: AnnualView['rows'] = [];
+  const sum = (list: AnnualView['rows']) => years.map((_, i) => {
+    const pick = (k: 'prin' | 'anse' | 'segong' | 'retire') => list.reduce((s, x) => s + (x.cells[i][k] as number), 0);
+    const ev = list.reduce((s, x) => s + (x.cells[i].ev || 0), 0);
+    const prin = pick('prin');
+    const y = list.reduce((s, x) => s + (x.cells[i].yearly || 0), 0);
+    return { ev, prin, anse: pick('anse'), segong: pick('segong'), retire: pick('retire'), yearly: i ? y : null, cum: ev / 1e6 - prin, planRem: 0 };
+  });
+  for (const who of ['my', 'wife'] as const) {
+    const mine: AnnualView['rows'] = accs.filter((a) => a[3] === who).map((a) => {
+      const cells = cellsOf(a[4]);
+      if (a[2] === 'dc') cells.forEach((c) => { c.retire = c.prin; c.anse = 0; c.segong = 0; });
+      return { id: a[0], name: a[1], kind: a[2], who, cells };
+    });
+    rows.push(...mine, { id: who, kind: 'group', who, cells: sum(mine) });
+  }
+  const groups = rows.filter((x) => x.kind === 'group');
+  const tot = sum(groups);
+  const totals = tot.map((c, i) => {
+    const prev = i ? tot[i - 1] : null;
+    const profit = prev ? (c.ev - prev.ev) / 1e6 - (c.prin - prev.prin) : null;
+    return { ev: c.ev, prin: c.prin, prinInc: prev ? c.prin - prev.prin : null, planRem: years[i] === cy ? 12 : 0, anse: c.anse, segong: c.segong,
+      profit, rate: prev && prev.ev ? ((profit || 0) * 1e6 / prev.ev) * 100 : null, cumProfit: c.ev / 1e6 - c.prin,
+      cumRate: c.prin ? ((c.ev / 1e6 - c.prin) / c.prin) * 100 : null, inc: prev ? (c.ev - prev.ev) / 1e6 : null };
+  });
+  const last = totals[totals.length - 1];
+  const sYears: number[] = []; for (let y = cy; y <= 2032; y++) sYears.push(y);
+  const byAcc: Record<string, number[]> = {};
+  for (const p of demoPlans) byAcc[p.accId] = sYears.map((y) => (y >= p.startYear && y <= Math.min(p.endYear, 2032) ? p.monthlyAmt * (p.frequency === 'annual' ? 1 : y === cy ? 1 : 12) : 0));
+  const total = Object.values(byAcc).flat().reduce((a, b) => a + b, 0);
+  return {
+    dataVersion: 1, currentYear: cy, lastRecYear: cy, years,
+    projRate: { pct: demoRate, mode: 'input', input: demoRate, xirr: { pct: 8.7, years: 7, from: '2019-01', ok: true } },
+    planEnd: { year: 2032, age: 57 }, wdStartYear: 2033, myRetireYear: 2033, birthYear: 1975,
+    hero: { year: 2032, age: 57, ev: last.ev || 0, prin: last.prin * 1e6, projected: true, wdPrev: true, curYearEv: totals[years.indexOf(cy)]?.ev ?? null },
+    chart: { ev: totals.map((x) => x.ev), prin: totals.map((x) => x.prin), rate: totals.map((x) => (x.rate == null ? null : Math.round(x.rate * 10) / 10)) },
+    rows, totals,
+    plans: {
+      list: demoPlans, accOrder: demoPlans.map((p) => p.accId),
+      retire: [{ who: 'my', accId: 'dc', text: 'DC · 연봉 7,200만 +3% · 연말 적립 · 퇴직 2032년', totalDep: 3600 }],
+      summary: { perMonth: 105, perYear: 300, thisYear: 105, total, anseTot: 600, dcTot: 0, firstYear: cy, endYear: 2032, years: sYears, byAcc, wdCut: 2033, cutNote: true },
+    },
+  };
+}
+export function demoEditPlan(e: PlanEdit): PlanEditResult {
+  if (e.op === 'rate') { if (e.projRate != null) demoRate = e.projRate; return { ok: true, version: 1 }; }
+  if (e.op === 'delete') { const i = demoPlans.findIndex((p) => p.id === e.id); if (i >= 0) demoPlans.splice(i, 1); return { ok: true, version: 1 }; }
+  const [sy, sm, sd] = e.plan.start.split('-').map(Number), [ey, em, ed] = e.plan.end.split('-').map(Number);
+  const v = { accId: e.plan.accId, frequency: e.plan.frequency, monthlyAmt: e.plan.monthlyAmt, monthlyAnse: e.plan.monthlyAnse || 0, startYear: sy, startMonth: sm, startDay: sd,
+    endYear: ey, endMonth: em, endDay: ed, continueAfterWd: !!e.plan.continueAfterWd, annualJan1: !!e.plan.annualJan1, isaTransfer: e.plan.isaTransfer ?? null };
+  if (e.op === 'update') { const p = demoPlans.find((x) => x.id === e.id); if (p) Object.assign(p, v); }
+  else demoPlans.push({ ...v, id: `dp${Date.now()}`, color: PLAN_COLORS[demoPlans.length % 5], done: 0, left: v.monthlyAmt * 12, progress: 0, cut: null, isa: null, hasAutoTxns: false, fromWizard: false });
+  return { ok: true, version: 1 };
 }
