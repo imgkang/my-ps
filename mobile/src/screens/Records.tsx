@@ -11,6 +11,7 @@ import { api, AuthError, type RecordsView, type RecRow } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { eok, pct, won } from '@/lib/format';
 import { signColor, useTheme, type Theme } from '@/lib/theme';
+import { usePull } from '@/lib/usePull';
 import { usePortfolio } from '@/lib/usePortfolio';
 
 const tap = () => Haptics.selectionAsync().catch(() => {});
@@ -56,6 +57,7 @@ export default function Records() {
   const t = useTheme();
   const { token, signOut } = useAuth();
   const { data, reload, loading } = usePortfolio();
+  const pull = usePull(async () => { tap(); await reload(); });
   const [acc, setAcc] = useState<string | null>(null);
   const [view, setView] = useState<RecordsView | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -100,7 +102,7 @@ export default function Records() {
     <ScrollView
       style={{ backgroundColor: t.bg }}
       contentContainerStyle={{ paddingTop: 4, paddingBottom: 120 }}
-      refreshControl={<RefreshControl refreshing={loading} onRefresh={() => { tap(); reload(); }} tintColor={t.accent} />}
+      refreshControl={<RefreshControl refreshing={pull.pulling} onRefresh={pull.onPull} tintColor={t.accent} />}
     >
       <AccountChips accIds={accIds} value={acc} onChange={setAcc} settings={settings} />
 

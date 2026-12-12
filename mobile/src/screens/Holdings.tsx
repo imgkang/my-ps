@@ -9,11 +9,13 @@ import { Card, Centered, SectionTitle } from '@/components/ui';
 import { pfRows } from '@/lib/portfolio';
 import { asOf, eok, pct, won } from '@/lib/format';
 import { signColor, useTheme } from '@/lib/theme';
+import { usePull } from '@/lib/usePull';
 import { usePortfolio } from '@/lib/usePortfolio';
 
 export default function Holdings() {
   const t = useTheme();
   const { data, error, loading, reload } = usePortfolio();
+  const pull = usePull(async () => { Haptics.selectionAsync().catch(() => {}); await reload(); });
   const [acc, setAcc] = useState<string>('all');
   const [mode, setMode] = useState<'day' | 'profit'>('day'); // 오늘 손익 | 평가손익
   const [trade, setTrade] = useState<{ code: string | null } | null>(null); // 매수·매도 시트
@@ -41,7 +43,7 @@ export default function Holdings() {
     <ScrollView
       style={{ backgroundColor: t.bg }}
       contentContainerStyle={{ paddingTop: 4, paddingBottom: 120 }}
-      refreshControl={<RefreshControl refreshing={loading} onRefresh={() => { Haptics.selectionAsync().catch(() => {}); reload(); }} tintColor={t.accent} />}
+      refreshControl={<RefreshControl refreshing={pull.pulling} onRefresh={pull.onPull} tintColor={t.accent} />}
     >
       <AccountChips accIds={accIds} value={acc === 'all' ? null : acc} onChange={(id) => setAcc(id ?? 'all')} settings={data.settings} />
 

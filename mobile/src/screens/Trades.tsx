@@ -13,6 +13,7 @@ import { api, AuthError, isLinkedAdj, type CashAdj, type Trade } from '@/lib/api
 import { useAuth } from '@/lib/auth';
 import { eok, won } from '@/lib/format';
 import { useTheme } from '@/lib/theme';
+import { usePull } from '@/lib/usePull';
 import { usePortfolio } from '@/lib/usePortfolio';
 
 const SHOW = 60;
@@ -23,6 +24,7 @@ export default function Trades() {
   const t = useTheme();
   const { token, signOut } = useAuth();
   const { data, error, loading, reload } = usePortfolio();
+  const pull = usePull(async () => { Haptics.selectionAsync().catch(() => {}); await reload(); });
   const [acc, setAcc] = useState('all');
   const [code, setCode] = useState('all');
   const [more, setMore] = useState(false);
@@ -109,7 +111,7 @@ export default function Trades() {
     <ScrollView
       style={{ backgroundColor: t.bg }}
       contentContainerStyle={{ paddingTop: 4, paddingBottom: 120 }}
-      refreshControl={<RefreshControl refreshing={loading} onRefresh={() => { Haptics.selectionAsync().catch(() => {}); reload(); }} tintColor={t.accent} />}
+      refreshControl={<RefreshControl refreshing={pull.pulling} onRefresh={pull.onPull} tintColor={t.accent} />}
     >
       <AccountChips accIds={[...accIds, ...cashAccIds]} value={acc === 'all' ? null : acc} onChange={(id) => { setAcc(id ?? 'all'); setCode('all'); }} settings={data.settings} />
       <FilterChips allLabel="전체 종목" value={code === 'all' ? null : code} onChange={(c) => setCode(c ?? 'all')}

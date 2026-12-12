@@ -223,6 +223,7 @@ export interface WdView {
   isaRouting: { year: number; fromName: string; destName: string; X: number }[];
   startYear: number; accounts: WdAccount[]; rows: WdYearRow[];
   scenarios: WdScenario[];
+  scenBase: { idx: number; name: string; modified: boolean } | null;   // 마지막으로 불러온/저장한 시나리오, 그 뒤 수정 여부
 }
 // 인출계획 시나리오 (웹과 같은 목록 — 번들 mypm.wdScenarios)
 export interface WdScenario { idx: number; name: string; savedAt: string; startYear: number | null; returnRate: number | null; monthlyNet: number | null; survivalAge: number | null; hasPlan: boolean }

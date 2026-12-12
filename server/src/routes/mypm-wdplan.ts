@@ -20,6 +20,33 @@ import { EditError, editMypm } from './mypm-edit.js';
 import { ctxFor, derivedInfo, ensureShape, newCtx, readMypm } from './mypm-plan.js';
 import { compareOne, metricsFor, scenarioList, scenarioMypm } from '../compute/wdscen.js';
 
+// 마지막으로 불러온/저장한 시나리오(mypm.wdScenBase, 앱 전용 표시)와 그 뒤 설정을 바꿨는지
+//   비교 항목: 인출 구간·수익률·물가·종료 나이·연금 포함/가산, 공적연금·주택연금 가정
+function planSig(wpRaw: any, as: any): string {
+  const cy = new Date().getFullYear();
+  const wp = normWdPlan(wpRaw, cy);
+  const n = (v: any) => (v == null || v === '' ? null : Number(v));
+  const per = (wp.periods || []).map((p: any) => [n(p.startYear), p.type || 'fixed', p.type === 'drain' ? 0 : n(p.totalAmount), p.wifeContrib || 'fixed',
+    p.wifeContrib === 'drain' || p.type === 'drain' ? 0 : n(p.wifeAmount), p.wifeContrib === 'topup' ? n(p.myAmount) : 0, n(p.wifeRatio), n(p.pct),
+    p.type === 'drain' ? n(p.drainYear) : 0, p.wifeContrib === 'drain' ? n(p.wifeDrainYear) : 0, p.splitValType || '']);
+  const inc = ['my', 'wife'].map((w) => ['np', 'gp', 'sp'].map((k) => { const c = as?.[w]?.[k]; return c ? [n(c.monthlyManwon), n(c.delayYears) || 0, n(c.earlyYears) || 0] : null; }));
+  return JSON.stringify([per, n(wp.returnRate), n(wp.inflation), wdEndAgeOf(wp), wp.publicPensionMode || wp.periods?.[0]?.publicPensionMode || 'include', inc, as?.housing?.use ? n(as.housing.monthlyManwon) : null]);
+}
+const wdEndAgeOf = (wp: any) => { const a = Math.round(Number(wp?.endAge)); return a >= 70 && a <= 120 ? a : 95; };
+function scenBaseOf(mypm: any): { idx: number; name: string; modified: boolean } | null {
+  const name = typeof mypm?.wdScenBase === 'string' ? mypm.wdScenBase : '';
+  if (!name) return null;
+  const list = scenarioList(mypm);
+  const idx = list.findIndex((x: any) => x && x.name === name);
+  if (idx < 0) return null;
+  const sc = list[idx];
+  try {
+    const cy = new Date().getFullYear();
+    const m2 = scenarioMypm(mypm, sc, cy);
+    return { idx, name, modified: planSig(mypm.wdPlan, mypm.appSettings) !== planSig(m2.wdPlan, m2.appSettings) };
+  } catch { return { idx, name, modified: true }; }
+}
+
 const SCEN_OPS = ['scenSave', 'scenLoad', 'scenDelete', 'scenRename', 'scenMove'];
 const scenName = (v: any) => String(v ?? '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, 40);
 // 앱 목록용 요약
@@ -110,7 +137,7 @@ export default async function mypmWdPlanRoutes(app: FastifyInstance) {
   app.get('/api/mypm/withdrawal', async (req) => {
     const uid = userId(req);
     const { version, mypm } = readMypm(uid);
-    return { dataVersion: version, ...computeWdView(ctxFor(uid, mypm), mypm), scenarios: scenarioViews(mypm) };
+    return { dataVersion: version, ...computeWdView(ctxFor(uid, mypm), mypm), scenarios: scenarioViews(mypm), scenBase: scenBaseOf(mypm) };
   });
 
   // 시나리오 비교 — 저장하지 않고 계산만 (웹 runWdCompare)
@@ -169,15 +196,17 @@ export default async function mypmWdPlanRoutes(app: FastifyInstance) {
               metrics: metricsFor(newCtx(uid, m, values, xirr), m),
             };
             if (idx >= 0 && list[idx]) list[idx] = entry; else list.push(entry);
+            m.wdScenBase = entry.name;
             return { ok: true };
           }
           const idx = Math.round(num(b.idx));
           const sc = list[idx];
           if (!sc || typeof sc !== 'object' || String(sc.name || '') !== String(b.name ?? '')) throw new EditError(409, '시나리오 목록이 바뀌었어요. 다시 열어 주세요');
-          if (op === 'scenDelete') { list.splice(idx, 1); return { ok: true }; }
+          if (op === 'scenDelete') { list.splice(idx, 1); if (m.wdScenBase === sc.name) delete m.wdScenBase; return { ok: true }; }
           if (op === 'scenRename') {
             const nn = scenName(b.newName);
             if (!nn) throw new EditError(400, '이름을 입력하세요');
+            if (m.wdScenBase === sc.name) m.wdScenBase = nn;
             sc.name = nn;
             return { ok: true };
           }
@@ -191,6 +220,7 @@ export default async function mypmWdPlanRoutes(app: FastifyInstance) {
           const m2 = scenarioMypm(m, sc, cy);
           m.appSettings = m2.appSettings;
           m.wdPlan = { ...m2.wdPlan, _v2: true };
+          m.wdScenBase = sc.name;
           if (sc.annualPlan && typeof sc.annualPlan === 'object') m.annualPlan = m2.annualPlan;
           ensureShape(m);
           plansSync = true;

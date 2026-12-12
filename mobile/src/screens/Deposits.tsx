@@ -15,6 +15,7 @@ import { accName } from '@/lib/accounts';
 import type { FundSources, Txn } from '@/lib/api';
 import { eok, won } from '@/lib/format';
 import { useTheme, type Theme } from '@/lib/theme';
+import { usePull } from '@/lib/usePull';
 import { usePortfolio } from '@/lib/usePortfolio';
 
 const tap = () => Haptics.selectionAsync().catch(() => {});
@@ -96,6 +97,7 @@ function YearChart({ years, stacks, cum, selected, onSelect, t }: {
 export default function Deposits() {
   const t = useTheme();
   const { data, error, loading, reload } = usePortfolio();
+  const pull = usePull(async () => { tap(); await reload(); });
   const [acc, setAcc] = useState<string | null>(null); // 선택한 계좌(없으면 전체)
   const [showZero, setShowZero] = useState(false);
   const [yearSel, setYearSel] = useState<number | null>(null);
@@ -168,7 +170,7 @@ export default function Deposits() {
     <ScrollView
       style={{ backgroundColor: t.bg }}
       contentContainerStyle={{ paddingTop: 4, paddingBottom: 120 }}
-      refreshControl={<RefreshControl refreshing={loading} onRefresh={() => { tap(); reload(); }} tintColor={t.accent} />}
+      refreshControl={<RefreshControl refreshing={pull.pulling} onRefresh={pull.onPull} tintColor={t.accent} />}
     >
       {/* 계좌 선택 — 기록 › 계좌 화면과 같은 위치·모양 */}
       <AccountChips accIds={accIds} value={acc} onChange={(id) => { setAcc(id); setYearSel(null); setOpen(null); }} settings={settings} />

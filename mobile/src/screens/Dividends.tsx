@@ -11,6 +11,7 @@ import { api, AuthError, type DivEntry, type DividendView, type DivRecordView } 
 import { useAuth } from '@/lib/auth';
 import { eok, won } from '@/lib/format';
 import { useTheme, type Theme } from '@/lib/theme';
+import { usePull } from '@/lib/usePull';
 import { usePortfolio } from '@/lib/usePortfolio';
 
 const tap = () => Haptics.selectionAsync().catch(() => {});
@@ -36,6 +37,7 @@ export default function Dividends() {
   const t = useTheme();
   const { token, signOut } = useAuth();
   const { data, reload, loading } = usePortfolio();
+  const pull = usePull(async () => { tap(); await reload(); });
   const [year, setYear] = useState(new Date().getFullYear());
   const [view, setView] = useState<DividendView | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -116,7 +118,7 @@ export default function Dividends() {
     <ScrollView
       style={{ backgroundColor: t.bg }}
       contentContainerStyle={{ paddingTop: 4, paddingBottom: 120 }}
-      refreshControl={<RefreshControl refreshing={loading} onRefresh={() => { tap(); reload(); }} tintColor={t.accent} />}
+      refreshControl={<RefreshControl refreshing={pull.pulling} onRefresh={pull.onPull} tintColor={t.accent} />}
     >
       <View style={s.yearBar}>
         <Pressable onPress={() => go(-1)} disabled={yi <= 0} hitSlop={12}><Text style={[s.arrow, { color: yi <= 0 ? t.line : t.text }]}>‹</Text></Pressable>

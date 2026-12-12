@@ -3,7 +3,7 @@
 //   편집: 인출 구간, 수익률·물가·계산 종료 나이·연금수입 포함/가산, 공적연금·주택연금 월액 — 서버 /api/mypm/wdplan
 //   시나리오: 저장·불러오기·이름·삭제·순서 /api/mypm/wdplan(op scen*), 비교 /api/mypm/wdcompare (WdCompare)
 //   계좌 통합·인출 준비·세율 설정은 아직 웹 화면(아래 버튼).
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { WdCompare } from '@/components/WdCompare';
@@ -188,7 +188,8 @@ export default function PlanWithdraw() {
   const { data, reload } = usePortfolio();
   const [view, setView] = useState<WdView | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [pulling, setPulling] = useState(false);   // 당겨서 새로고침 중일 때만 위쪽 동그라미 표시
+  const seq = useRef(0);
   const [sheet, setSheet] = useState<{ idx: number | null; insertAt: number } | null>(null);
   const [numEdit, setNumEdit] = useState<NumEditCfg | null>(null);
   const [chart, setChart] = useState<'wd' | 'bal' | 'tax'>('wd');
@@ -196,19 +197,28 @@ export default function PlanWithdraw() {
   const [sel, setSel] = useState<number | null>(null);
   const [open, setOpen] = useState<number | null>(null);
   const [web, setWeb] = useState(false);
-  const [loaded, setLoaded] = useState<string | null>(null);      // 이번에 불러온 시나리오 이름
-  const [scOpen, setScOpen] = useState<number | null>(null);
+  const [scPick, setScPick] = useState(false);   // 시나리오 드롭다운 목록
   const [nameEdit, setNameEdit] = useState<Parameters<typeof NameEdit>[0]['cfg']>(null);
   const [cmp, setCmp] = useState<string[] | null>(null);
   const dataVersion = data?.derived.dataVersion;
 
+  // 화면을 열 때와 데이터 버전이 바뀔 때 두 번 불릴 수 있어, 마지막 요청 결과만 쓴다
+  //   (불러오기를 RefreshControl 에 묶으면 iOS 에서 켜졌다 바로 꺼질 때 동그라미가 멈춘 채 남는 문제가 있어 분리)
   const load = useCallback(async () => {
     if (!token) return;
-    setLoading(true); setErr(null);
-    try { setView(await api.withdrawal(token)); }
-    catch (e) { if (e instanceof AuthError) { await signOut(); return; } setErr(e instanceof Error ? e.message : '불러오기 실패'); }
-    finally { setLoading(false); }
+    const my = ++seq.current;
+    setErr(null);
+    try { const v = await api.withdrawal(token); if (my === seq.current) setView(v); }
+    catch (e) {
+      if (my !== seq.current) return;
+      if (e instanceof AuthError) { await signOut(); return; }
+      setErr(e instanceof Error ? e.message : '불러오기 실패');
+    }
   }, [token, signOut]);
+  const onPull = async () => {
+    tap(); setPulling(true);
+    try { await Promise.all([load(), reload()]); } finally { setPulling(false); }
+  };
   useEffect(() => { load(); }, [load, dataVersion]);
 
   const edit = async (e: WdEdit) => {
@@ -303,32 +313,39 @@ export default function PlanWithdraw() {
   };
   const st = view.settings;
   const scens = view.scenarios ?? [];
-  const loadedSc = loaded ? scens.find((x) => x.name === loaded) : undefined;
+  const base = view.scenBase;   // 마지막으로 불러온/저장한 시나리오 (서버 기억)
+  const baseSc = base ? scens.find((x) => x.idx === base.idx) : undefined;
   const openSave = () => setNameEdit({
-    title: '💾 현재 설정을 시나리오로 저장', value: loaded && loadedSc ? loaded : `시나리오 ${scens.length + 1}`, over: scens,
+    title: '💾 현재 설정을 시나리오로 저장', value: baseSc ? baseSc.name : `시나리오 ${scens.length + 1}`, over: scens,
     onSave: async (name) => {
       const dup = scens.find((x) => x.name === name);
       if (dup && !(await new Promise<boolean>((ok) => Alert.alert(`'${name}'이(가) 이미 있어요. 덮어쓸까요?`, undefined, [{ text: '취소', style: 'cancel', onPress: () => ok(false) }, { text: '덮어쓰기', onPress: () => ok(true) }])))) throw new Error('cancel');
-      await edit({ op: 'scenSave', name }); setLoaded(name);
+      await edit({ op: 'scenSave', name });
     },
-    onOver: async (x) => { await edit({ op: 'scenSave', overIdx: x.idx, overName: x.name }); setLoaded(x.name); },
+    onOver: async (x) => { await edit({ op: 'scenSave', overIdx: x.idx, overName: x.name }); },
   });
-  const loadScen = (x: WdScenario) => Alert.alert(`'${x.name}' 불러오기`, '인출 설정·연금 가정·적립계획이 이 시나리오 것으로 바뀌어요. 지금 설정을 남기려면 먼저 저장하세요.', [
-    { text: '취소', style: 'cancel' },
-    { text: '불러오기', onPress: () => { edit({ op: 'scenLoad', idx: x.idx, name: x.name }).then(() => { setLoaded(x.name); setScOpen(null); }).catch(() => {}); } },
-  ]);
+  // 고르면 바로 불러온다 (웹 드롭다운과 같음). 저장 안 한 수정이 있으면 한 번 묻는다
+  const loadScen = (x: WdScenario) => {
+    setScPick(false);
+    if (base && base.idx === x.idx && !base.modified) return;
+    const go = () => { edit({ op: 'scenLoad', idx: x.idx, name: x.name }).catch(() => {}); };
+    if (!base || base.modified) Alert.alert(`'${x.name}' 불러오기`, '지금 설정이 시나리오로 저장돼 있지 않아요. 불러오면 지금 인출 설정·연금 가정·적립계획이 바뀌어요.', [
+      { text: '취소', style: 'cancel' }, { text: '불러오기', onPress: go }]);
+    else go();
+  };
   const delScen = (x: WdScenario) => Alert.alert(`'${x.name}'을(를) 삭제할까요?`, undefined, [
     { text: '취소', style: 'cancel' },
-    { text: '삭제', style: 'destructive', onPress: () => { edit({ op: 'scenDelete', idx: x.idx, name: x.name }).then(() => { setScOpen(null); if (loaded === x.name) setLoaded(null); }).catch(() => {}); } },
+    { text: '삭제', style: 'destructive', onPress: () => { edit({ op: 'scenDelete', idx: x.idx, name: x.name }).catch(() => {}); } },
   ]);
+  const scMeta = (x: WdScenario) => [x.savedAt ? `${x.savedAt} 저장` : '', x.startYear ? `${x.startYear}년 시작` : '', x.returnRate != null ? `수익률 ${x.returnRate}%` : '', x.monthlyNet != null ? `월 ${x.monthlyNet.toLocaleString('ko-KR')}만` : ''].filter(Boolean).join(' · ');
   const openCompare = () => {
-    const base = loadedSc ?? scens[0];
-    setCmp(['cur', String(base.idx)]);
+    const b0 = baseSc ?? scens[0];
+    setCmp(['cur', String(b0.idx)]);
   };
 
   return (
     <ScrollView style={{ backgroundColor: t.bg }} contentContainerStyle={{ paddingTop: 4, paddingBottom: 120 }}
-      refreshControl={<RefreshControl refreshing={loading} onRefresh={() => { tap(); load(); reload(); }} tintColor={t.accent} />}>
+      refreshControl={<RefreshControl refreshing={pulling} onRefresh={onPull} tintColor={t.accent} />}>
 
       {/* 시나리오 */}
       <SectionTitle right={
@@ -337,39 +354,60 @@ export default function PlanWithdraw() {
           {scens.length ? <Pressable onPress={() => { tap(); openCompare(); }} style={[s.pvBtn, { backgroundColor: t.accentSoft }]}><Text style={[s.pvText, { color: t.accent }]}>⚖️ 비교</Text></Pressable> : null}
         </View>
       }>시나리오</SectionTitle>
-      <Card style={{ paddingVertical: 4 }}>
-        {scens.length ? scens.map((x, i) => {
-          const on = scOpen === x.idx;
-          return (
-            <View key={x.idx} style={i > 0 ? { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.line } : undefined}>
-              <Pressable onPress={() => { tap(); setScOpen(on ? null : x.idx); }} style={s.scRow}>
-                <View style={{ flex: 1 }}>
-                  <Text style={[s.setK, { color: t.text, flex: 0 }]} numberOfLines={1}>{loaded === x.name ? '▶ ' : ''}{x.name}</Text>
-                  <Text style={[s.small, { color: t.sub, marginTop: 2 }]}>{[x.savedAt ? `${x.savedAt} 저장` : '', x.startYear ? `${x.startYear}년 시작` : '', x.returnRate != null ? `수익률 ${x.returnRate}%` : ''].filter(Boolean).join(' · ')}</Text>
-                </View>
-                <View style={{ alignItems: 'flex-end' }}>
-                  <Text style={[s.setV, { color: t.text }]}>{x.monthlyNet != null ? `월 ${x.monthlyNet.toLocaleString('ko-KR')}만` : '–'}</Text>
-                  {x.survivalAge != null ? <Text style={[s.small, { color: t.sub, marginTop: 2 }]}>생존 {x.survivalAge}세</Text> : null}
-                </View>
-                <Text style={[s.chev, { color: t.sub, transform: [{ rotate: on ? '90deg' : '0deg' }] }]}>›</Text>
-              </Pressable>
-              {on ? (
-                <View style={s.scActs}>
-                  <Pressable onPress={() => { tap(); loadScen(x); }} style={[s.scBtn, { backgroundColor: t.accent }]}><Text style={[s.scBtnT, { color: '#fff' }]}>불러오기</Text></Pressable>
-                  <Pressable onPress={() => { tap(); setNameEdit({ title: '이름 바꾸기', value: x.name, onSave: async (n) => { await edit({ op: 'scenRename', idx: x.idx, name: x.name, newName: n }); if (loaded === x.name) setLoaded(n); } }); }}
-                    style={[s.scBtn, { backgroundColor: t.chip }]}><Text style={[s.scBtnT, { color: t.text }]}>이름</Text></Pressable>
-                  <Pressable onPress={() => { tap(); delScen(x); }} style={[s.scBtn, { backgroundColor: t.chip }]}><Text style={[s.scBtnT, { color: t.up }]}>삭제</Text></Pressable>
-                  <View style={{ flex: 1 }} />
-                  <Pressable disabled={i === 0} onPress={() => { tap(); edit({ op: 'scenMove', idx: x.idx, name: x.name, dir: -1 }).then(() => setScOpen(x.idx - 1)).catch(() => {}); }}
-                    style={[s.scBtn, { backgroundColor: t.chip, opacity: i === 0 ? 0.4 : 1 }]}><Text style={[s.scBtnT, { color: t.text }]}>▲</Text></Pressable>
-                  <Pressable disabled={i === scens.length - 1} onPress={() => { tap(); edit({ op: 'scenMove', idx: x.idx, name: x.name, dir: 1 }).then(() => setScOpen(x.idx + 1)).catch(() => {}); }}
-                    style={[s.scBtn, { backgroundColor: t.chip, opacity: i === scens.length - 1 ? 0.4 : 1 }]}><Text style={[s.scBtnT, { color: t.text }]}>▼</Text></Pressable>
-                </View>
-              ) : null}
-            </View>
-          );
-        }) : <Text style={[s.foot2, { color: t.sub, paddingTop: 10 }]}>저장된 시나리오가 없어요. 설정을 바꾼 뒤 「💾 저장」으로 시나리오를 만들면 나란히 비교할 수 있어요.</Text>}
+      <Card style={{ paddingVertical: 10 }}>
+        {scens.length ? (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <Pressable onPress={() => { tap(); setScPick(true); }} style={[s.dd, { borderColor: t.line, backgroundColor: t.bg }]}>
+              <View style={{ flex: 1 }}>
+                <Text style={[s.ddT, { color: baseSc && !base?.modified ? t.text : t.sub }]} numberOfLines={1}>
+                  {baseSc ? (base?.modified ? `'${baseSc.name}' 수정됨` : baseSc.name) : '현재 설정'}
+                </Text>
+                <Text style={[s.small, { color: base?.modified || !baseSc ? '#b45309' : t.sub, marginTop: 2 }]} numberOfLines={1}>
+                  {baseSc && !base?.modified ? [baseSc.startYear ? `${baseSc.startYear}년` : '', baseSc.returnRate != null ? `${baseSc.returnRate}%` : '', baseSc.monthlyNet != null ? `월 ${baseSc.monthlyNet.toLocaleString('ko-KR')}만` : ''].filter(Boolean).join(' · ') : '저장 안 됨 · 💾 저장으로 남길 수 있어요'}
+                </Text>
+              </View>
+              <Text style={[s.ddArrow, { color: t.sub }]}>▾</Text>
+            </Pressable>
+            {baseSc ? (
+              <>
+                <Pressable hitSlop={6} onPress={() => { tap(); setNameEdit({ title: '이름 바꾸기', value: baseSc.name, onSave: async (n) => { await edit({ op: 'scenRename', idx: baseSc.idx, name: baseSc.name, newName: n }); } }); }}
+                  style={[s.icBtn, { backgroundColor: t.chip }]}><Text style={s.icT}>✏️</Text></Pressable>
+                <Pressable hitSlop={6} onPress={() => { tap(); delScen(baseSc); }} style={[s.icBtn, { backgroundColor: t.chip }]}><Text style={s.icT}>🗑️</Text></Pressable>
+              </>
+            ) : null}
+          </View>
+        ) : <Text style={[s.foot2, { color: t.sub, paddingBottom: 0 }]}>저장된 시나리오가 없어요. 설정을 바꾼 뒤 「💾 저장」으로 시나리오를 만들면 나란히 비교할 수 있어요.</Text>}
       </Card>
+      <Modal visible={scPick} transparent animationType="fade" onRequestClose={() => setScPick(false)}>
+        <View style={s.dim}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setScPick(false)} />
+          <View style={[s.pick, { backgroundColor: t.card }]}>
+            <Text style={[s.popTitle, { color: t.text, marginBottom: 6 }]}>시나리오 선택</Text>
+            <ScrollView style={{ flexGrow: 0 }}>
+              {scens.map((x, i) => {
+                const on = base?.idx === x.idx;
+                return (
+                  <View key={x.idx} style={[s.pickRow, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.line }]}>
+                    <Pressable onPress={() => { tap(); loadScen(x); }} style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                      <Text style={[s.check, { color: t.accent }]}>{on ? '✓' : ''}</Text>
+                      <View style={{ flex: 1 }}>
+                        <Text style={[s.setK, { color: on ? t.accent : t.text, flex: 0 }]} numberOfLines={1}>{x.name}</Text>
+                        <Text style={[s.small, { color: t.sub, marginTop: 2 }]} numberOfLines={1}>{[x.savedAt, x.startYear ? `${x.startYear}년` : '', x.returnRate != null ? `${x.returnRate}%` : ''].filter(Boolean).join(' · ')}</Text>
+                      </View>
+                      {x.monthlyNet != null ? <Text style={[s.setV, { color: t.text, fontSize: 14 }]}>월 {x.monthlyNet.toLocaleString('ko-KR')}만</Text> : null}
+                    </Pressable>
+                    <Pressable disabled={i === 0} hitSlop={4} onPress={() => { tap(); edit({ op: 'scenMove', idx: x.idx, name: x.name, dir: -1 }).catch(() => {}); }}
+                      style={[s.mv, { opacity: i === 0 ? 0.25 : 1 }]}><Text style={{ color: t.sub, fontSize: 13 }}>▲</Text></Pressable>
+                    <Pressable disabled={i === scens.length - 1} hitSlop={4} onPress={() => { tap(); edit({ op: 'scenMove', idx: x.idx, name: x.name, dir: 1 }).catch(() => {}); }}
+                      style={[s.mv, { opacity: i === scens.length - 1 ? 0.25 : 1 }]}><Text style={{ color: t.sub, fontSize: 13 }}>▼</Text></Pressable>
+                  </View>
+                );
+              })}
+            </ScrollView>
+            <Pressable onPress={() => setScPick(false)} style={[s.closeBtn, { backgroundColor: t.chip }]}><Text style={{ color: t.text, fontSize: 16, fontWeight: '700' }}>닫기</Text></Pressable>
+          </View>
+        </View>
+      </Modal>
 
       {/* 결과 요약 */}
       <Card>
@@ -717,9 +755,15 @@ const s = StyleSheet.create({
   help: { fontSize: 13, marginTop: 10, lineHeight: 19 },
   popBtn: { flex: 1, borderRadius: 12, paddingVertical: 13, alignItems: 'center' },
   owRow: { flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: StyleSheet.hairlineWidth, borderRadius: 10, padding: 10, marginTop: 6 },
-  scRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12 },
-  scActs: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingBottom: 12, flexWrap: 'wrap' },
-  scBtn: { borderRadius: 999, paddingHorizontal: 13, paddingVertical: 7 },
-  scBtnT: { fontSize: 13.5, fontWeight: '700' },
+  dd: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 9 },
+  ddT: { fontSize: 15.5, fontWeight: '700' },
+  ddArrow: { fontSize: 16 },
+  icBtn: { width: 38, height: 38, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  icT: { fontSize: 16 },
+  pick: { borderRadius: 18, padding: 18, maxHeight: '75%', width: '100%', maxWidth: 480, alignSelf: 'center' },
+  pickRow: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 11 },
+  check: { width: 16, fontSize: 16, fontWeight: '800' },
+  mv: { paddingHorizontal: 6, paddingVertical: 6 },
+  closeBtn: { borderRadius: 12, paddingVertical: 13, alignItems: 'center', marginTop: 12 },
   dSec: { fontSize: 13.5, fontWeight: '800', marginTop: 6 },
 });
