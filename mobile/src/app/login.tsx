@@ -4,7 +4,7 @@ import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View } from 'rea
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import * as WebBrowser from 'expo-web-browser';
-import { API_BASE } from '@/lib/config';
+import { API_BASE, IS_EXPO_GO } from '@/lib/config';
 import { DEMO_ENABLED } from '@/lib/demo';
 import { useAuth } from '@/lib/auth';
 import { useTheme } from '@/lib/theme';
@@ -49,6 +49,7 @@ export default function Login() {
             <Text style={[s.demoText, { color: t.accent }]}>샘플 데이터로 둘러보기 (개발용)</Text>
           </Pressable>
         ) : null}
+        {IS_EXPO_GO ? <Text style={[s.note, { color: t.sub }]}>Expo Go(개발)에서는 소유자 계정만 로그인할 수 있어요.</Text> : null}
         <Text style={[s.err, { color: t.up }]}>{err ?? ''}</Text>
         <Text style={[s.note, { color: t.sub }]}>웹(mypm.growpension.com)과 같은 계정·데이터를 사용합니다.</Text>
         <Text style={[s.link, { color: t.sub }]} onPress={() => WebBrowser.openBrowserAsync(`${API_BASE}/privacy.html`)}>개인정보처리방침</Text>

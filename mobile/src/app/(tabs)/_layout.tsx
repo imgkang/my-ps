@@ -17,8 +17,8 @@ export default function TabsLayout() {
           <NativeTabs.Trigger.Icon sf={{ default: 'chart.pie', selected: 'chart.pie.fill' }} />
         </NativeTabs.Trigger>
         <NativeTabs.Trigger name="plan">
-          <NativeTabs.Trigger.Label>계획</NativeTabs.Trigger.Label>
-          <NativeTabs.Trigger.Icon sf={{ default: 'calendar', selected: 'calendar.circle.fill' }} />
+          <NativeTabs.Trigger.Label>전체 기능</NativeTabs.Trigger.Label>
+          <NativeTabs.Trigger.Icon sf={{ default: 'square.grid.2x2', selected: 'square.grid.2x2.fill' }} />
         </NativeTabs.Trigger>
       </NativeTabs>
     </PortfolioProvider>
