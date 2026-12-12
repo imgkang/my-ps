@@ -5,6 +5,7 @@ import { useMemo, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Line, Path, Rect } from 'react-native-svg';
 import * as Haptics from 'expo-haptics';
+import { AccountChips } from '@/components/AccountChips';
 import { BulkTxnSheet } from '@/components/BulkTxnSheet';
 import { smoothPath } from '@/components/LineChart';
 import { TransferSheet } from '@/components/TransferSheet';
@@ -81,12 +82,12 @@ function YearChart({ years, stacks, cum, selected, onSelect, t }: {
           </Svg>
         ) : null}
       </View>
-      <View style={{ flexDirection: 'row', marginTop: 6 }}>
-        {years.map((y, i) => (
-          <Text key={y} style={[s.axis, { color: i === selected ? t.text : t.sub, fontWeight: i === selected ? '700' : '400' }]}>
-            {i % step === (n - 1) % step || i === selected ? `'${y.slice(2)}` : ''}
+      <View style={{ height: 18, marginTop: 6 }}>
+        {years.map((y, i) => ((i % step === (n - 1) % step && Math.abs(i - selected) * slot >= 34) || i === selected) && w > 0 ? (
+          <Text key={y} numberOfLines={1} style={[s.axis, { position: 'absolute', left: X(i) - 20, width: 40, color: i === selected ? t.text : t.sub, fontWeight: i === selected ? '700' : '400' }]}>
+            '{y.slice(2)}
           </Text>
-        ))}
+        ) : null)}
       </View>
     </View>
   );
@@ -169,19 +170,19 @@ export default function Deposits() {
       contentContainerStyle={{ paddingTop: 4, paddingBottom: 120 }}
       refreshControl={<RefreshControl refreshing={loading} onRefresh={() => { tap(); reload(); }} tintColor={t.accent} />}
     >
+      {/* 계좌 선택 — 기록 › 계좌 화면과 같은 위치·모양 */}
+      <AccountChips accIds={accIds} value={acc} onChange={(id) => { setAcc(id); setYearSel(null); setOpen(null); }} settings={settings} />
+
       {/* 추가 버튼은 스크롤 없이 바로 보이게 맨 위에 */}
       <View style={s.actions}>
         <Pressable onPress={() => { tap(); setEditor({ txn: null }); }} style={({ pressed }) => [s.action, { backgroundColor: t.accent, borderColor: t.accent, opacity: pressed ? 0.8 : 1 }]}>
-          <Text style={[s.actionTitle, { color: '#fff' }]}>＋ 입출금</Text>
-          <Text style={[s.actionSub, { color: '#ffffffcc' }]}>한 건 추가</Text>
+          <Text style={[s.actionTitle, { color: '#fff' }]} numberOfLines={1} adjustsFontSizeToFit>＋ 입출금</Text>
         </Pressable>
-        <Pressable onPress={() => { tap(); setBulk(true); }} style={({ pressed }) => [s.action, { backgroundColor: t.card, borderColor: t.line, opacity: pressed ? 0.7 : 1 }]}>
-          <Text style={[s.actionTitle, { color: t.text }]}>🗂️ 과거 기록</Text>
-          <Text style={[s.actionSub, { color: t.sub }]}>매월 입금 일괄</Text>
+        <Pressable onPress={() => { tap(); setBulk(true); }} style={({ pressed }) => [s.action, { flex: 1.35,  backgroundColor: t.card, borderColor: t.line, opacity: pressed ? 0.7 : 1 }]}>
+          <Text style={[s.actionTitle, { color: t.text }]} numberOfLines={1} adjustsFontSizeToFit>과거 기록 추가</Text>
         </Pressable>
         <Pressable onPress={() => { tap(); setTransfer({ id: null }); }} style={({ pressed }) => [s.action, { backgroundColor: t.card, borderColor: t.line, opacity: pressed ? 0.7 : 1 }]}>
-          <Text style={[s.actionTitle, { color: t.text }]}>🔁 계좌이전</Text>
-          <Text style={[s.actionSub, { color: t.sub }]}>ISA 만기 포함</Text>
+          <Text style={[s.actionTitle, { color: t.text }]} numberOfLines={1} adjustsFontSizeToFit>계좌이전</Text>
         </Pressable>
       </View>
 
@@ -189,11 +190,6 @@ export default function Deposits() {
         <Text style={[s.label, { color: t.sub }]}>{acc ? `${accName(acc, settings)} 순입금` : '전체 순입금 합계'}</Text>
         <Text style={[s.big, { color: t.text }]}>{total ? won(total) : '-'}{total ? <Text style={[s.unit, { color: t.sub }]}> 원</Text> : null}</Text>
         <SourceChips src={src} />
-        {acc ? (
-          <Pressable onPress={() => { tap(); setAcc(null); setYearSel(null); }} hitSlop={8}>
-            <Text style={[s.clear, { color: t.accent }]}>전체 계좌 보기</Text>
-          </Pressable>
-        ) : null}
       </Card>
 
       {chart ? (
@@ -317,12 +313,11 @@ const s = StyleSheet.create({
   label: { fontSize: 14 },
   big: { fontSize: 30, fontWeight: '800', marginTop: 6, fontVariant: ['tabular-nums'] },
   unit: { fontSize: 17, fontWeight: '600' },
-  clear: { fontSize: 14, fontWeight: '600', marginTop: 12 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10 },
   srcChip: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
   srcChipText: { fontSize: 12.5, fontWeight: '700', fontVariant: ['tabular-nums'] },
   cardTitle: { fontSize: 16, fontWeight: '700', marginBottom: 14 },
-  axis: { flex: 1, fontSize: 11, textAlign: 'center', fontVariant: ['tabular-nums'] },
+  axis: { fontSize: 11, textAlign: 'center', fontVariant: ['tabular-nums'] },
   info: { borderRadius: 12, padding: 12, marginTop: 14, gap: 6 },
   infoHead: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 2 },
   infoTitle: { fontSize: 15, fontWeight: '700' },
@@ -343,9 +338,8 @@ const s = StyleSheet.create({
   legDot: { width: 8, height: 8, borderRadius: 4 },
   legText: { fontSize: 12 },
   actions: { flexDirection: 'row', gap: 10, marginHorizontal: 16, marginBottom: 12 },
-  action: { flex: 1, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, paddingVertical: 10, paddingHorizontal: 10 },
-  actionTitle: { fontSize: 14, fontWeight: '700' },
-  actionSub: { fontSize: 12, marginTop: 2 },
+  action: { flex: 1, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, paddingVertical: 13, paddingHorizontal: 6, alignItems: 'center', justifyContent: 'center' },
+  actionTitle: { fontSize: 15, fontWeight: '700' },
   badges: { flexDirection: 'row', flexWrap: 'wrap', gap: 5, marginTop: 5 },
   badge: { fontSize: 11.5, fontWeight: '700', borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2, overflow: 'hidden' },
   yearTitle: { fontSize: 15, fontWeight: '700' },
