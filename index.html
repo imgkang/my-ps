@@ -36,7 +36,7 @@
 </style>
 <script>try{var _fs=(JSON.parse(localStorage.getItem('pension_app_settings_v1')||'{}')||{}).fontScale;if(_fs==='s'||_fs==='l')document.documentElement.classList.add('fs-'+_fs);}catch(e){}</script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" crossorigin="anonymous"></script>
-<script src="js/chart-bottom-tip.js?v=0.896"></script>
+<script src="js/chart-bottom-tip.js?v=0.897"></script>
 <script>
 // Chart.js 가 로드 실패해도 페이지가 깨지지 않도록 가드
 window.__chartJsCDN = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js';
@@ -2830,7 +2830,10 @@ registerMobileTooltipDismiss();
         <button type="button" class="cfg-data-btn accent" onclick="forceUpdate()" title="캐시를 모두 지우고 최신 버전으로 강제 업데이트"><b>🔄 강제 업데이트</b><small>캐시 지우고 최신 버전</small></button>
         <button type="button" class="cfg-data-btn danger" onclick="resetAllData()"><b>🗑️ 데이터 초기화</b><small>모든 데이터 삭제</small></button>
       </div>
-      <a href="/privacy.html" target="_blank" rel="noopener" style="display:block;margin:6px 2px 4px;font-size:var(--f13,13px);color:var(--muted);text-decoration:underline">🔒 개인정보처리방침</a>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin:6px 2px 4px">
+        <a href="/privacy.html" target="_blank" rel="noopener" style="font-size:var(--f13,13px);color:var(--muted);text-decoration:underline">🔒 개인정보처리방침</a>
+        <button type="button" onclick="openAccountDeleteModal()" style="background:none;border:none;padding:4px 0;font-size:var(--f13,13px);color:#dc2626;text-decoration:underline;cursor:pointer">계정 삭제</button>
+      </div>
       <div class="cfg-section">🔄 자동 새로고침</div>
       <div class="cfg-list">
         <div class="cfg-item">
@@ -5287,7 +5290,7 @@ InputUX.ageProvider = function () {
   }
 })();
 
-const APP_VERSION = 'MyGP v0.896';
+const APP_VERSION = 'MyGP v0.897';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -25365,6 +25368,42 @@ function backendLogout() {
   }, 60);
 }
 
+// ===== 계정 삭제(회원 탈퇴) =====
+// 서버 계정·데이터 영구 삭제 → 로컬 데이터도 모두 지우고 로그아웃 화면으로.
+function openAccountDeleteModal() {
+  if (!(window.MyPMApi && MyPMApi.isAuthenticated())) { alert('로그인한 상태에서만 계정을 삭제할 수 있어요.'); return; }
+  const inp = document.getElementById('accountDeleteInput');
+  inp.value = ''; _accountDeleteInputChanged();
+  document.getElementById('accountDeleteErr').textContent = '';
+  const em = document.getElementById('accountDeleteEmail');
+  em.textContent = '';
+  MyPMApi.me().then(u => { if (u && u.email) em.textContent = u.email; }).catch(() => {});
+  document.getElementById('accountDeleteModal').classList.add('open');
+}
+function closeAccountDeleteModal() {
+  document.getElementById('accountDeleteModal').classList.remove('open');
+}
+function _accountDeleteInputChanged() {
+  const ok = document.getElementById('accountDeleteInput').value.trim() === '삭제';
+  const b = document.getElementById('accountDeleteBtn');
+  b.disabled = !ok; b.style.opacity = ok ? '1' : '.5';
+}
+async function doAccountDelete() {
+  const b = document.getElementById('accountDeleteBtn');
+  const err = document.getElementById('accountDeleteErr');
+  b.disabled = true; b.textContent = '삭제 중…'; err.textContent = '';
+  try {
+    await MyPMApi.deleteAccount();
+    closeAccountDeleteModal();
+    alert('계정과 모든 데이터가 삭제되었습니다.');
+    backendLogout();
+  } catch (e) {
+    const st = e && e.status;
+    err.textContent = st === 403 ? '관리자(소유자) 계정은 삭제할 수 없습니다.' : '삭제하지 못했습니다 — 잠시 후 다시 시도해 주세요.';
+    b.textContent = '영구 삭제'; _accountDeleteInputChanged();
+  }
+}
+
 function confirmSettingsLogout() {
   openLogoutConfirmModal();
 }
@@ -25983,6 +26022,28 @@ window.addEventListener('message', e => {
     <div style="display:flex;gap:8px;justify-content:center">
       <button class="btn-secondary" onclick="closeLogoutConfirmModal()">취소</button>
       <button class="btn-primary" onclick="closeLogoutConfirmModal();backendLogout()">로그아웃</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== 계정 삭제 모달 ===== -->
+<div class="modal-backdrop" id="accountDeleteModal" style="z-index:1200">
+  <div class="modal" style="max-width:360px">
+    <h3 style="margin-bottom:10px;color:#dc2626">계정 삭제</h3>
+    <p style="font-size:var(--f13,13px);line-height:1.65;margin-bottom:10px">
+      <b id="accountDeleteEmail"></b> 계정과 서버에 저장된 <b>계좌·보유 종목·월별 기록·은퇴 계획·서버 백업·알림 설정</b>이
+      <strong style="color:#dc2626">즉시 영구 삭제</strong>되며 되돌릴 수 없습니다. 모바일 앱의 같은 계정도 함께 삭제됩니다.
+    </p>
+    <p style="font-size:var(--f12,12px);color:var(--muted);line-height:1.6;margin-bottom:12px">
+      다시 이용하려면 관리자에게 계정 등록을 다시 요청해야 합니다. 필요한 데이터는 먼저 「📤 파일로 저장」으로 받아 두세요.
+      (내 Google Drive 에 직접 저장한 백업 파일은 Drive 에서 따로 지울 수 있습니다)
+    </p>
+    <label style="font-size:var(--f12,12px);color:var(--muted)">확인을 위해 <b>삭제</b> 라고 입력하세요</label>
+    <input id="accountDeleteInput" type="text" autocomplete="off" oninput="_accountDeleteInputChanged()" style="width:100%;margin:6px 0 4px;padding:10px;border:1px solid var(--border,#e2e8f0);border-radius:10px;font-size:var(--f15,15px);box-sizing:border-box">
+    <div id="accountDeleteErr" style="font-size:var(--f12,12px);color:#dc2626;min-height:18px"></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:6px">
+      <button class="btn-secondary" onclick="closeAccountDeleteModal()">취소</button>
+      <button class="btn-primary" id="accountDeleteBtn" disabled style="background:#dc2626;border-color:#dc2626;opacity:.5" onclick="doAccountDelete()">영구 삭제</button>
     </div>
   </div>
 </div>

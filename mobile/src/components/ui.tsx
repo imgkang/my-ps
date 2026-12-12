@@ -28,7 +28,7 @@ export function Chip({ label, tone }: { label: string; tone?: 'accent' | 'plain'
   );
 }
 
-export function Centered({ loading, message, action, onAction }: { loading?: boolean; message?: string; action?: string; onAction?: () => void }) {
+export function Centered({ loading, message, action, onAction, link, onLink }: { loading?: boolean; message?: string; action?: string; onAction?: () => void; link?: string; onLink?: () => void }) {
   const t = useTheme();
   return (
     <View style={[s.center, { backgroundColor: t.bg }]}>
@@ -37,6 +37,11 @@ export function Centered({ loading, message, action, onAction }: { loading?: boo
       {action && onAction ? (
         <Pressable onPress={onAction} style={({ pressed }) => [s.btn, { backgroundColor: t.accent, opacity: pressed ? 0.8 : 1 }]}>
           <Text style={s.btnText}>{action}</Text>
+        </Pressable>
+      ) : null}
+      {link && onLink ? (
+        <Pressable onPress={onLink} hitSlop={10}>
+          <Text style={[s.link, { color: t.sub }]}>{link}</Text>
         </Pressable>
       ) : null}
     </View>
@@ -53,4 +58,5 @@ const s = StyleSheet.create({
   msg: { fontSize: 15, textAlign: 'center', lineHeight: 22 },
   btn: { borderRadius: 12, paddingHorizontal: 22, paddingVertical: 12 },
   btnText: { color: '#fff', fontSize: 16, fontWeight: '700' },
+  link: { fontSize: 14, textDecorationLine: 'underline', marginTop: 6 },
 });

@@ -45,4 +45,15 @@ export const api = {
   me: (t: string) => request<Me>('/api/auth/me', t),
   derived: (t: string) => request<Derived>('/api/derived', t),
   bundle: (t: string) => request<Bundle>('/api/sync', t),
+  // 계정 삭제 — 서버의 계정과 모든 데이터를 영구 삭제
+  deleteAccount: async (t: string): Promise<void> => {
+    const res = await fetch(API_BASE + '/api/auth/delete-account', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${t}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ confirm: 'DELETE' }),
+    });
+    if (res.status === 401) throw new AuthError('로그인이 만료되었습니다');
+    if (res.status === 403) throw new Error('관리자(소유자) 계정은 앱에서 삭제할 수 없어요');
+    if (!res.ok) throw new Error(`서버 오류 (${res.status})`);
+  },
 };
