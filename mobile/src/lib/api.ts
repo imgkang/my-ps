@@ -36,9 +36,11 @@ export interface Txn {
   id?: string; accId: string; date: string; amount: number; anse?: number;
   transfer?: { role?: 'from' | 'to'; total?: number };
 }
+// 매수·매도 한 건
+export interface Trade { id: string; date: string; type: 'buy' | 'sell'; accId: string; code: string; name?: string; qty: number; price: number; total?: number }
 export interface Bundle {
   version?: number;
-  mypm?: { holdings?: Holding[]; appSettings?: AppSettings; cashAccounts?: Record<string, number>; deposits?: { transactions?: Txn[] } };
+  mypm?: { holdings?: Holding[]; appSettings?: AppSettings; cashAccounts?: Record<string, number>; deposits?: { transactions?: Txn[] }; trades?: Trade[] };
 }
 // 계좌기록(서버 계산): 기록별 평가액 v·원금 p·직전 대비 기간손익 profit·기간수익률 rate(%)
 export interface RecRow {
@@ -112,6 +114,12 @@ export type DividendEdit =
   | { op: 'confirm'; year: number; month: number; code: string }; // 예상 배당을 그대로 실제 기록으로
 export interface DividendEditResult { ok: true; version: number; id: string; negative: { accId: string; cash: number }[] }
 
+// 매수·매도 한 건 — 서버가 보유수량·평균단가·현금·거래내역을 함께 반영 (웹 거래 입력과 같은 규칙)
+export type TradeEdit =
+  | { op: 'add'; type: 'buy' | 'sell'; accId: string; code: string; date: string; qty: number; price: number; name?: string; newPrice?: number }
+  | { op: 'delete'; id: string };
+export interface StockHit { code: string; name: string }
+
 async function post<T>(path: string, token: string, body: unknown): Promise<T> {
   const res = await fetch(API_BASE + path, {
     method: 'POST',
@@ -129,6 +137,20 @@ export const api = {
     isDemo(t) ? Promise.resolve({ ok: true as const, version: 1 }) : post<{ ok: true; version: number }>('/api/mypm/records', t, e),
   editDividend: (t: string, e: DividendEdit) =>
     isDemo(t) ? Promise.resolve<DividendEditResult>({ ok: true, version: 1, id: 'demo', negative: [] }) : post<DividendEditResult>('/api/mypm/dividends', t, e),
+  editTrade: (t: string, e: TradeEdit) =>
+    isDemo(t) ? Promise.resolve({ ok: true as const, version: 1, id: 'demo' }) : post<{ ok: true; version: number; id: string }>('/api/mypm/trades', t, e),
+  // 종목 검색·시세 — 서버 시세 중계(/api/price)로 네이버 자동완성·기본정보 조회
+  searchStock: async (t: string, q: string): Promise<StockHit[]> => {
+    if (isDemo(t)) return [{ code: '069500', name: 'KODEX 200' }, { code: '133690', name: 'TIGER 미국나스닥100' }].filter((x) => x.name.includes(q) || x.code.startsWith(q));
+    const d = await request<{ items?: [string, string][] }>('/api/price?url=' + encodeURIComponent(`https://ac.stock.naver.com/ac?q=${encodeURIComponent(q)}&target=stock,index,etf`), t);
+    return (d.items ?? []).filter((it) => /^[0-9A-Z]{6}$/.test(String(it[1]))).slice(0, 8).map(([name, code]) => ({ code: String(code), name: String(name) }));
+  },
+  stockInfo: async (t: string, code: string): Promise<{ name: string; price: number } | null> => {
+    if (isDemo(t)) return { name: code === '069500' ? 'KODEX 200' : code, price: 41250 };
+    const d = await request<{ stockName?: string; closePrice?: string }>('/api/price?url=' + encodeURIComponent(`https://m.stock.naver.com/api/stock/${code}/basic`), t);
+    const price = parseFloat(String(d.closePrice || '').replace(/,/g, ''));
+    return price ? { name: d.stockName || code, price } : null;
+  },
   editDeposit: (t: string, e: DepositEdit) =>
     isDemo(t) ? Promise.resolve(demoEditDeposit(e)) : post<{ ok: true; version: number }>('/api/mypm/deposits', t, e),
   me: (t: string) => request<Me>('/api/auth/me', t),

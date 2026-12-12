@@ -2,7 +2,8 @@
 import { useMemo, useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, Text, View, Pressable } from 'react-native';
 import * as Haptics from 'expo-haptics';
-import { Card, Centered } from '@/components/ui';
+import { TradeSheet } from '@/components/TradeSheet';
+import { Card, Centered, SectionTitle } from '@/components/ui';
 import { accName } from '@/lib/accounts';
 import { asOf, eok, pct, won } from '@/lib/format';
 import { signColor, useTheme } from '@/lib/theme';
@@ -12,6 +13,7 @@ export default function Holdings() {
   const t = useTheme();
   const { data, error, loading, reload } = usePortfolio();
   const [acc, setAcc] = useState<string>('all');
+  const [trade, setTrade] = useState<{ code: string | null } | null>(null); // 매수·매도 시트
 
   const rows = useMemo(() => {
     if (!data) return [];
@@ -61,10 +63,16 @@ export default function Holdings() {
         <Text style={[s.sub, { color: signColor(t, total - cost) }]}>매입 대비 {total - cost >= 0 ? '+' : '−'}{eok(Math.abs(total - cost))} ({pct(cost > 0 ? ((total - cost) / cost) * 100 : null, 1)})</Text>
       </Card>
 
+      <SectionTitle right={
+        <Pressable onPress={() => { Haptics.selectionAsync().catch(() => {}); setTrade({ code: null }); }} hitSlop={8} style={[s.addBtn, { backgroundColor: t.accent }]}>
+          <Text style={s.addText}>＋ 매수</Text>
+        </Pressable>
+      }>보유 종목</SectionTitle>
       <Card style={{ paddingVertical: 4 }}>
         {rows.length === 0 ? <Text style={[s.empty, { color: t.sub }]}>보유 종목이 없습니다</Text> : null}
         {rows.map((r, i) => (
-          <View key={r.code} style={[s.row, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.line }]}>
+          <Pressable key={r.code} onPress={() => { Haptics.selectionAsync().catch(() => {}); setTrade({ code: r.code }); }}
+            style={({ pressed }) => [s.row, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.line }, pressed && { opacity: 0.6 }]}>
             <View style={{ flex: 1, paddingRight: 10 }}>
               <Text style={[s.name, { color: t.text }]} numberOfLines={1}>{r.name}</Text>
               <Text style={[s.meta, { color: t.sub }]}>{won(r.qty)}주 · {total > 0 ? ((r.value / total) * 100).toFixed(1) : '0'}%</Text>
@@ -73,9 +81,22 @@ export default function Holdings() {
               <Text style={[s.val, { color: t.text }]}>{eok(r.value)}</Text>
               <Text style={[s.meta, { color: signColor(t, r.rate) }]}>{won(r.price)}원 {pct(r.rate, 2)}</Text>
             </View>
-          </View>
+          </Pressable>
         ))}
       </Card>
+      <Text style={[s.foot, { color: t.sub }]}>종목을 누르면 매수·매도를 기록할 수 있어요. 계좌 현금과 거래내역도 함께 바뀌어요.</Text>
+      <TradeSheet
+        visible={!!trade}
+        code={trade?.code ?? null}
+        holdings={data.holdings}
+        prices={data.derived.data?.prices ?? {}}
+        cash={data.cash}
+        trades={data.trades}
+        accIds={Object.keys(data.derived.data?.accounts ?? {})}
+        settings={data.settings}
+        onClose={() => setTrade(null)}
+        onSaved={() => { reload(); }}
+      />
     </ScrollView>
   );
 }
@@ -92,5 +113,8 @@ const s = StyleSheet.create({
   name: { fontSize: 16, fontWeight: '600' },
   meta: { fontSize: 13, marginTop: 3, fontVariant: ['tabular-nums'] },
   val: { fontSize: 16, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  addBtn: { borderRadius: 999, paddingHorizontal: 11, paddingVertical: 6 },
+  addText: { color: '#fff', fontSize: 13, fontWeight: '700' },
+  foot: { fontSize: 12.5, marginHorizontal: 20, marginTop: 4, lineHeight: 18 },
   empty: { textAlign: 'center', paddingVertical: 24, fontSize: 15 },
 });
