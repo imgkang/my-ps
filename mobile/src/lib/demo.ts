@@ -1,7 +1,7 @@
 // 미리보기 모드 — 개발 중(Expo Go·개발 서버)에만 켜지는 샘플 데이터 화면.
 //   정식 빌드(TestFlight·앱스토어)에서는 __DEV__ 가 false 라 버튼도, 샘플 응답도 모두 꺼진다.
 //   숫자는 화면 확인용으로 지어낸 값이며 서버 계산식과 무관하다(계산식은 서버 전용 원칙 유지).
-import type { Bundle, Derived, Holding, Me } from './api';
+import type { Bundle, DepositEdit, Derived, DividendView, DivEntry, Holding, Me, RecordsView, RecRow, Txn } from './api';
 
 export const DEMO_ENABLED = __DEV__;
 export const DEMO_TOKEN = '__mypm_demo__';
@@ -10,12 +10,27 @@ export const isDemo = (token: string | null | undefined) => DEMO_ENABLED && toke
 const H = (code: string, name: string, price: number, change: number, accounts: Holding['accounts']): Holding => ({ code, name, price, change, accounts });
 const at = new Date().toISOString();
 
+// 샘플 입출금: 계좌별 원금(아래 demoDerived 의 principal)을 2019~2026년에 나눠 넣은 것처럼 만든다
+const DEMO_PRINCIPAL: Record<string, number> = { dc: 85000000, pension1: 62000000, pension2: 30000000, irp: 36000000, wife_pension1: 35000000 };
+const demoTxns: Txn[] = Object.entries(DEMO_PRINCIPAL).flatMap(([accId, total]) => {
+  const years = [2019, 2020, 2021, 2022, 2023, 2024, 2025, 2026];
+  const each = Math.round(total / years.length / 100000) * 100000;
+  const out: Txn[] = years.map((y, i) => ({
+    id: `${accId}_${y}`, accId, date: `${y}-0${1 + (i % 9)}-15`,
+    amount: i === years.length - 1 ? total - each * (years.length - 1) : each,
+    ...(accId.includes('pension') && i % 3 === 0 ? { anse: 2000000 } : {}),
+  }));
+  if (accId === 'irp') { out.push({ id: 'irp_w', accId, date: '2024-11-20', amount: -3000000 }); out[6].amount += 3000000; }
+  return out;
+});
+
 export const demoMe: Me = { id: 0, email: 'preview@example.com', name: '미리보기' };
 
 export const demoBundle: Bundle = {
   version: 1,
   mypm: {
     appSettings: { hasWife: true, wifeTitle: '배우자' },
+    deposits: { transactions: demoTxns },
     holdings: [
       H('360750', 'TIGER 미국S&P500', 24310, 215, { pension1: { qty: 2000, avgPrice: 17500 }, irp: { qty: 800, avgPrice: 18200 } }),
       H('458730', 'TIGER 미국배당다우존스', 11870, -40, { pension1: { qty: 3000, avgPrice: 10200 } }),
@@ -31,13 +46,96 @@ export const demoDerived: Derived = {
   pricedAt: at,
   data: {
     computedAt: at,
-    totals: { totalValue: 312450000, totalCash: 4120000, totalPrincipal: 248000000, xirr: 0.0874 },
+    totals: { totalValue: 312450000, totalCash: 4120000, totalPrincipal: 248000000, xirr: 0.0874, fundSources: { segong: 145000000, retire: 85000000, anse: 18000000 } },
     accounts: {
-      dc: { value: 98200000, principal: 85000000, xirr: 0.052 },
-      pension1: { value: 84230000, principal: 62000000, xirr: 0.101 },
-      pension2: { value: 42100000, principal: 30000000, xirr: 0.124 },
-      irp: { value: 43050000, principal: 36000000, xirr: 0.081 },
-      wife_pension1: { value: 44870000, principal: 35000000, xirr: 0.069 },
+      dc: { value: 98200000, principal: 85000000, xirr: 0.052, fundSources: { segong: 0, retire: 85000000, anse: 0 } },
+      pension1: { value: 84230000, principal: 62000000, xirr: 0.101, fundSources: { segong: 56000000, retire: 0, anse: 6000000 } },
+      pension2: { value: 42100000, principal: 30000000, xirr: 0.124, fundSources: { segong: 24000000, retire: 0, anse: 6000000 } },
+      irp: { value: 43050000, principal: 36000000, xirr: 0.081, fundSources: { segong: 36000000, retire: 0, anse: 0 } },
+      wife_pension1: { value: 44870000, principal: 35000000, xirr: 0.069, fundSources: { segong: 29000000, retire: 0, anse: 6000000 } },
     },
   },
 };
+
+// 미리보기: 입출금 편집을 메모리에만 반영(앱을 다시 켜면 원래대로). 합계·출처 숫자는 바뀌지 않음
+export function demoEditDeposit(e: DepositEdit): { ok: true; version: number } {
+  if (e.op === 'delete') {
+    const i = demoTxns.findIndex((x) => x.id === e.id);
+    if (i >= 0) demoTxns.splice(i, 1);
+  } else if (e.op === 'add') {
+    demoTxns.push({ id: `demo_${Date.now()}`, accId: e.accId, date: e.date, amount: e.amount, ...(e.anse ? { anse: e.anse } : {}) });
+  } else {
+    const t = demoTxns.find((x) => x.id === e.id);
+    if (t) Object.assign(t, { accId: e.accId, date: e.date, amount: e.amount, anse: e.anse || undefined });
+  }
+  return { ok: true, version: 1 };
+}
+
+// 미리보기: 계좌기록 샘플(분기마다 한 번 기록한 것처럼). 숫자는 화면 확인용으로 지어낸 값
+export function demoRecords(acc: string | null): RecordsView {
+  const accIds = acc ? [acc] : Object.keys(DEMO_PRINCIPAL);
+  const rows: RecRow[] = [];
+  let i = 0;
+  for (let y = 2019; y <= 2026; y++) for (const m of [3, 6, 9, 12]) {
+    if (y === 2026 && m === 12) continue;
+    i++;
+    const date = `${y}-${String(m).padStart(2, '0')}-28`;
+    const p = demoTxns.filter((x) => accIds.includes(x.accId) && x.date <= date).reduce((s, x) => s + x.amount, 0);
+    const v = Math.round(p * (1 + 0.0085 * i + 0.04 * Math.sin(i / 2.3)));
+    const prev = rows[rows.length - 1];
+    const profit = prev ? (v - prev.v) - (p - prev.p) : null;
+    rows.push({ id: `d${i}`, year: y, month: m, day: 28, date, label: `${y}.${String(m).padStart(2, '0')}.28`, auto: y === 2026 && m === 9,
+      v, p, profit, rate: prev && profit != null && prev.v > 0 ? (profit / prev.v) * 100 : null, accounts: {} });
+  }
+  const last = new Map<number, RecRow>();
+  rows.forEach((r) => last.set(r.year, r));
+  const years = [...last.values()].map((r, k, arr) => {
+    const prev = arr[k - 1];
+    const profit = prev ? (r.v - prev.v) - (r.p - prev.p) : null;
+    return { ...r, profit, rate: prev && profit != null && prev.v > 0 ? (profit / prev.v) * 100 : null };
+  });
+  return { dataVersion: 1, accIds, records: rows.filter((r) => r.v || r.p), years };
+}
+
+// 미리보기: 배당 샘플(월배당 ETF 2종 + 분기 1종). 올해 남은 달은 '예상'으로 표시
+export function demoDividends(year: number): DividendView {
+  const now = new Date();
+  const y = year || now.getFullYear();
+  const items = [
+    { code: '458730', name: 'TIGER 미국배당다우존스', per: 3000 * 62, acc: 'pension1', months: [1,2,3,4,5,6,7,8,9,10,11,12] },
+    { code: '360750', name: 'TIGER 미국S&P500', per: 2800 * 75, acc: 'irp', months: [1, 4, 7, 10] },
+    { code: '305080', name: 'TIGER 미국채10년선물', per: 4000 * 31, acc: 'dc', months: [1,2,3,4,5,6,7,8,9,10,11,12] },
+  ];
+  const growth = 1 + (y - 2024) * 0.06;
+  const entries: DivEntry[] = [];
+  for (const it of items) for (const m of it.months) {
+    const auto = y > now.getFullYear() || (y === now.getFullYear() && m > now.getMonth());
+    const amt = Math.round(it.per * growth);
+    entries.push({ month: m, day: 15, code: it.code, name: it.name, amt, perAcc: { [it.acc]: amt }, auto, ...(auto ? {} : { recId: `${y}${m}${it.code}` }) });
+  }
+  const months = Array.from({ length: 12 }, (_, i) => ({ month: i + 1, actual: 0, estimated: 0 }));
+  const st = new Map<string, { code: string; name: string; amt: number; estimated: number }>();
+  const ac = new Map<string, { accId: string; amt: number; estimated: number }>();
+  for (const e of entries) {
+    const m = months[e.month - 1]; if (e.auto) m.estimated += e.amt; else m.actual += e.amt;
+    const s = st.get(e.code) || { code: e.code, name: e.name, amt: 0, estimated: 0 }; s.amt += e.amt; if (e.auto) s.estimated += e.amt; st.set(e.code, s);
+    const a0 = Object.keys(e.perAcc)[0]; const a = ac.get(a0) || { accId: a0, amt: 0, estimated: 0 }; a.amt += e.amt; if (e.auto) a.estimated += e.amt; ac.set(a0, a);
+  }
+  const actual = months.reduce((s, m) => s + m.actual, 0), estimated = months.reduce((s, m) => s + m.estimated, 0);
+  const recs = new Map<number, DividendView['records'][number]>();
+  for (const e of entries.filter((x) => !x.auto)) {
+    const r = recs.get(e.month) || { id: `r${y}${e.month}`, date: `${y}-${String(e.month).padStart(2, '0')}-15`, total: 0, misc: false, items: [], perShare: {}, shares: {}, accounts: {}, memo: null, skipCash: false };
+    r.total += e.amt; r.items.push({ code: e.code, name: e.name, amt: e.amt }); recs.set(e.month, r);
+    const a0 = Object.keys(e.perAcc)[0];
+    const q = demoBundle.mypm?.holdings?.find((h) => h.code === e.code)?.accounts?.[a0]?.qty || 100;
+    r.perShare[e.code] = Math.round(e.amt / q); r.shares[e.code] = { [a0]: q }; r.accounts[a0] = (r.accounts[a0] || 0) + e.amt;
+  }
+  return {
+    dataVersion: 1, year: y,
+    years: [2024, 2025, 2026].filter((x) => x <= now.getFullYear()).map((x) => ({ year: x, total: Math.round((items.reduce((s, it) => s + it.per * it.months.length, 0)) * (1 + (x - 2024) * 0.06)) })),
+    total: actual + estimated, actual, estimated, months, entries,
+    byStock: [...st.values()].sort((a, b) => b.amt - a.amt), byAccount: [...ac.values()].sort((a, b) => b.amt - a.amt),
+    yoc: { rate: ((actual + estimated) / 200000000) * 100, principal: 200000000 },
+    records: [...recs.values()].sort((a, b) => (a.date < b.date ? 1 : -1)),
+  };
+}

@@ -1,16 +1,18 @@
 // 백엔드 API 클라이언트 — 앱은 서버가 계산한 결과만 받아 표시한다(계산식은 서버 전용).
 import { API_BASE } from './config';
-import { demoBundle, demoDerived, demoMe, isDemo } from './demo';
+import { demoBundle, demoDerived, demoDividends, demoEditDeposit, demoMe, demoRecords, isDemo } from './demo';
 
 export class AuthError extends Error {}
 
-export interface AccountDerived { value: number; principal: number; xirr: number | null }
+// 원금의 출처(서버 계산): 세공 / 퇴직금 / 안세공
+export interface FundSources { segong: number; retire: number; anse: number }
+export interface AccountDerived { value: number; principal: number; xirr: number | null; fundSources?: FundSources }
 export interface Derived {
   dataVersion: number;
   pricedAt: string | null;
   data: null | {
     accounts: Record<string, AccountDerived>;
-    totals: { totalValue: number; totalCash: number; totalPrincipal: number; xirr: number | null };
+    totals: { totalValue: number; totalCash: number; totalPrincipal: number; xirr: number | null; fundSources?: FundSources };
     computedAt: string;
     prices?: Record<string, { price?: number; change?: number }>;
   };
@@ -26,12 +28,43 @@ export interface ExtraAccount { id: string; name: string; active?: boolean }
 export interface AppSettings {
   wifeTitle?: string;
   hasWife?: boolean;
-  my?: { extraAccounts?: ExtraAccount[] };
-  wife?: { extraAccounts?: ExtraAccount[] };
+  my?: { extraAccounts?: ExtraAccount[]; wdStartedAccIds?: string[] };
+  wife?: { extraAccounts?: ExtraAccount[]; wdStartedAccIds?: string[] };
+}
+// 입출금 기록 한 건 (amount: 입금 +, 출금 −, 원 단위)
+export interface Txn {
+  id?: string; accId: string; date: string; amount: number; anse?: number;
+  transfer?: { role?: 'from' | 'to'; total?: number };
 }
 export interface Bundle {
   version?: number;
-  mypm?: { holdings?: Holding[]; appSettings?: AppSettings; cashAccounts?: Record<string, number> };
+  mypm?: { holdings?: Holding[]; appSettings?: AppSettings; cashAccounts?: Record<string, number>; deposits?: { transactions?: Txn[] } };
+}
+// 계좌기록(서버 계산): 기록별 평가액 v·원금 p·직전 대비 기간손익 profit·기간수익률 rate(%)
+export interface RecRow {
+  id: string; year: number; month: number; day?: number; date: string; label: string; auto: boolean;
+  v: number; p: number; profit: number | null; rate: number | null; accounts: Record<string, number>;
+}
+export interface RecordsView { dataVersion: number; accIds: string[]; records: RecRow[]; years: RecRow[] }
+// 배당기록(서버 계산): 실제 + ETF 분배금 자료로 추정한 자동 배당(auto)
+export interface DivEntry { month: number; day: number | null; code: string; name: string; amt: number; perAcc: Record<string, number>; auto: boolean; recId?: string }
+export interface DividendView {
+  dataVersion: number; year: number;
+  years: { year: number; total: number }[];
+  total: number; actual: number; estimated: number;
+  months: { month: number; actual: number; estimated: number }[];
+  entries: DivEntry[];
+  byStock: { code: string; name: string; amt: number; estimated: number }[];
+  byAccount: { accId: string; amt: number; estimated: number }[];
+  yoc: { rate: number; principal: number } | null;
+  records: DivRecordView[];
+}
+// 배당 기록 한 건 — 편집 화면이 그대로 채울 수 있게 원본 입력값 포함
+export interface DivRecordView {
+  id: string; date: string; total: number; misc: boolean;
+  items: { code: string; name: string; amt: number }[];
+  perShare: Record<string, number>; shares: Record<string, Record<string, number>>;
+  accounts: Record<string, number>; memo: string | null; skipCash: boolean;
 }
 export interface Me { id: number; email: string; name?: string | null }
 
@@ -47,13 +80,57 @@ function demoResponse(path: string): unknown {
   if (path === '/api/auth/me') return demoMe;
   if (path === '/api/derived') return demoDerived;
   if (path === '/api/sync') return demoBundle;
+  if (path.startsWith('/api/mypm/dividends')) return demoDividends(Number(new URLSearchParams(path.split('?')[1] || '').get('year')));
+  if (path.startsWith('/api/mypm/records')) return demoRecords(new URLSearchParams(path.split('?')[1] || '').get('acc'));
   throw new Error('미리보기 모드에서는 쓸 수 없는 기능이에요');
 }
 
+// 입출금 한 건 추가·수정·삭제 — 서버가 최신 데이터에 직접 반영(현금·거래내역 연동 포함)
+export type DepositEdit =
+  | { op: 'add'; accId: string; date: string; amount: number; anse?: number }
+  | { op: 'update'; id: string; accId: string; date: string; amount: number; anse?: number }
+  | { op: 'delete'; id: string };
+
+// 계좌기록 한 건 추가·수정·삭제 (accounts: 계좌별 평가액, 원)
+export type RecordEdit =
+  | { op: 'add'; date: string; accounts: Record<string, number> }
+  | { op: 'update'; id: string; date: string; accounts: Record<string, number> }
+  | { op: 'delete'; id: string };
+
+// 배당기록 한 건 — 종목(주당 × 계좌별 수량) 또는 기타(메모 + 계좌별 금액). 계좌 현금·거래내역도 서버가 함께 반영
+type DivBody =
+  | { stocksPerShare: Record<string, number>; stocksShares: Record<string, Record<string, number>> }
+  | { misc: { memo: string; accounts: Record<string, number> }; skipCash?: boolean };
+export type DividendEdit =
+  | ({ op: 'add'; date: string } & DivBody)
+  | ({ op: 'update'; id: string; date: string } & DivBody)
+  | { op: 'delete'; id: string };
+export interface DividendEditResult { ok: true; version: number; id: string; negative: { accId: string; cash: number }[] }
+
+async function post<T>(path: string, token: string, body: unknown): Promise<T> {
+  const res = await fetch(API_BASE + path, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (res.status === 401) throw new AuthError('로그인이 만료되었습니다');
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(j?.error || `서버 오류 (${res.status})`);
+  return j as T;
+}
+
 export const api = {
+  editRecord: (t: string, e: RecordEdit) =>
+    isDemo(t) ? Promise.resolve({ ok: true as const, version: 1 }) : post<{ ok: true; version: number }>('/api/mypm/records', t, e),
+  editDividend: (t: string, e: DividendEdit) =>
+    isDemo(t) ? Promise.resolve<DividendEditResult>({ ok: true, version: 1, id: 'demo', negative: [] }) : post<DividendEditResult>('/api/mypm/dividends', t, e),
+  editDeposit: (t: string, e: DepositEdit) =>
+    isDemo(t) ? Promise.resolve(demoEditDeposit(e)) : post<{ ok: true; version: number }>('/api/mypm/deposits', t, e),
   me: (t: string) => request<Me>('/api/auth/me', t),
   derived: (t: string) => request<Derived>('/api/derived', t),
   bundle: (t: string) => request<Bundle>('/api/sync', t),
+  dividends: (t: string, year: number) => request<DividendView>(`/api/mypm/dividends?year=${year}`, t),
+  records: (t: string, acc?: string | null) => request<RecordsView>('/api/mypm/records' + (acc ? `?acc=${encodeURIComponent(acc)}` : ''), t),
   // 계정 삭제 — 서버의 계정과 모든 데이터를 영구 삭제
   deleteAccount: async (t: string): Promise<void> => {
     if (isDemo(t)) return; // 미리보기: 서버에 아무것도 보내지 않음

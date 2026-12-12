@@ -30,7 +30,7 @@
 - 작업 완료 후 커밋된 버전 번호를 사용자에게 알릴 것
 
 ## 현재 버전
-`v0.899` (MyPM / NonK / KDeal 공통)
+`v0.906` (MyPM / NonK / KDeal 공통)
 
 ## 가족여행 앱(/trip) 버전 — MyPM 과 별도 관리
 - 여행앱은 MyPM 과 **완전히 별개 프로그램**. 버전도 따로 매긴다.
@@ -45,8 +45,20 @@
 - 커밋 메시지에 `(trip v0.xxx)` 로 표기하고, 완료 후 여행앱 버전을 사용자에게 알릴 것.
 
 ## 모바일 앱(mobile/) — Expo(React Native), iOS·Android
+- **방향(확정): Expo 코드 하나로 통일** — 아이폰·안드로이드·PC(웹 빌드)를 모두 `mobile/` 코드로. 기존 웹앱(index.html·NonK·KDeal)은 전환 완료 후 폐기
+  - 전환 기간: 화면을 하나씩 앱으로 옮기고, 웹은 그대로 유지(버그 수정만). **새 기능은 앱(mobile/)에 만든다**
+  - 아직 옮기지 않은 화면은 앱에서 웹 화면을 띄움(`WebPanel`, `?app=1&tab=X`)
+  - 화면은 휴대폰 기준으로 만들되, 나중에 PC 웹 빌드에서도 넓은 화면에 무리 없게(최대 폭 등) 고려
 - 웹앱과 같은 서버·계정·데이터 사용. 상세: `mobile/README.md`
-- **계산식은 앱에 넣지 않는다** — 앱은 `/api/derived`·`/api/sync` 결과를 표시만 (서버 `compute/` 는 비공개 원칙)
+- **계산 나누기**: 핵심 계산식은 서버(`server/src/compute/`, 비공개), 단순 집계는 앱에서
+  - 서버: XIRR·평가액·원금 출처(세공/퇴직금/안세공)·수익률(Dietz 등)·미래 예상·인출 시뮬레이션·세금 등 **우리만의 규칙이 들어간 계산**
+    → `/api/derived` 등에 넣어 앱은 받아서 표시만
+  - 앱: 기록을 **더하기·묶기·정렬·필터·표시 형식** 하는 정도(연도별 합계, 목록 그룹 등)는 앱에서 직접 해도 됨
+  - 서버 계산은 데이터가 바뀔 때(동기화·시세 갱신) 한 번 해서 저장해 두므로(`derived` 테이블) 조회 부담은 거의 없음
+- **앱의 데이터 수정은 서버 편집 API로 한 건씩** (`server/src/routes/mypm-edit.ts`, 예: `POST /api/mypm/deposits`)
+  - 지금 있는 것: 입출금 `POST /api/mypm/deposits`, 계좌기록 `POST /api/mypm/records`, 배당기록 `POST /api/mypm/dividends`. 조회용 계산은 `routes/mypm-view.ts`
+  - 앱은 번들 전체를 `PUT /api/sync` 하지 않는다(웹의 최신 데이터를 덮어쓸 위험). 서버가 최신 번들에 반영·version+1·derived 재계산
+  - 웹 저장과 같은 연동 처리(현금·거래내역 등)를 서버 쪽에도 똑같이 넣을 것. 웹은 화면 복귀 시 새 버전을 받아 감
 - 앱 버전은 `mobile/app.json` 의 `version` 으로 따로 관리. 앱만 바뀐 커밋에서는 MyPM 버전을 올리지 않는다
   (server/·index.html 등 MyPM 파일을 함께 바꾸면 MyPM 버전 규칙을 따른다)
 - 확인: `cd mobile && npx tsc --noEmit`, 화면은 `EXPO_OFFLINE=1 npx expo export --platform web` 결과를 Playwright(iPhone 15)로 캡처

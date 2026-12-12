@@ -25,6 +25,9 @@
 <!-- 설정 직접 진입(openSettings=1) 시 대시보드가 깜빡 보이지 않도록 설정창이 열릴 때까지 흰 화면으로 덮는다 -->
 <script>try{if(new URLSearchParams(location.search).get('openSettings')==='1')document.documentElement.classList.add('cfg-direct');}catch(e){}</script>
 <style>html.cfg-direct::before{content:'';position:fixed;inset:0;background:#fff;z-index:999;pointer-events:none}</style>
+<!-- 모바일 앱 안(?app=1)에서 띄울 때: 웹의 상단바·하단 탭을 숨긴다(앱이 자체 탭을 가짐) -->
+<script>try{if(new URLSearchParams(location.search).get('app')==='1')document.documentElement.classList.add('in-native-app');}catch(e){}</script>
+<style>html.in-native-app .container>header,html.in-native-app nav.tab-nav{display:none!important}html.in-native-app body{padding-bottom:16px!important}</style>
 <style id="fsScale">
   /* 글자 크기 체계: 모든 font-size 는 var(--fN, Npx) — 기본(PC)은 원래 크기.
      휴대폰(≤640px)은 '보통'으로 작은 글씨를 키우고(최소 12px), 설정 '크게'는 모든 화면에서 더 크게, '작게'는 예전 크기. */
@@ -36,7 +39,7 @@
 </style>
 <script>try{var _fs=(JSON.parse(localStorage.getItem('pension_app_settings_v1')||'{}')||{}).fontScale;if(_fs==='s'||_fs==='l')document.documentElement.classList.add('fs-'+_fs);}catch(e){}</script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" crossorigin="anonymous"></script>
-<script src="js/chart-bottom-tip.js?v=0.899"></script>
+<script src="js/chart-bottom-tip.js?v=0.906"></script>
 <script>
 // Chart.js 가 로드 실패해도 페이지가 깨지지 않도록 가드
 window.__chartJsCDN = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js';
@@ -5290,7 +5293,7 @@ InputUX.ageProvider = function () {
   }
 })();
 
-const APP_VERSION = 'MyGP v0.899';
+const APP_VERSION = 'MyGP v0.906';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -7507,6 +7510,14 @@ document.addEventListener('DOMContentLoaded', () => {
     history.replaceState(null, '', location.pathname);
     setTimeout(() => openSettingsModal(), 300);
   }
+  // 모바일 앱(?app=1&tab=X): 지정한 화면을 바로 연다 (주소는 그대로 둬서 새로고침해도 같은 화면)
+  const appTab = params.get('app') === '1' ? params.get('tab') : null;
+  const _APP_TAB_OPEN = {
+    portfolio: () => switchTab('portfolio'), deposit: () => openDepositModal(), dividend: () => openDividendModal(),
+    records: () => openRecordsModal(), annual: () => openAnnualPlanModal(), withdrawal: () => openWithdrawalModal(),
+    wdrec: () => openWdrec(),
+  };
+  if (appTab && _APP_TAB_OPEN[appTab]) setTimeout(() => { try { _APP_TAB_OPEN[appTab](); } catch (e) { console.warn('app tab', e); } }, 300);
 });
 
 // ===== 계좌별 상세 보기 =====
@@ -25664,6 +25675,17 @@ function scheduleBackendAutoSave() {
 
 // 시작 시 자동 불러오기 — 다른 기기에서 저장한 최신본이 있으면 반영 후 새로고침.
 // 미인증/오프라인/이미 최신이면 조용히 skip (앱은 localStorage 캐시로 정상 동작).
+// 다른 기기(모바일 앱 등)에서 바뀐 데이터 — 화면으로 돌아올 때 서버가 더 최신이면 받아 온다.
+// 이 기기에 저장 안 된 변경(_mypmDirty)이 있으면 건드리지 않는다(그 변경은 자동저장/충돌 안내가 처리).
+let _pullOnFocusAt = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden || !window._appReady || window._mypmDirty) return;
+  const now = Date.now();
+  if (now - _pullOnFocusAt < 30000) return;
+  _pullOnFocusAt = now;
+  try { syncPullOnStartup(); } catch (_) {}
+});
+
 async function syncPullOnStartup() {
   if (isTestMode()) return;   // 테스트 모드: 서버 실제 데이터를 내려받지 않음
   try { if (window.MyPMApi && !MyPMApi.isConfigured()) MyPMApi.configure({ baseUrl: location.origin }); } catch (_) {}
