@@ -128,6 +128,30 @@ function healthCfg(s: any) {
   };
 }
 
+// ── 인출기록(앱): mypm.wdRecords = { day, months: { 'YYYY-MM': { at, acc: { [accId]: 원 } } } } ──
+export function wdRecordsOf(mypm: any): { day: number; months: Record<string, { at: string; acc: Record<string, number> }> } {
+  const r = mypm?.wdRecords && typeof mypm.wdRecords === 'object' ? mypm.wdRecords : {};
+  const d = Math.round(Number(r.day));
+  const months: Record<string, { at: string; acc: Record<string, number> }> = {};
+  for (const [k, v] of Object.entries(r.months && typeof r.months === 'object' ? r.months : {})) {
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(k) || !v || typeof v !== 'object') continue;
+    const acc: Record<string, number> = {};
+    for (const [id, a] of Object.entries((v as any).acc || {})) { const n = Number(a); if (n > 0) acc[id] = n; }
+    months[k] = { at: String((v as any).at || ''), acc };
+  }
+  return { day: d >= 1 && d <= 28 ? d : 25, months };
+}
+function wdActualsOf(mypm: any): WithdrawalInput['actuals'] {
+  const out: NonNullable<WithdrawalInput['actuals']> = {};
+  for (const [k, v] of Object.entries(wdRecordsOf(mypm).months)) {
+    const y = k.slice(0, 4);
+    const e = out[y] || (out[y] = { n: 0, acc: {} });
+    e.n++;
+    for (const [id, a] of Object.entries(v.acc)) e.acc[id] = (e.acc[id] || 0) + a;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
 // ── 시뮬레이션 입력 만들기 (웹 computeWithdrawalSim 의 데이터 수집 부분) ──
 export interface AutoConsLog { pp2Ids: string[]; pp1Ids: string[]; totalAnse: number; pp2Total: number; pp1Total: number }
 export interface WdBuild {
@@ -475,6 +499,7 @@ export function buildWdInput(ctx: AnnualCtx, mypm: any, wpIn?: any): WdBuild | n
     health: hc.use ? hc : undefined,
     myPension: pcfg(myCfg),
     wifePension: pcfg(wifeCfg),
+    actuals: wdActualsOf(mypm),
   };
   return { input, wp, s, virtualCons, autoLog, isaRouting };
 }
@@ -619,6 +644,8 @@ export interface WdYearRow {
   myPub: number; wifePub: number; housing: number; priv: number; inc: number;
   retireTax: number; pensionTax: number; npTax: number; health: number; healthDep: boolean;
   target: number; shortfall: number; myUnmet: number; wifeUnmet: number; infl: number;
+  rec: number;                                            // 인출기록으로 확정한 달 수 (0이면 계획 그대로)
+  plan: Record<string, number> | null;                    // 인출기록이 있는 해: 기록 반영 전 계좌별 계획 인출(원)
 }
 export interface WdView {
   ready: boolean; message?: string; currentYear: number;
@@ -762,6 +789,8 @@ export function computeWdView(ctx: AnnualCtx, mypm: any): WdView {
       target: Math.round(sm?.target || 0), shortfall: Math.round(sm?.shortfall || 0),
       myUnmet: Math.round(sm?.myUnmet || 0), wifeUnmet: Math.round(sm?.wifeUnmet || 0),
       infl: Math.pow(1 + inf, y - cy),
+      rec: b.input.actuals?.[String(y)]?.n || 0,
+      plan: sim.planned?.[y] ? Object.fromEntries(ids.map((id) => [id, Math.round(sim.planned![y][id] || 0)])) : null,
     };
   });
   return {

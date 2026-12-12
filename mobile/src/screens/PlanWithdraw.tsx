@@ -790,7 +790,7 @@ export default function PlanWithdraw() {
                     </Pressable>
                   </View>
                 }>{r.y}년 자세히</SectionTitle>
-                <Text style={[s.foot, { color: t.sub, marginTop: -4, marginBottom: 6 }]}>{ages(r.y, r.myAge, r.wifeAge)} · {per === 'm' ? '만원/월' : '만원/년'} · 명목(그해 실제 금액) · ⓘ 를 누르면 계산식</Text>
+                <Text style={[s.foot, { color: t.sub, marginTop: -4, marginBottom: 6 }]}>{ages(r.y, r.myAge, r.wifeAge)} · {per === 'm' ? '만원/월' : '만원/년'} · 명목(그해 실제 금액) · ⓘ 를 누르면 계산식{r.rec ? ` · 인출기록 ${r.rec}개월 반영` : ''}</Text>
                 <Card>
                   <Text style={[s.dSec, { color: t.text, marginTop: 0 }]}>한눈에</Text>
                   <YearTable id="sum" sync={hsync} ys={years} selY={r.y} onPick={pickY} t={t} lines={[

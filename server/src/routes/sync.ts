@@ -10,6 +10,9 @@ import { bumpActivity } from '../engagement.js';
 
 type BundleRow = { version: number; json: string; updated_at: string | null };
 
+// 앱(mobile/)에서만 쓰는 mypm 필드 — 인출기록, 마지막으로 불러온 시나리오 이름
+const APP_ONLY_MYPM_KEYS = ['wdRecords', 'wdScenBase'];
+
 export default async function syncRoutes(app: FastifyInstance) {
   app.addHook('preHandler', requireAuth);
 
@@ -49,6 +52,18 @@ export default async function syncRoutes(app: FastifyInstance) {
         serverVersion: cur.version,
         incomingVersion: incoming,
       });
+    }
+
+    // 앱 전용 데이터는 웹 번들(buildDriveBundle)에 없으므로, 웹이 저장해도 지워지지 않게 서버 값을 이어 붙인다.
+    if (cur && body.mypm && typeof body.mypm === 'object') {
+      const missing = APP_ONLY_MYPM_KEYS.filter((k) => !(k in body.mypm));
+      if (missing.length) {
+        try {
+          const row = db.prepare('SELECT json FROM data_bundle WHERE user_id = ?').get(uid) as BundleRow | undefined;
+          const old = row ? JSON.parse(row.json)?.mypm : null;
+          for (const k of missing) if (old && old[k] !== undefined) body.mypm[k] = old[k];
+        } catch { /* 이전 번들 읽기 실패는 무시 */ }
+      }
     }
 
     const now = new Date().toISOString();

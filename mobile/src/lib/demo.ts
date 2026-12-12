@@ -1,7 +1,7 @@
 // 미리보기 모드 — 개발 중(Expo Go·개발 서버)에만 켜지는 샘플 데이터 화면.
 //   정식 빌드(TestFlight·앱스토어)에서는 __DEV__ 가 false 라 버튼도, 샘플 응답도 모두 꺼진다.
 //   숫자는 화면 확인용으로 지어낸 값이며 서버 계산식과 무관하다(계산식은 서버 전용 원칙 유지).
-import type { WdCmpItem, AnnualView, Bundle, CashAdj, CashEdit, DepositEdit, Derived, DividendView, DivEntry, Holding, Me, PlanEdit, PlanEditResult, PlanItem, RecordsView, RecRow, Txn, WdEdit, WdPeriod, WdView, WdYearFx, WdConsView } from './api';
+import type { WdCmpItem, AnnualView, Bundle, CashAdj, CashEdit, DepositEdit, Derived, DividendView, DivEntry, Holding, Me, PlanEdit, PlanEditResult, PlanItem, RecordsView, RecRow, Txn, WdEdit, WdPeriod, WdView, WdYearFx, WdConsView, WdRecView } from './api';
 
 export const DEMO_ENABLED = __DEV__;
 export const DEMO_TOKEN = '__mypm_demo__';
@@ -402,6 +402,9 @@ export function demoEditWd(e: WdEdit): { ok: true; version: number } {
   else if (e.op === 'income' && e.monthlyManwon != null && e.who === 'my') demoWd.np = e.monthlyManwon;
   else if (e.op === 'consApply') { demoWd.consApplied = { myPP1Anse: (e.my?.pp1AnseMv ?? 0) * 1e6, wifePP1Anse: (e.wife?.pp1AnseMv ?? 0) * 1e6 }; demoWd.myCons = true; demoWd.wifeCons = true; }
   else if (e.op === 'consClear') demoWd.consApplied = null;
+  else if (e.op === 'recConfirm') demoRec.months[e.ym] = Object.fromEntries(Object.entries(e.acc).filter(([, v]) => v > 0).map(([k, v]) => [k, v * 1e4]));
+  else if (e.op === 'recDelete') delete demoRec.months[e.ym];
+  else if (e.op === 'recDay') demoRec.day = e.day;
   return { ok: true, version: 1 };
 }
 
@@ -453,5 +456,54 @@ export function demoWdCons(): WdConsView {
         { id: 'wife_pension1', name: '배우자 개인연금 1', dc: false, total: 110 * M, anse: 20 * M, dcRaw: 0 },
       ] },
     ],
+  };
+}
+
+// 미리보기: 인출기록 — 작년부터 인출을 시작했다고 가정한 표본(실제 인출계획 표본과는 별개)
+const demoRecPlan: Record<number, Record<string, number>> = {};
+const demoRec = (() => {
+  const cy = new Date().getFullYear(), cm = new Date().getMonth() + 1;
+  const months: Record<string, Record<string, number>> = {};
+  for (let y = cy - 1; y <= cy; y++) {
+    const f = y === cy ? 1.022 : 1;
+    demoRecPlan[y] = { pension1: Math.round(150 * f) * 1e4, irp: Math.round(90 * f) * 1e4, wife_pension1: Math.round(100 * f) * 1e4 };
+    for (let m = 1; m <= 12; m++) {
+      if (y === cy && m >= cm - 1) break;
+      const p = demoRecPlan[y];
+      const extra = (y === cy - 1 && m === 5) ? 500e4 : (y === cy - 1 && m === 9) ? -60e4 : (y === cy && m === 3) ? 300e4 : 0;
+      months[`${y}-${String(m).padStart(2, '0')}`] = { ...p, pension1: p.pension1 + extra };
+    }
+  }
+  return { day: 25, months };
+})();
+export function demoWdRec(): WdRecView {
+  const now = new Date(), cy = now.getFullYear();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const today = `${cy}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  const sum = (o: Record<string, number> | null) => Object.values(o || {}).reduce((a, b) => a + b, 0);
+  const due: string[] = [];
+  let next: WdRecView['next'] = null;
+  const years = [cy - 1, cy].map((y) => {
+    const plan = demoRecPlan[y];
+    const months = Array.from({ length: 12 }, (_, i) => {
+      const m = i + 1, ym = `${y}-${pad(m)}`, date = `${ym}-${pad(demoRec.day)}`;
+      const act = demoRec.months[ym] || null;
+      const status = act ? 'done' as const : date <= today ? 'due' as const : 'future' as const;
+      if (status === 'due') due.push(ym);
+      if (status === 'future' && !next) next = { ym, date, plan, planTotal: sum(plan) };
+      return { m, ym, date, status, plan, planTotal: sum(plan), act, actTotal: sum(act), at: act ? today : null };
+    });
+    const done = months.filter((x) => x.status === 'done');
+    return { y, myAge: y - 1965, planYear: sum(plan) * 12, actYear: done.reduce((a, x) => a + x.actTotal, 0), planDone: done.reduce((a, x) => a + x.planTotal, 0), done: done.length, months };
+  });
+  return {
+    ready: true, today, day: demoRec.day, startYear: cy - 1, currentYear: cy,
+    accounts: [
+      { id: 'pension1', name: '개인통합1(나)', color: '#3b82f6', who: 'my' },
+      { id: 'irp', name: 'IRP', color: '#0ea5e9', who: 'my' },
+      { id: 'wife_pension1', name: '개인연금(배우자)', color: '#ec4899', who: 'wife' },
+    ],
+    years, due, next,
+    total: { act: years.reduce((a, y) => a + y.actYear, 0), planDone: years.reduce((a, y) => a + y.planDone, 0), months: years.reduce((a, y) => a + y.done, 0), firstYm: `${cy - 1}-01` },
   };
 }
