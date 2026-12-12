@@ -1,4 +1,4 @@
-// GitHub Webhook — main 브랜치 push 시 git pull + (서버 소스 변경 시) 빌드·재시작 + CF 캐시 퍼지
+// GitHub Webhook — main 브랜치 push 시 (lock 파일 되돌림) git pull + (패키지 변경 시 npm install) + (서버 소스 변경 시) 빌드·재시작 + CF 캐시 퍼지
 //   POST /api/github-webhook  (GitHub HMAC 서명 검증)
 //   GET  /api/update?token=<UPDATE_TOKEN>  (원격 수동 트리거)
 import type { FastifyInstance } from 'fastify';
@@ -43,9 +43,42 @@ function purgeCF(log: (s: string) => void, errLog: (s: string) => void) {
     .catch(e => errLog('[deploy] CF purge 오류: ' + e.message));
 }
 
+// 집 PC 에서 생기는 '자동으로 되돌려도 되는' 로컬 변경 — pull 을 막지 않도록 pull 직전에 되돌린다.
+//   앱(mobile/) 을 띄우려고 npm install 하면 package-lock.json 이 바뀌어 git pull 이 거부됐던 문제(2026-12).
+//   lock 파일은 저장소 것이 기준이므로 되돌려도 잃는 것이 없다. (그 밖의 로컬 변경은 건드리지 않음)
+const RESETTABLE = ['mobile/package-lock.json', 'server/package-lock.json', 'package-lock.json'];
+
+function resetLockFiles(log: (s: string) => void, done: () => void) {
+  exec(`git -C "${repoRoot}" status --porcelain`, (_e, out) => {
+    const dirty = (out ?? '').split('\n').map(l => l.slice(3).trim()).filter(f => RESETTABLE.includes(f));
+    if (!dirty.length) { done(); return; }
+    exec(`git -C "${repoRoot}" checkout -- ${dirty.map(f => `"${f}"`).join(' ')}`, (err) => {
+      if (err) log('[deploy] lock 파일 되돌리기 실패(무시하고 계속): ' + err.message);
+      else log('[deploy] 로컬에서 바뀐 lock 파일 되돌림: ' + dirty.join(', '));
+      done();
+    });
+  });
+}
+
+// 새 npm 패키지가 추가된 배포면 빌드 전에 npm install (node_modules 를 지우는 npm ci 는
+// 실행 중인 서버가 잡고 있는 네이티브 모듈 때문에 Windows 에서 실패하므로 install 사용)
+function installIfNeeded(need: boolean, log: (s: string) => void, errLog: (s: string) => void, next: () => void) {
+  if (!need) { next(); return; }
+  log('[deploy] server/package.json 변경 감지 → npm install');
+  exec('npm install --no-audit --no-fund', { cwd: serverDir }, (err, _out, stderr) => {
+    if (err) { errLog('[deploy] npm install 실패 — 빌드·재시작 생략:\n' + (stderr || err.message).trim()); return; }
+    log('[deploy] npm install 완료');
+    next();
+  });
+}
+
 export function gitPullAndPurge(log: (msg: string) => void, errLog: (msg: string) => void) {
-  exec(`git -C "${repoRoot}" pull origin main`, (pullErr, stdout) => {
-    if (pullErr) { errLog('[deploy] git pull 실패: ' + pullErr.message); return; }
+  resetLockFiles(log, () => pullAndDeploy(log, errLog));
+}
+
+function pullAndDeploy(log: (msg: string) => void, errLog: (msg: string) => void) {
+  exec(`git -C "${repoRoot}" pull origin main`, (pullErr, stdout, stderr) => {
+    if (pullErr) { errLog('[deploy] git pull 실패: ' + pullErr.message + (stderr ? '\n' + stderr.trim() : '')); return; }
     const pullMsg = stdout.trim();
     log('[deploy] git pull 완료:\n' + pullMsg);
 
@@ -57,7 +90,8 @@ export function gitPullAndPurge(log: (msg: string) => void, errLog: (msg: string
     // pull 로 새 커밋이 반영됐을 때 server/src 변경 여부 확인 (ORIG_HEAD = pull 이전 HEAD)
     exec(`git -C "${repoRoot}" diff ORIG_HEAD HEAD --name-only`, (_e, diffOut) => {
       const changed = (diffOut ?? '').split('\n').filter(Boolean);
-      const serverChanged = changed.some(f => f.startsWith('server/src/') || f === 'server/package.json');
+      const depsChanged = changed.some(f => f === 'server/package.json' || f === 'server/package-lock.json');
+      const serverChanged = depsChanged || changed.some(f => f.startsWith('server/src/'));
 
       purgeCF(log, errLog);
 
@@ -65,14 +99,16 @@ export function gitPullAndPurge(log: (msg: string) => void, errLog: (msg: string
       // (서버 소스 변경 시엔 재시작 후 startup 에서 측정됨)
       if (!serverChanged) { recordBenchAndNotify(log, errLog); return; }
 
-      log('[deploy] 서버 소스 변경 감지 → npm run build');
-      exec('npm run build', { cwd: serverDir }, (buildErr, _out, buildStderr) => {
-        if (buildErr) {
-          errLog('[deploy] 빌드 실패 — 재시작 생략:\n' + buildStderr.trim());
-          return;
-        }
-        log('[deploy] 빌드 완료 → 태스크 재시작 트리거 (독립 프로세스)');
-        restartSelf(log, errLog);
+      installIfNeeded(depsChanged, log, errLog, () => {
+        log('[deploy] 서버 소스 변경 감지 → npm run build');
+        exec('npm run build', { cwd: serverDir }, (buildErr, _out, buildStderr) => {
+          if (buildErr) {
+            errLog('[deploy] 빌드 실패 — 재시작 생략:\n' + buildStderr.trim());
+            return;
+          }
+          log('[deploy] 빌드 완료 → 태스크 재시작 트리거 (독립 프로세스)');
+          restartSelf(log, errLog);
+        });
       });
     });
   });

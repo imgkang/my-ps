@@ -36,16 +36,18 @@ push 후 Webhook이 자동으로 git pull + CF purge 실행.
 
 Webhook이 `git diff ORIG_HEAD HEAD` 로 `server/src/` 또는 `server/package.json` 변경을 감지하면
 `npm run build` 후 MyPMBackend 를 독립 프로세스로 재시작한다(약 3초 다운타임). 구현: `server/src/routes/webhook.ts`.
+- `server/package.json`·`server/package-lock.json` 이 바뀌었으면 빌드 전에 **`npm install` 도 자동**으로 한다.
+- pull 직전에 집 PC 에서 바뀐 **lock 파일**(`mobile/package-lock.json`, `server/package-lock.json`)은 자동으로 되돌린다
+  (앱 실행용 `npm install` 로 lock 파일이 바뀌어 pull 이 막히던 문제 방지). 다른 로컬 변경은 건드리지 않는다.
 
 자동으로 **안 되는** 경우만 수동 처리:
-- **새 npm 패키지 추가** — 자동 배포는 `npm install` 을 하지 않는다.
+- **집 PC 에서 lock 파일 외의 저장소 파일을 직접 고친 경우** — pull 이 거부된다. 서버 로그 `[deploy] git pull 실패` 확인 후 `git checkout -- <파일>`.
 - **`.env` 수정** — 값 반영에 재시작 필요 (admin.html "서버 제어" 재시작 버튼, 또는 아래 명령).
 - **빌드 실패** — 재시작을 생략하고 기존 서버가 계속 돈다. admin.html 서버 로그에서 `[deploy] 빌드 실패` 확인 후 수정.
 
 ```powershell
 # 관리자 PowerShell — 위 경우에만
 cd C:\Users\강민구\mypm\server
-npm install        # 패키지 추가 시에만
 npm run build
 Stop-ScheduledTask MyPMBackend; Start-ScheduledTask MyPMBackend
 ```
