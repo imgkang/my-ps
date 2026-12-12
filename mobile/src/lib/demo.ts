@@ -1,7 +1,7 @@
 // 미리보기 모드 — 개발 중(Expo Go·개발 서버)에만 켜지는 샘플 데이터 화면.
 //   정식 빌드(TestFlight·앱스토어)에서는 __DEV__ 가 false 라 버튼도, 샘플 응답도 모두 꺼진다.
 //   숫자는 화면 확인용으로 지어낸 값이며 서버 계산식과 무관하다(계산식은 서버 전용 원칙 유지).
-import type { Bundle, Derived, Holding, Me, Txn } from './api';
+import type { Bundle, DepositEdit, Derived, Holding, Me, Txn } from './api';
 
 export const DEMO_ENABLED = __DEV__;
 export const DEMO_TOKEN = '__mypm_demo__';
@@ -56,3 +56,17 @@ export const demoDerived: Derived = {
     },
   },
 };
+
+// 미리보기: 입출금 편집을 메모리에만 반영(앱을 다시 켜면 원래대로). 합계·출처 숫자는 바뀌지 않음
+export function demoEditDeposit(e: DepositEdit): { ok: true; version: number } {
+  if (e.op === 'delete') {
+    const i = demoTxns.findIndex((x) => x.id === e.id);
+    if (i >= 0) demoTxns.splice(i, 1);
+  } else if (e.op === 'add') {
+    demoTxns.push({ id: `demo_${Date.now()}`, accId: e.accId, date: e.date, amount: e.amount, ...(e.anse ? { anse: e.anse } : {}) });
+  } else {
+    const t = demoTxns.find((x) => x.id === e.id);
+    if (t) Object.assign(t, { accId: e.accId, date: e.date, amount: e.amount, anse: e.anse || undefined });
+  }
+  return { ok: true, version: 1 };
+}

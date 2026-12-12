@@ -16,3 +16,14 @@ export function accName(id: string, s?: AppSettings): string {
 export function isWifeAcc(id: string, s?: AppSettings): boolean {
   return id.startsWith('wife_') || !!s?.wife?.extraAccounts?.some((e) => e.id === id);
 }
+
+// ISA 계좌인지(세공·안세공 없음) — 웹 isIsaAccount 와 같은 규칙
+export function isIsaAcc(id: string, s?: AppSettings): boolean {
+  if (id === 'isa' || id === 'wife_isa') return true;
+  if (BASE[id]) return false;
+  return /ISA/i.test(accName(id, s));
+}
+// 인출을 시작한 계좌(입출금 추가 대상에서 제외)
+export function wdStartedAccs(s?: AppSettings): Set<string> {
+  return new Set([...(s?.my?.wdStartedAccIds ?? []), ...(s?.wife?.wdStartedAccIds ?? [])]);
+}

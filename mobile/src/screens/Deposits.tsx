@@ -1,8 +1,9 @@
 // 기록 › 원금 — 계좌별 입출금(원금) 기록
 //   합계·세공/퇴직금/안세공 구분은 서버 계산(/api/derived), 연도별 합계·목록은 기록을 단순 집계해 표시
 import { useMemo, useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
+import { TxnEditor } from '@/components/TxnEditor';
 import { Card, Centered, SectionTitle } from '@/components/ui';
 import { accName } from '@/lib/accounts';
 import type { FundSources, Txn } from '@/lib/api';
@@ -67,6 +68,7 @@ export default function Deposits() {
   const [acc, setAcc] = useState<string | null>(null); // 선택한 계좌(없으면 전체)
   const [showZero, setShowZero] = useState(false);
   const [yearSel, setYearSel] = useState<number | null>(null);
+  const [editor, setEditor] = useState<{ txn: Txn | null } | null>(null); // 입출금 추가·수정 시트
 
   const accIds = useMemo(() => Object.keys(data?.derived.data?.accounts ?? {}), [data]);
   const txns = useMemo(
@@ -114,6 +116,11 @@ export default function Deposits() {
   const zeros = accIds.filter((id) => !withRec.includes(id));
 
   const pickAcc = (id: string) => { tap(); setAcc(acc === id ? null : id); setYearSel(null); };
+  const openTxn = (x: Txn) => {
+    tap();
+    if (x.transfer || !x.id) { Alert.alert('계좌이전 기록', '계좌이전 기록은 웹에서 수정해 주세요.'); return; }
+    setEditor({ txn: x });
+  };
 
   return (
     <ScrollView
@@ -186,7 +193,11 @@ export default function Deposits() {
         ) : null}
       </Card>
 
-      <SectionTitle>입출금 내역</SectionTitle>
+      <SectionTitle right={
+        <Pressable onPress={() => { tap(); setEditor({ txn: null }); }} hitSlop={8} style={[s.addBtn, { backgroundColor: t.accent }]}>
+          <Text style={s.addText}>＋ 입출금 추가</Text>
+        </Pressable>
+      }>입출금 내역</SectionTitle>
       {groups.length === 0 ? (
         <Card><Text style={[s.empty, { color: t.sub }]}>아직 입출금 기록이 없어요.</Text></Card>
       ) : null}
@@ -200,7 +211,7 @@ export default function Deposits() {
             const amt = Number(x.amount) || 0;
             const tag = x.transfer ? (x.transfer.role === 'to' ? '이전 받음' : '이전 보냄') : amt < 0 ? '출금' : '입금';
             return (
-              <View key={x.id ?? `${x.date}_${i}`} style={[s.txRow, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.line }]}>
+              <Pressable key={x.id ?? `${x.date}_${i}`} onPress={() => openTxn(x)} style={({ pressed }) => [s.txRow, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.line }, pressed && { opacity: 0.6 }]}>
                 <View style={{ flex: 1, paddingRight: 10 }}>
                   <Text style={[s.txAcc, { color: t.text }]} numberOfLines={1}>{acc ? tag : accName(x.accId, settings)}</Text>
                   <Text style={[s.txMeta, { color: t.sub }]}>
@@ -208,11 +219,21 @@ export default function Deposits() {
                   </Text>
                 </View>
                 <Text style={[s.txAmt, { color: amt < 0 ? t.down : t.text }]}>{amt > 0 ? '+' : amt < 0 ? '−' : ''}{won(Math.abs(amt))}</Text>
-              </View>
+              </Pressable>
             );
           })}
         </Card>
       ))}
+
+      <TxnEditor
+        visible={!!editor}
+        txn={editor?.txn ?? null}
+        accIds={accIds}
+        defaultAcc={acc}
+        settings={settings}
+        onClose={() => setEditor(null)}
+        onSaved={() => { setEditor(null); reload(); }}
+      />
     </ScrollView>
   );
 }
@@ -248,5 +269,7 @@ const s = StyleSheet.create({
   txAcc: { fontSize: 15, fontWeight: '600' },
   txMeta: { fontSize: 13, marginTop: 2 },
   txAmt: { fontSize: 15, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  addBtn: { borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6 },
+  addText: { color: '#fff', fontSize: 13.5, fontWeight: '700' },
   empty: { textAlign: 'center', paddingVertical: 12, fontSize: 15 },
 });

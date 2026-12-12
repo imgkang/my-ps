@@ -1,6 +1,6 @@
 // 백엔드 API 클라이언트 — 앱은 서버가 계산한 결과만 받아 표시한다(계산식은 서버 전용).
 import { API_BASE } from './config';
-import { demoBundle, demoDerived, demoMe, isDemo } from './demo';
+import { demoBundle, demoDerived, demoEditDeposit, demoMe, isDemo } from './demo';
 
 export class AuthError extends Error {}
 
@@ -28,8 +28,8 @@ export interface ExtraAccount { id: string; name: string; active?: boolean }
 export interface AppSettings {
   wifeTitle?: string;
   hasWife?: boolean;
-  my?: { extraAccounts?: ExtraAccount[] };
-  wife?: { extraAccounts?: ExtraAccount[] };
+  my?: { extraAccounts?: ExtraAccount[]; wdStartedAccIds?: string[] };
+  wife?: { extraAccounts?: ExtraAccount[]; wdStartedAccIds?: string[] };
 }
 // 입출금 기록 한 건 (amount: 입금 +, 출금 −, 원 단위)
 export interface Txn {
@@ -57,7 +57,27 @@ function demoResponse(path: string): unknown {
   throw new Error('미리보기 모드에서는 쓸 수 없는 기능이에요');
 }
 
+// 입출금 한 건 추가·수정·삭제 — 서버가 최신 데이터에 직접 반영(현금·거래내역 연동 포함)
+export type DepositEdit =
+  | { op: 'add'; accId: string; date: string; amount: number; anse?: number }
+  | { op: 'update'; id: string; accId: string; date: string; amount: number; anse?: number }
+  | { op: 'delete'; id: string };
+
+async function post<T>(path: string, token: string, body: unknown): Promise<T> {
+  const res = await fetch(API_BASE + path, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (res.status === 401) throw new AuthError('로그인이 만료되었습니다');
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(j?.error || `서버 오류 (${res.status})`);
+  return j as T;
+}
+
 export const api = {
+  editDeposit: (t: string, e: DepositEdit) =>
+    isDemo(t) ? Promise.resolve(demoEditDeposit(e)) : post<{ ok: true; version: number }>('/api/mypm/deposits', t, e),
   me: (t: string) => request<Me>('/api/auth/me', t),
   derived: (t: string) => request<Derived>('/api/derived', t),
   bundle: (t: string) => request<Bundle>('/api/sync', t),

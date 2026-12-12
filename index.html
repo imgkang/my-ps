@@ -39,7 +39,7 @@
 </style>
 <script>try{var _fs=(JSON.parse(localStorage.getItem('pension_app_settings_v1')||'{}')||{}).fontScale;if(_fs==='s'||_fs==='l')document.documentElement.classList.add('fs-'+_fs);}catch(e){}</script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" crossorigin="anonymous"></script>
-<script src="js/chart-bottom-tip.js?v=0.901"></script>
+<script src="js/chart-bottom-tip.js?v=0.902"></script>
 <script>
 // Chart.js 가 로드 실패해도 페이지가 깨지지 않도록 가드
 window.__chartJsCDN = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js';
@@ -5293,7 +5293,7 @@ InputUX.ageProvider = function () {
   }
 })();
 
-const APP_VERSION = 'MyGP v0.901';
+const APP_VERSION = 'MyGP v0.902';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -25675,6 +25675,17 @@ function scheduleBackendAutoSave() {
 
 // 시작 시 자동 불러오기 — 다른 기기에서 저장한 최신본이 있으면 반영 후 새로고침.
 // 미인증/오프라인/이미 최신이면 조용히 skip (앱은 localStorage 캐시로 정상 동작).
+// 다른 기기(모바일 앱 등)에서 바뀐 데이터 — 화면으로 돌아올 때 서버가 더 최신이면 받아 온다.
+// 이 기기에 저장 안 된 변경(_mypmDirty)이 있으면 건드리지 않는다(그 변경은 자동저장/충돌 안내가 처리).
+let _pullOnFocusAt = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden || !window._appReady || window._mypmDirty) return;
+  const now = Date.now();
+  if (now - _pullOnFocusAt < 30000) return;
+  _pullOnFocusAt = now;
+  try { syncPullOnStartup(); } catch (_) {}
+});
+
 async function syncPullOnStartup() {
   if (isTestMode()) return;   // 테스트 모드: 서버 실제 데이터를 내려받지 않음
   try { if (window.MyPMApi && !MyPMApi.isConfigured()) MyPMApi.configure({ baseUrl: location.origin }); } catch (_) {}
