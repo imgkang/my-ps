@@ -1,6 +1,6 @@
 // 로그인 화면 — 구글 계정으로 로그인 (웹앱과 같은 계정·데이터)
 import { useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { useAuth } from '@/lib/auth';
@@ -29,7 +29,7 @@ export default function Login() {
   return (
     <SafeAreaView style={[s.wrap, { backgroundColor: t.bg }]}>
       <View style={s.hero}>
-        <Text style={s.logo}>🌱</Text>
+        <Image source={require('../../assets/sprout.png')} style={s.logo} accessibilityLabel="MyPM 새싹" />
         <Text style={[s.title, { color: t.text }]}>MyPM</Text>
         <Text style={[s.sub, { color: t.sub }]}>연금 계좌를 한눈에, 은퇴까지 차근차근</Text>
       </View>
@@ -51,7 +51,7 @@ export default function Login() {
 const s = StyleSheet.create({
   wrap: { flex: 1, justifyContent: 'space-between' },
   hero: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8 },
-  logo: { fontSize: 64 },
+  logo: { width: 96, height: 96, marginBottom: 4 },
   title: { fontSize: 34, fontWeight: '800', letterSpacing: -0.5 },
   sub: { fontSize: 16 },
   bottom: { paddingHorizontal: 24, paddingBottom: 24, gap: 10 },
