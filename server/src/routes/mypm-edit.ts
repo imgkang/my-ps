@@ -5,6 +5,9 @@
 //   POST /api/mypm/deposits  { op:'add', accId, date, amount(+입금/−출금, 원), anse? }
 //                            { op:'update', id, accId, date, amount, anse? }
 //                            { op:'delete', id }
+//                            { op:'bulk', accId, rows:[{date, amount, anse?}], toCash? }  과거 기록 일괄 추가
+//                            { op:'transfer', from, to, date, principal, anse?, anseRemain?, total?, moveHistory?, inherit? } 계좌이전
+//                            { op:'transferEdit', id, total?, anse?, inherit? }  계좌이전 편집 / delete 에 이전 id 면 짝을 함께 삭제
 //   → { ok, version, txn? }
 //   POST /api/mypm/records   계좌기록 한 건 (아래 설명)
 //   POST /api/mypm/dividends 배당기록 한 건 (아래 설명)
@@ -82,6 +85,166 @@ function snapshotHoldingsToday(m: any) {
     const arr = hist[code]; const last = arr[arr.length - 1];
     if (last && Object.keys(last.a).length) upsert(code, {});
   }
+}
+
+// ─── 원금: 과거 기록 일괄 추가 · 계좌이전 (웹 saveRecurTxns / saveTransferTxn / saveTransferEdit 와 같은 규칙) ───
+function isTransferId(uid: number, id: string): boolean {
+  if (!id) return false;
+  const row = db.prepare('SELECT json FROM data_bundle WHERE user_id = ?').get(uid) as { json: string } | undefined;
+  const t = row ? (JSON.parse(row.json)?.mypm?.deposits?.transactions || []).find((x: any) => x.id === id) : null;
+  return !!t?.transfer;
+}
+// 계좌이전 짝 찾기 (웹 _findTransferPair)
+function findTransferPair(txns: any[], t: any): { from: any; to: any } | null {
+  if (!t?.transfer) return null;
+  const other = txns.find((x) => x !== t && x.transfer && x.date === t.date && x.transfer.role !== t.transfer.role
+    && (t.transfer.role === 'to'
+      ? (x.accId === t.transfer.fromAccId && x.transfer.toAccId === t.accId)
+      : (x.accId === t.transfer.toAccId && x.transfer.fromAccId === t.accId))
+    && Math.abs(Number(x.amount) || 0) === Math.abs(Number(t.amount) || 0));
+  if (!other) return null;
+  return t.transfer.role === 'to' ? { from: other, to: t } : { from: t, to: other };
+}
+// 이전 계좌의 계승 후보 입금기록 (웹 _transferSourceDeposits). avail = 금액 − 다른 이전이 이미 계승한 금액
+function transferSources(txns: any[], fromAccId: string, date: string, exclude: any) {
+  const used: Record<string, number> = {};
+  for (const t of txns) {
+    if (t.accId !== fromAccId || t.transfer?.role !== 'from' || !Array.isArray(t.transfer.inherit) || t === exclude) continue;
+    for (const i of t.transfer.inherit) if (i.srcId) used[i.srcId] = (used[i.srcId] || 0) + (Number(i.amount) || 0);
+  }
+  const items: { key: string; date: string; amount: number; avail: number }[] = [];
+  for (const t of txns) {
+    if (t.accId !== fromAccId || String(t.date || '') > date || !(Number(t.amount) > 0)) continue;
+    if (t.transfer?.role === 'to' && Array.isArray(t.transfer.inherit) && t.transfer.inherit.length) {
+      t.transfer.inherit.forEach((i: any, k: number) => items.push({ key: `${t.id}#${k}`, date: i.date, amount: Number(i.amount) || 0, avail: 0 }));
+    } else items.push({ key: t.id, date: t.date, amount: Number(t.amount) || 0, avail: 0 });
+  }
+  for (const x of items) x.avail = Math.max(0, x.amount - (used[x.key] || 0));
+  return items;
+}
+function collectInherit(txns: any[], fromAccId: string, date: string, prin: number, sel: any, exclude: any): { date: string; amount: number; srcId: string }[] {
+  if (!Array.isArray(sel)) return [];
+  const byKey = Object.fromEntries(transferSources(txns, fromAccId, date, exclude).map((d) => [d.key, d]));
+  const out: { date: string; amount: number; srcId: string }[] = [];
+  for (const it of sel) {
+    const d = byKey[String(it?.srcId || '')]; const a = Math.round(Number(it?.amount) || 0);
+    if (!d || a <= 0) continue;
+    if (a > d.avail) throw new EditError(400, `${d.date} 입금기록의 계승 금액이 남은 금액(${d.avail.toLocaleString('ko-KR')}원)보다 커요`);
+    out.push({ date: d.date, amount: a, srcId: d.key });
+  }
+  const sum = out.reduce((s, x) => s + x.amount, 0);
+  if (out.length && sum !== prin) throw new EditError(400, `계승할 입금기록 합계(${sum.toLocaleString('ko-KR')}원)가 이전 원금(${prin.toLocaleString('ko-KR')}원)과 같아야 해요`);
+  return out.sort((a, b) => a.date.localeCompare(b.date));
+}
+
+function depositExtra(m: any, op: string, b: any): any {
+  m.deposits = m.deposits && Array.isArray(m.deposits.transactions) ? m.deposits : { transactions: [] };
+  m.cashAccounts = m.cashAccounts && typeof m.cashAccounts === 'object' ? m.cashAccounts : {};
+  m.cashAdjRecords = Array.isArray(m.cashAdjRecords) ? m.cashAdjRecords : [];
+  const txns: any[] = m.deposits.transactions;
+  const cash: Record<string, number> = m.cashAccounts;
+  const settings = m.appSettings || {};
+  const active = activeAccountIds(settings);
+  const validDate = (d: string) => DATE_RE.test(d) && !isNaN(Date.parse(d));
+
+  // 과거 기록 일괄 추가 { accId, rows:[{date, amount, anse?}], toCash? }
+  if (op === 'bulk') {
+    const accId = String(b.accId || '');
+    if (!active.includes(accId)) throw new EditError(400, '계좌를 선택해 주세요');
+    const rows = Array.isArray(b.rows) ? b.rows : [];
+    if (!rows.length || rows.length > 1200) throw new EditError(400, '추가할 기록을 확인해 주세요');
+    const isa = isIsa(accId, settings);
+    const toCash = !!b.toCash;
+    for (const r of rows) {
+      const date = String(r?.date || ''), amount = Math.round(Number(r?.amount) || 0);
+      if (!validDate(date)) throw new EditError(400, '날짜를 확인해 주세요');
+      if (!(amount > 0)) throw new EditError(400, '매월 입금액을 확인해 주세요');
+      const anse = isa ? 0 : Math.max(0, Math.min(amount, Math.round(Number(r?.anse) || 0)));
+      const entry: any = { id: genId(), accId, date, amount };
+      if (anse > 0) entry.anse = anse;
+      txns.push(entry);
+      if (toCash) {
+        cash[accId] = (Number(cash[accId]) || 0) + amount;
+        m.cashAdjRecords.push({ id: genId(), date, accId, type: 'add', amount, note: '납입', txnId: entry.id });
+      }
+    }
+    return { count: rows.length };
+  }
+
+  // 계좌이전 삭제 — 짝(보냄·받음)을 함께 지운다. 현금은 이전 때 바뀌지 않았으므로 그대로, 옮긴 보유종목·계좌기록도 그대로
+  if (op === 'delete') {
+    const t = txns.find((x) => x.id === b.id);
+    if (!t) throw new EditError(404, '이미 삭제된 기록이에요');
+    const pair = findTransferPair(txns, t);
+    const gone = new Set([t, ...(pair ? [pair.from, pair.to] : [])]);
+    m.deposits.transactions = txns.filter((x) => !gone.has(x));
+    return { removed: gone.size };
+  }
+
+  // 계좌이전 편집 { id, total?, anse?, inherit?:[{srcId, amount}] } — 계좌·날짜·원금은 고정
+  if (op === 'transferEdit') {
+    const t = txns.find((x) => x.id === b.id);
+    const pair = findTransferPair(txns, t);
+    if (!pair) throw new EditError(404, '짝이 되는 계좌이전 기록을 찾을 수 없어요');
+    const prin = Math.abs(Number(pair.to.amount) || 0);
+    const total = Math.max(0, Math.round(Number(b.total) || 0));
+    if (total && total < prin) throw new EditError(400, '이전 총액은 이전 원금보다 작을 수 없어요');
+    const anse = isIsa(pair.to.accId, settings) ? 0 : Math.max(0, Math.round(Number(b.anse) || 0));
+    if (anse > Math.max(prin, total)) throw new EditError(400, '받는 계좌 안세공이 이전 총액보다 클 수 없어요');
+    const inherit = collectInherit(txns, pair.from.accId, pair.to.date, prin, b.inherit, pair.from);
+    for (const x of [pair.from, pair.to]) {
+      if (total && total !== prin) x.transfer.total = total; else delete x.transfer.total;
+      x.transfer.inherit = inherit; // [] = 계승 안 함(명시)
+    }
+    if (anse > 0) pair.to.anse = anse; else delete pair.to.anse;
+    return { id: pair.to.id };
+  }
+
+  // 새 계좌이전 { from, to, date, principal, anse?(받는 계좌 안세공), anseRemain?(이전 후 남는 안세공), total?, moveHistory?, inherit? }
+  const from = String(b.from || ''), to = String(b.to || ''), date = String(b.date || '');
+  const prin = Math.round(Number(b.principal) || 0);
+  if (!active.includes(from) || !active.includes(to) || from === to) throw new EditError(400, '서로 다른 두 계좌를 선택해 주세요');
+  if (!validDate(date)) throw new EditError(400, '이전일을 확인해 주세요');
+  if (!(prin > 0)) throw new EditError(400, '이전할 원금을 입력해 주세요');
+  const fromIsa = isIsa(from, settings), toIsa = isIsa(to, settings);
+  const fromAnse = fromIsa ? 0 : Math.max(0, txns.filter((t) => t.accId === from && t.date <= date).reduce((s, t) => s + (Number(t.anse) || 0), 0));
+  const total = Math.max(0, Math.round(Number(b.total) || 0));
+  const trAnse = toIsa || b.anse == null || b.anse === '' ? 0 : Math.round(Number(b.anse) || 0);
+  const anseRemain = fromIsa || b.anseRemain == null || b.anseRemain === '' ? fromAnse : Math.round(Number(b.anseRemain) || 0);
+  if (trAnse < 0) throw new EditError(400, '받는 계좌 안세공은 0 이상이어야 해요');
+  if (trAnse > Math.max(prin, total)) throw new EditError(400, '받는 계좌 안세공이 이전 금액보다 클 수 없어요');
+  if (anseRemain < 0) throw new EditError(400, '이전 후 남는 안세공은 0 이상이어야 해요');
+  if (anseRemain > fromAnse) throw new EditError(400, `이전 후 남는 안세공이 지금 안세공(${fromAnse.toLocaleString('ko-KR')}원)보다 클 수 없어요`);
+  if (total && total < prin) throw new EditError(400, '이전 총액은 이전 원금보다 작을 수 없어요');
+  const inherit = collectInherit(txns, from, date, prin, b.inherit, null);
+  const extra = { ...(total ? { total } : {}), ...(inherit.length ? { inherit } : {}) };
+  const fromAnseDelta = Math.round(fromAnse - anseRemain);
+  if (b.moveHistory) {
+    // 웹 migrateAccountInvestmentHistory — 보유종목 수량·평단, 계좌기록 평가액을 받는 계좌로 합침
+    for (const h of Array.isArray(m.holdings) ? m.holdings : []) {
+      const src = h.accounts?.[from];
+      if (!src) continue;
+      const dst = h.accounts[to] || { qty: 0, avgPrice: 0 };
+      const sq = Number(src.qty) || 0, sa = Number(src.avgPrice) || 0, dq = Number(dst.qty) || 0, da = Number(dst.avgPrice) || 0;
+      const tq = sq + dq;
+      h.accounts[to] = { qty: tq, avgPrice: Math.round(tq > 0 ? (sq * sa + dq * da) / tq : 0) };
+      delete h.accounts[from];
+    }
+    for (const r of Array.isArray(m.monthlyRecords) ? m.monthlyRecords : []) {
+      if (!r.accounts || typeof r.accounts !== 'object') continue;
+      const v = Number(r.accounts[from]) || 0;
+      if (!v) continue;
+      r.accounts[to] = (Number(r.accounts[to]) || 0) + v;
+      delete r.accounts[from];
+    }
+    snapshotHoldingsToday(m);
+  }
+  const fromTx = { id: genId(), accId: from, date, amount: -prin, ...(fromAnseDelta > 0 ? { anse: -fromAnseDelta } : {}),
+    transfer: { role: 'from', toAccId: to, principal: prin, amount: prin, ...extra } };
+  const toTx = { id: genId(), accId: to, date, amount: prin, ...(trAnse > 0 ? { anse: trAnse } : {}),
+    transfer: { role: 'to', fromAccId: from, principal: prin, amount: prin, ...extra } };
+  txns.push(fromTx, toTx);
+  return { id: toTx.id };
 }
 
 export default async function mypmEditRoutes(app: FastifyInstance) {
@@ -451,7 +614,19 @@ export default async function mypmEditRoutes(app: FastifyInstance) {
     const uid = userId(req);
     const b = (req.body || {}) as any;
     const op = String(b.op || '');
-    if (!['add', 'update', 'delete'].includes(op)) return reply.code(400).send({ error: '알 수 없는 요청이에요' });
+    if (!['add', 'update', 'delete', 'bulk', 'transfer', 'transferEdit'].includes(op)) return reply.code(400).send({ error: '알 수 없는 요청이에요' });
+
+    // 과거 기록 일괄 추가 · 계좌이전 — 아래 depositExtra 에서 처리
+    if (op === 'bulk' || op === 'transfer' || op === 'transferEdit' || (op === 'delete' && isTransferId(uid, String(b.id || '')))) {
+      try {
+        const { version, result } = editMypm(uid, (m) => depositExtra(m, op, b));
+        try { recomputeDerivedForUser(uid); } catch (e) { req.log.error(e, 'derived recompute failed'); }
+        return { ok: true, version, ...result };
+      } catch (e) {
+        if (e instanceof EditError) return reply.code(e.code).send({ error: e.message });
+        throw e;
+      }
+    }
 
     try {
       const result = db.transaction(() => {

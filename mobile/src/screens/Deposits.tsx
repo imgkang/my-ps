@@ -1,9 +1,13 @@
-// 기록 › 원금 — 계좌별 입출금(원금) 기록
+// 기록 › 원금 — 계좌별 입출금(원금) 기록. 웹 「💰 원금 기록」과 같은 기능
 //   합계·세공/퇴직금/안세공 구분은 서버 계산(/api/derived), 연도별 합계·목록은 기록을 단순 집계해 표시
+//   입출금 한 건 / 과거 기록 일괄 추가 / 계좌이전(새로·편집·삭제) — 저장은 모두 서버 /api/mypm/deposits
 import { useMemo, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { Alert } from '@/lib/alert';
+import Svg, { Circle, Line, Path, Rect } from 'react-native-svg';
 import * as Haptics from 'expo-haptics';
+import { BulkTxnSheet } from '@/components/BulkTxnSheet';
+import { smoothPath } from '@/components/LineChart';
+import { TransferSheet } from '@/components/TransferSheet';
 import { TxnEditor } from '@/components/TxnEditor';
 import { Card, Centered, SectionTitle } from '@/components/ui';
 import { accName } from '@/lib/accounts';
@@ -14,6 +18,9 @@ import { usePortfolio } from '@/lib/usePortfolio';
 
 const tap = () => Haptics.selectionAsync().catch(() => {});
 const SRC_COLORS = { retire: '#7c3aed', segong: '#0284c7', anse: '#d97706' } as const;
+// 계좌 색 — 웹 원금 그래프와 같은 순서
+const ACC_COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#14b8a6', '#6366f1', '#f97316', '#06b6d4'];
+const CUM_COLOR = '#0f766e';
 
 function SourceChips({ src }: { src?: FundSources }) {
   if (!src) return null;
@@ -30,32 +37,54 @@ function SourceChips({ src }: { src?: FundSources }) {
   );
 }
 
-// 연도별 순입금 막대 — 막대를 누르면 아래 정보 카드에 그 해 내역
-function YearBars({ years, sums, selected, onSelect, t }: { years: string[]; sums: number[]; selected: number; onSelect: (i: number) => void; t: Theme }) {
-  const max = Math.max(0, ...sums), min = Math.min(0, ...sums);
-  const span = max - min || 1;
-  const H = 150;
-  const zeroY = (max / span) * H; // 위에서부터 0선까지
-  const step = Math.ceil(years.length / 6); // x축 글자는 띄엄띄엄
+// 연도별 순입금 막대(전체: 계좌별로 쌓음, 계좌 선택: 그 계좌) + 누적 총액 선(자체 눈금)
+//   막대를 누르거나 끌면 그 해 선택 — 값은 그래프 카드 안 정보 카드에
+function YearChart({ years, stacks, cum, selected, onSelect, t }: {
+  years: string[]; stacks: { color: string; values: number[] }[]; cum: number[]; selected: number; onSelect: (i: number) => void; t: Theme;
+}) {
+  const [w, setW] = useState(0);
+  const H = 170, top = 10, bot = 6;
+  const n = years.length;
+  const pos = years.map((_, i) => stacks.reduce((s, k) => s + Math.max(0, k.values[i]), 0));
+  const neg = years.map((_, i) => stacks.reduce((s, k) => s + Math.min(0, k.values[i]), 0));
+  const hi = Math.max(1, ...pos), lo = Math.min(0, ...neg);
+  const Y = (v: number) => top + ((hi - v) / (hi - lo)) * (H - top - bot);
+  const cHi = Math.max(1, ...cum), cLo = Math.min(0, ...cum);
+  const CY = (v: number) => top + ((cHi - v) / (cHi - cLo)) * (H - top - bot);
+  const slot = n ? w / n : 0, bw = Math.max(3, Math.min(28, slot * 0.62));
+  const X = (i: number) => slot * i + slot / 2;
+  const pick = (lx: number) => { if (!slot) return; const i = Math.max(0, Math.min(n - 1, Math.floor(lx / slot))); if (i !== selected) { tap(); onSelect(i); } };
+  const step = Math.ceil(n / 6);
   return (
     <View>
-      <View style={{ height: H, flexDirection: 'row', alignItems: 'stretch', gap: 4 }}>
-        {sums.map((v, i) => {
-          const h = Math.max(2, (Math.abs(v) / span) * H);
-          const on = i === selected;
-          const color = v >= 0 ? t.accent : t.down;
-          return (
-            <Pressable key={years[i]} style={{ flex: 1 }} onPress={() => { tap(); onSelect(i); }}>
-              <View style={{ position: 'absolute', left: 0, right: 0, top: v >= 0 ? zeroY - h : zeroY, height: h, borderRadius: 4, backgroundColor: color, opacity: on ? 1 : 0.45 }} />
-            </Pressable>
-          );
-        })}
+      <View style={{ height: H }} onLayout={(e) => setW(e.nativeEvent.layout.width)}
+        onStartShouldSetResponder={() => true} onMoveShouldSetResponder={() => true} onResponderTerminationRequest={() => true}
+        onResponderGrant={(e) => pick(e.nativeEvent.locationX)} onResponderMove={(e) => pick(e.nativeEvent.locationX)}>
+        {w > 0 ? (
+          <Svg width={w} height={H} pointerEvents="none">
+            <Line x1={0} x2={w} y1={Y(0)} y2={Y(0)} stroke={t.line} strokeWidth={1} />
+            {years.map((y, i) => {
+              let up = 0, dn = 0;
+              const op = i === selected ? 1 : 0.5;
+              return stacks.map((k, j) => {
+                const v = k.values[i];
+                if (!v) return null;
+                const a = v > 0 ? up : dn, b = a + v;
+                if (v > 0) up = b; else dn = b;
+                const y1 = Y(Math.max(a, b)), y2 = Y(Math.min(a, b));
+                return <Rect key={`${y}_${j}`} x={X(i) - bw / 2} y={y1} width={bw} height={Math.max(1.5, y2 - y1)} rx={Math.min(4, bw / 3)} fill={k.color} opacity={op} />;
+              });
+            })}
+            <Line x1={X(selected)} x2={X(selected)} y1={0} y2={H} stroke={t.sub} strokeWidth={1} strokeDasharray="3,3" />
+            <Path d={smoothPath(cum.map((v, i) => [X(i), CY(v)]))} stroke={CUM_COLOR} strokeWidth={2.5} fill="none" strokeLinecap="round" />
+            <Circle cx={X(selected)} cy={CY(cum[selected] ?? 0)} r={4.5} fill={t.card} stroke={CUM_COLOR} strokeWidth={2.5} />
+          </Svg>
+        ) : null}
       </View>
-      <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: t.line }} />
-      <View style={{ flexDirection: 'row', gap: 4, marginTop: 6 }}>
+      <View style={{ flexDirection: 'row', marginTop: 6 }}>
         {years.map((y, i) => (
           <Text key={y} style={[s.axis, { color: i === selected ? t.text : t.sub, fontWeight: i === selected ? '700' : '400' }]}>
-            {i % step === (years.length - 1) % step || i === selected ? `'${y.slice(2)}` : ''}
+            {i % step === (n - 1) % step || i === selected ? `'${y.slice(2)}` : ''}
           </Text>
         ))}
       </View>
@@ -70,6 +99,9 @@ export default function Deposits() {
   const [showZero, setShowZero] = useState(false);
   const [yearSel, setYearSel] = useState<number | null>(null);
   const [editor, setEditor] = useState<{ txn: Txn | null } | null>(null); // 입출금 추가·수정 시트
+  const [bulk, setBulk] = useState(false);                                 // 과거 기록 일괄 추가
+  const [transfer, setTransfer] = useState<{ id: string | null } | null>(null); // 계좌이전 새로·편집
+  const [open, setOpen] = useState<Set<string> | null>(null);            // 펼친 연도(처음엔 가장 최근 해만)
 
   const accIds = useMemo(() => Object.keys(data?.derived.data?.accounts ?? {}), [data]);
   const txns = useMemo(
@@ -90,8 +122,11 @@ export default function Deposits() {
     const sums = years.map((y) => Object.values(byYear[y]).reduce((a, b) => a + b, 0));
     let run = 0;
     const cum = sums.map((v) => (run += v));
-    return { years, byYear, sums, cum };
-  }, [txns]);
+    const stacks = acc
+      ? [{ id: acc, color: '#60a5fa', values: sums }]
+      : accIds.map((id, i) => ({ id, color: ACC_COLORS[i % ACC_COLORS.length], values: years.map((y) => byYear[y][id] ?? 0) })).filter((k) => k.values.some((v) => v));
+    return { years, byYear, sums, cum, stacks };
+  }, [txns, acc, accIds]);
   // 목록: 최근 순, 연도로 묶음
   const groups = useMemo(() => {
     const sorted = [...txns].sort((a, b) => b.date.localeCompare(a.date));
@@ -116,10 +151,15 @@ export default function Deposits() {
   const withRec = accIds.filter((id) => (d?.accounts[id]?.principal ?? 0) !== 0 || id === acc);
   const zeros = accIds.filter((id) => !withRec.includes(id));
 
-  const pickAcc = (id: string) => { tap(); setAcc(acc === id ? null : id); setYearSel(null); };
+  const allTxns = data.txns;
+  const opened = open ?? new Set(groups.slice(0, 1).map((g) => g.year));
+  const toggleYear = (y: string) => { tap(); const n = new Set(opened); if (n.has(y)) n.delete(y); else n.add(y); setOpen(n); };
+  const colorOf = (id: string) => chart?.stacks.find((k) => k.id === id)?.color ?? t.sub;
+  const pickAcc = (id: string) => { tap(); setAcc(acc === id ? null : id); setYearSel(null); setOpen(null); };
   const openTxn = (x: Txn) => {
     tap();
-    if (x.transfer || !x.id) { Alert.alert('계좌이전 기록', '계좌이전 기록은 웹에서 수정해 주세요.'); return; }
+    if (!x.id) return;
+    if (x.transfer) { setTransfer({ id: x.id }); return; }
     setEditor({ txn: x });
   };
 
@@ -142,8 +182,14 @@ export default function Deposits() {
 
       {chart ? (
         <Card>
-          <Text style={[s.cardTitle, { color: t.text }]}>연도별 순입금</Text>
-          <YearBars years={chart.years} sums={chart.sums} selected={sel} onSelect={setYearSel} t={t} />
+          <Text style={[s.cardTitle, { color: t.text }]}>연도별 순입금{acc ? ` · ${accName(acc, settings)}` : ''}</Text>
+          <YearChart years={chart.years} stacks={chart.stacks} cum={chart.cum} selected={sel} onSelect={setYearSel} t={t} />
+          <View style={s.legend}>
+            {chart.stacks.map((k) => (
+              <View key={k.id} style={s.legItem}><View style={[s.legDot, { backgroundColor: k.color }]} /><Text style={[s.legText, { color: t.sub }]}>{acc ? '연간 순입금' : accName(k.id, settings)}</Text></View>
+            ))}
+            <View style={s.legItem}><View style={[s.legDot, { backgroundColor: CUM_COLOR }]} /><Text style={[s.legText, { color: t.sub }]}>누적 총액</Text></View>
+          </View>
           {/* 그래프 값 정보는 그래프 카드 안에 */}
           <View style={[s.info, { backgroundColor: t.chip }]}>
             <View style={s.infoHead}>
@@ -153,13 +199,13 @@ export default function Deposits() {
             {!acc
               ? Object.entries(chart.byYear[chart.years[sel]]).filter(([, v]) => v).sort((a, b) => b[1] - a[1]).map(([id, v]) => (
                   <View key={id} style={s.infoRow}>
-                    <Text style={[s.infoLabel, { color: t.sub }]}>{accName(id, settings)}</Text>
+                    <View style={s.legItem}><View style={[s.legDot, { backgroundColor: colorOf(id) }]} /><Text style={[s.infoLabel, { color: t.sub }]}>{accName(id, settings)}</Text></View>
                     <Text style={[s.infoVal, { color: v < 0 ? t.down : t.text }]}>{v > 0 ? '+' : ''}{eok(v)}</Text>
                   </View>
                 ))
               : null}
             <View style={s.infoRow}>
-              <Text style={[s.infoLabel, { color: t.sub }]}>누적</Text>
+              <View style={s.legItem}><View style={[s.legDot, { backgroundColor: CUM_COLOR }]} /><Text style={[s.infoLabel, { color: t.sub }]}>누적 총액</Text></View>
               <Text style={[s.infoVal, { color: t.text }]}>{eok(chart.cum[sel])}</Text>
             </View>
           </View>
@@ -199,25 +245,47 @@ export default function Deposits() {
           <Text style={s.addText}>＋ 입출금 추가</Text>
         </Pressable>
       }>입출금 내역</SectionTitle>
+      <View style={s.actions}>
+        <Pressable onPress={() => { tap(); setBulk(true); }} style={({ pressed }) => [s.action, { backgroundColor: t.card, borderColor: t.line, opacity: pressed ? 0.7 : 1 }]}>
+          <Text style={[s.actionTitle, { color: t.text }]}>🗂️ 과거 기록 추가</Text>
+          <Text style={[s.actionSub, { color: t.sub }]}>지난 매월 입금 일괄</Text>
+        </Pressable>
+        <Pressable onPress={() => { tap(); setTransfer({ id: null }); }} style={({ pressed }) => [s.action, { backgroundColor: t.card, borderColor: t.line, opacity: pressed ? 0.7 : 1 }]}>
+          <Text style={[s.actionTitle, { color: t.text }]}>🔁 계좌이전</Text>
+          <Text style={[s.actionSub, { color: t.sub }]}>ISA 만기 이전 포함</Text>
+        </Pressable>
+      </View>
       {groups.length === 0 ? (
         <Card><Text style={[s.empty, { color: t.sub }]}>아직 입출금 기록이 없어요.</Text></Card>
       ) : null}
       {groups.map((g) => (
         <Card key={g.year} style={{ paddingVertical: 4 }}>
-          <View style={[s.yearHead, { borderBottomColor: t.line }]}>
-            <Text style={[s.yearTitle, { color: t.text }]}>{g.year}년</Text>
+          <Pressable onPress={() => toggleYear(g.year)} style={[s.yearHead, opened.has(g.year) && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line }]}>
+            <Text style={[s.yearTitle, { color: t.text }]}><Text style={{ color: t.sub }}>{opened.has(g.year) ? '▾ ' : '▸ '}</Text>{g.year}년</Text>
             <Text style={[s.yearSum, { color: g.sum < 0 ? t.down : t.sub }]}>{g.items.length}건 · {g.sum > 0 ? '+' : ''}{eok(g.sum)}</Text>
-          </View>
-          {g.items.map((x, i) => {
+          </Pressable>
+          {opened.has(g.year) && g.items.map((x, i) => {
             const amt = Number(x.amount) || 0;
-            const tag = x.transfer ? (x.transfer.role === 'to' ? '이전 받음' : '이전 보냄') : amt < 0 ? '출금' : '입금';
+            const tr = x.transfer;
+            const tag = tr
+              ? (tr.role === 'to' ? `이전 받음 ← ${accName(tr.fromAccId ?? '', settings)}` : `이전 보냄 → ${accName(tr.toAccId ?? '', settings)}`)
+              : amt < 0 ? '출금' : '입금';
+            const trTotal = tr?.total && tr.total !== Math.abs(amt) ? tr.total : 0;
             return (
               <Pressable key={x.id ?? `${x.date}_${i}`} onPress={() => openTxn(x)} style={({ pressed }) => [s.txRow, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.line }, pressed && { opacity: 0.6 }]}>
                 <View style={{ flex: 1, paddingRight: 10 }}>
                   <Text style={[s.txAcc, { color: t.text }]} numberOfLines={1}>{acc ? tag : accName(x.accId, settings)}</Text>
-                  <Text style={[s.txMeta, { color: t.sub }]}>
-                    {x.date.slice(5).replace('-', '.')}{acc ? '' : ` · ${tag}`}{x.anse ? ` · 안세공 ${eok(x.anse)}` : ''}
+                  <Text style={[s.txMeta, { color: t.sub }]} numberOfLines={1}>
+                    {x.date.slice(5).replace('-', '.')}{acc ? '' : ` · ${tag}`}
                   </Text>
+                  {x.anse || tr || x.autoFromPlan ? (
+                    <View style={s.badges}>
+                      {x.anse ? <Text style={[s.badge, { color: '#92400e', backgroundColor: '#fef3c7' }]}>안세공 {x.anse < 0 ? '−' : ''}{eok(Math.abs(x.anse))}</Text> : null}
+                      {tr ? <Text style={[s.badge, { color: '#3730a3', backgroundColor: '#eef2ff' }]}>계좌이전{tr.inherit?.length ? ' · 입금기록 계승' : ''}</Text> : null}
+                      {trTotal ? <Text style={[s.badge, { color: t.sub, backgroundColor: t.chip }]}>총액 {eok(trTotal)}</Text> : null}
+                      {x.autoFromPlan ? <Text style={[s.badge, { color: '#065f46', backgroundColor: '#ecfdf5' }]}>자동</Text> : null}
+                    </View>
+                  ) : null}
                 </View>
                 <Text style={[s.txAmt, { color: amt < 0 ? t.down : t.text }]}>{amt > 0 ? '+' : amt < 0 ? '−' : ''}{won(Math.abs(amt))}</Text>
               </Pressable>
@@ -235,6 +303,10 @@ export default function Deposits() {
         onClose={() => setEditor(null)}
         onSaved={() => { setEditor(null); reload(); }}
       />
+      <BulkTxnSheet visible={bulk} accIds={accIds} defaultAcc={acc} settings={settings} txns={allTxns}
+        onClose={() => setBulk(false)} onSaved={() => { setBulk(false); reload(); }} />
+      <TransferSheet visible={!!transfer} editId={transfer?.id ?? null} accIds={accIds} settings={settings} txns={allTxns}
+        onClose={() => setTransfer(null)} onSaved={() => { setTransfer(null); reload(); }} />
     </ScrollView>
   );
 }
@@ -263,7 +335,17 @@ const s = StyleSheet.create({
   dot: { width: 6, height: 6, borderRadius: 3, marginLeft: 8 },
   zeroBtn: { paddingVertical: 12, alignItems: 'center', borderTopWidth: StyleSheet.hairlineWidth },
   zeroText: { fontSize: 14, fontWeight: '600' },
-  yearHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth },
+  yearHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', paddingVertical: 10 },
+  legend: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 10 },
+  legItem: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  legDot: { width: 8, height: 8, borderRadius: 4 },
+  legText: { fontSize: 12 },
+  actions: { flexDirection: 'row', gap: 10, marginHorizontal: 16, marginBottom: 12 },
+  action: { flex: 1, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, paddingVertical: 11, paddingHorizontal: 12 },
+  actionTitle: { fontSize: 14.5, fontWeight: '700' },
+  actionSub: { fontSize: 12, marginTop: 2 },
+  badges: { flexDirection: 'row', flexWrap: 'wrap', gap: 5, marginTop: 5 },
+  badge: { fontSize: 11.5, fontWeight: '700', borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2, overflow: 'hidden' },
   yearTitle: { fontSize: 15, fontWeight: '700' },
   yearSum: { fontSize: 13.5, fontWeight: '600', fontVariant: ['tabular-nums'] },
   txRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 11 },
