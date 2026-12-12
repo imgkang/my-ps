@@ -1,8 +1,7 @@
-// 계정 — 로그인 계정 확인, 로그아웃, 개인정보처리방침, 계정 삭제(앱스토어 필수: 앱 안에서 탈퇴 가능해야 함)
+// 설정 › 계정 — 로그인 계정 확인, 로그아웃, 개인정보처리방침, 계정 삭제(앱스토어 필수: 앱 안에서 탈퇴 가능해야 함)
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { router } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import * as WebBrowser from 'expo-web-browser';
 import { Card } from '@/components/ui';
@@ -13,7 +12,7 @@ import { useTheme } from '@/lib/theme';
 
 const DANGER = '#e5484d';
 
-export default function Account() {
+export default function AccountView() {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const { token, signOut } = useAuth();
@@ -47,14 +46,7 @@ export default function Account() {
   };
 
   return (
-    <ScrollView style={{ backgroundColor: t.bg }} contentContainerStyle={{ paddingTop: Platform.OS === 'web' ? insets.top + 24 : 20, paddingBottom: insets.bottom + 32 }}>
-      <View style={s.header}>
-        <Text style={[s.h1, { color: t.text }]}>계정</Text>
-        <Pressable onPress={() => router.back()} hitSlop={10}>
-          <Text style={[s.close, { color: t.accent }]}>닫기</Text>
-        </Pressable>
-      </View>
-
+    <ScrollView style={{ backgroundColor: t.bg }} contentContainerStyle={{ paddingTop: 4, paddingBottom: insets.bottom + 120 }}>
       <Card>
         <Text style={[s.label, { color: t.sub }]}>로그인 계정 (Google)</Text>
         <Text style={[s.email, { color: t.text }]}>{me?.email ?? '…'}</Text>

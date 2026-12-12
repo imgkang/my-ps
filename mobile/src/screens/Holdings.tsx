@@ -1,7 +1,6 @@
-// 포트폴리오 — 보유 종목 (서버 최신 시세 × 보유 수량), 계좌별 필터
+// 포트폴리오 › 보유 종목 — (서버 최신 시세 × 보유 수량), 계좌별 필터
 import { useMemo, useState } from 'react';
-import { Platform, RefreshControl, ScrollView, StyleSheet, Text, View, Pressable } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { RefreshControl, ScrollView, StyleSheet, Text, View, Pressable } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { Card, Centered } from '@/components/ui';
 import { accName } from '@/lib/accounts';
@@ -9,9 +8,8 @@ import { asOf, eok, pct, won } from '@/lib/format';
 import { signColor, useTheme } from '@/lib/theme';
 import { usePortfolio } from '@/lib/usePortfolio';
 
-export default function Portfolio() {
+export default function Holdings() {
   const t = useTheme();
-  const insets = useSafeAreaInsets();
   const { data, error, loading, reload } = usePortfolio();
   const [acc, setAcc] = useState<string>('all');
 
@@ -42,10 +40,9 @@ export default function Portfolio() {
   return (
     <ScrollView
       style={{ backgroundColor: t.bg }}
-      contentContainerStyle={{ paddingTop: insets.top + (Platform.OS === 'web' ? 72 : 8), paddingBottom: 32 }}
+      contentContainerStyle={{ paddingTop: 4, paddingBottom: 120 }}
       refreshControl={<RefreshControl refreshing={loading} onRefresh={() => { Haptics.selectionAsync().catch(() => {}); reload(); }} tintColor={t.accent} />}
     >
-      <Text style={[s.h1, { color: t.text }]}>포트폴리오</Text>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.filters}>
         {['all', ...accIds].map((id) => {
           const on = id === acc;
@@ -84,7 +81,6 @@ export default function Portfolio() {
 }
 
 const s = StyleSheet.create({
-  h1: { fontSize: 30, fontWeight: '800', letterSpacing: -0.5, marginHorizontal: 20, marginBottom: 10 },
   filters: { paddingHorizontal: 16, gap: 8, paddingBottom: 12 },
   filter: { borderRadius: 999, paddingHorizontal: 14, paddingVertical: 8, borderWidth: 1 },
   filterText: { fontSize: 14, fontWeight: '600' },
