@@ -10,7 +10,7 @@ import { WdCompare } from '@/components/WdCompare';
 import { WdPeriodSheet, contribLabel, typeLabel } from '@/components/WdPeriodSheet';
 import { WdTimeline } from '@/components/WdTimeline';
 import { WebPanel } from '@/components/WebPanel';
-import { Card, Centered, SectionTitle } from '@/components/ui';
+import { Card, Centered, Pv, SectionTitle } from '@/components/ui';
 import { Alert } from '@/lib/alert';
 import { api, AuthError, type WdEdit, type WdIncome, type WdPeriod, type WdScenario, type WdView, type WdYearRow } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -61,14 +61,14 @@ function StackYears({ years, series, selected, onSelect, t }: { years: number[];
   );
 }
 
-function Row({ k, v, color, t, bold, dot }: { k: string; v: string; color?: string; t: Theme; bold?: boolean; dot?: string }) {
+function Row({ k, v, color, t, bold, dot, pv }: { k: string; v: string; color?: string; t: Theme; bold?: boolean; dot?: string; pv?: boolean }) {
   return (
     <View style={s.kv}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 }}>
         {dot ? <View style={[s.dot, { backgroundColor: dot }]} /> : null}
         <Text style={[s.k, { color: t.sub }]} numberOfLines={1}>{k}</Text>
       </View>
-      <Text style={[s.v, { color: color ?? t.text }, bold && { fontWeight: '800' }]}>{v}</Text>
+      <Pv on={!!pv} style={[s.v, { color: color ?? t.text }, bold && { fontWeight: '800' }]}>{v}</Pv>
     </View>
   );
 }
@@ -415,9 +415,15 @@ export default function PlanWithdraw() {
       <Card>
         {m ? (
           <>
-            <Text style={[s.label, { color: t.sub }]}>세후 월 수령액 · 오늘 돈 가치</Text>
-            <Text style={[s.big, { color: t.text }]} numberOfLines={1} adjustsFontSizeToFit>{m.monthlyNetManwon.toLocaleString('ko-KR')}<Text style={[s.unit, { color: t.sub }]}> 만원</Text></Text>
-            <Text style={[s.small, { color: t.sub, marginTop: 2 }]}>인출 기간 평균 · 가장 적은 해 {m.minMonthlyNetManwon.toLocaleString('ko-KR')}만원</Text>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+              <Text style={[s.label, { color: t.sub }]}>세후 월 수령액</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                <Pv style={{ fontSize: 11, fontWeight: '700', color: t.sub }}>123</Pv>
+                <Text style={{ fontSize: 11, color: t.sub }}> = 오늘 돈 가치</Text>
+              </View>
+            </View>
+            <Pv style={[s.big, { color: t.text }]} numberOfLines={1} adjustsFontSizeToFit>{m.monthlyNetManwon.toLocaleString('ko-KR')}<Text style={[s.unit, { color: t.sub }]}> 만원</Text></Pv>
+            <Text style={[s.small, { color: t.sub, marginTop: 2 }]}>인출 기간 평균 · 가장 적은 해 {m.minMonthlyNetManwon.toLocaleString('ko-KR')}만원(오늘 돈)</Text>
             <View style={[s.grid, { borderTopColor: t.line }]}>
               <View style={s.tile}>
                 <Text style={[s.small, { color: t.sub }]}>⭐ 생존 나이</Text>
@@ -426,7 +432,7 @@ export default function PlanWithdraw() {
               </View>
               <View style={s.tile}>
                 <Text style={[s.small, { color: t.sub }]}>🏦 {m.endAge}세 잔액</Text>
-                <Text style={[s.tileV, { color: t.text }]}>{(m.pvBalance / 100).toFixed(1)}억</Text>
+                <Pv style={[s.tileV, { color: t.text }]}>{(m.pvBalance / 100).toFixed(1)}억</Pv>
                 <Text style={[s.tileSub, { color: t.sub }]}>오늘 돈 가치</Text>
               </View>
               <View style={s.tile}>
@@ -436,12 +442,12 @@ export default function PlanWithdraw() {
               </View>
               <View style={s.tile}>
                 <Text style={[s.small, { color: t.sub }]}>💸 예상 세금</Text>
-                <Text style={[s.tileV, { color: t.up }]}>{m.tax ? `월 ${f1(m.tax.avg)}만` : '–'}</Text>
+                <Pv on={!!m.tax} style={[s.tileV, { color: t.up }]}>{m.tax ? `월 ${f1(m.tax.avg)}만` : '–'}</Pv>
                 <Text style={[s.tileSub, { color: t.sub }]}>{m.tax ? `최대 ${f1(m.tax.max)}만 (${m.tax.maxYear}년)` : '해당 없음'}</Text>
               </View>
               <View style={s.tile}>
                 <Text style={[s.small, { color: t.sub }]}>🏥 건강보험료</Text>
-                <Text style={[s.tileV, { color: HI }]}>{m.health ? `월 ${f1(m.health.avg)}만` : '–'}</Text>
+                <Pv on={!!m.health} style={[s.tileV, { color: HI }]}>{m.health ? `월 ${f1(m.health.avg)}만` : '–'}</Pv>
                 <Text style={[s.tileSub, { color: t.sub }]}>{m.health ? `최대 ${f1(m.health.max)}만${m.health.depN ? ` · 피부양 ${m.health.depN}년` : ''}` : '해당 없음'}</Text>
               </View>
               <View style={s.tile}>
@@ -479,10 +485,10 @@ export default function PlanWithdraw() {
                 <Text style={[s.pTitle, { color: t.text }]}>구간 {i + 1} · {p.startYear}~{p.endYear}년</Text>
                 <Text style={[s.badge, { color: t.accent, backgroundColor: t.accentSoft }]}>{typeLabel(p.type)}</Text>
               </View>
-              <Text style={[s.pAmt, { color: t.text }]}>
-                {p.type === 'drain' ? '최대 ' : ''}{periodAmt(p)}<Text style={[s.pUnit, { color: t.sub }]}>{p.type === 'pct' ? ' / 년' : ' / 월'}</Text>
-                <Text style={[s.pUnit, { color: t.sub }]}>{p.type === 'pct' ? '' : p.type === 'nominal' ? '  명목·세전' : '  현재가치·세후'}</Text>
-              </Text>
+              <View style={{ flexDirection: 'row', alignItems: 'flex-end', marginTop: 6 }}>
+                <Pv on={(p.type === 'fixed' || p.type === 'drain') && !p.drain?.infeasible} style={[s.pAmt, { color: t.text, marginTop: 0 }]}>{p.type === 'drain' ? '최대 ' : ''}{periodAmt(p)}</Pv>
+                <Text style={[s.pUnit, { color: t.sub, marginBottom: 3 }]}>{p.type === 'pct' ? ' / 년' : ' / 월'}{p.type === 'pct' ? '' : p.type === 'nominal' ? '  명목·세전' : '  세후'}</Text>
+              </View>
               {p.type === 'drain' ? <Text style={[s.pSub, { color: t.sub }]}>{p.drainYear}년 말까지 계좌 소진{p.drain?.capped ? ' (상한)' : ''}</Text> : null}
               {periodSplit(p) ? <Text style={[s.pSub, { color: t.sub }]}>{view.hasWife && p.type !== 'drain' ? `${contribLabel(p.wifeContrib, wt)} — ` : ''}{periodSplit(p)}</Text> : null}
             </View>
@@ -531,7 +537,7 @@ export default function PlanWithdraw() {
               <Text style={[s.setK, { color: t.text }]}>🏛️ {view.hasWife ? (x.who === 'wife' ? `${wt} · ` : '나 · ') : ''}{x.label}</Text>
               <Text style={[s.small, { color: t.sub }]}>{x.startYear ? `${x.startYear}년부터 · ` : ''}{MODE_LABEL[x.mode]}{x.mode !== 'none' ? ` ${x.years}년` : ''}</Text>
             </View>
-            <Text style={[s.setV, { color: t.text }]}>월 {x.monthlyManwon.toLocaleString('ko-KR')}만</Text>
+            <Pv style={[s.setV, { color: t.text }]}>월 {x.monthlyManwon.toLocaleString('ko-KR')}만</Pv>
             <Text style={[s.chev, { color: t.sub }]}>›</Text>
           </Pressable>
         ))}
@@ -572,14 +578,14 @@ export default function PlanWithdraw() {
               <View style={[s.info, { backgroundColor: t.chip }]}>
                 <View style={s.infoHead}>
                   <Text style={[s.infoTitle, { color: t.text }]}>{rSel.y}년 <Text style={{ fontSize: 13, fontWeight: '500', color: t.sub }}>{ages(rSel.y, rSel.myAge, rSel.wifeAge)}</Text></Text>
-                  <Text style={[s.infoTitle, { color: t.text }]}>{fmtMan(selTotal)}</Text>
+                  <Pv on={pv} style={[s.infoTitle, { color: t.text }]}>{fmtMan(selTotal)}</Pv>
                 </View>
-                {series.map((x) => (x.vals[ySel] > 0 ? <Row key={x.key} k={x.label} v={fmtMan(x.vals[ySel])} t={t} dot={x.color} /> : null))}
+                {series.map((x) => (x.vals[ySel] > 0 ? <Row key={x.key} k={x.label} v={fmtMan(x.vals[ySel])} t={t} dot={x.color} pv={pv} /> : null))}
                 {chart === 'wd' ? (
                   <>
                     <View style={[s.sep, { backgroundColor: t.line }]} />
-                    <Row k="세금·건강보험료" v={`−${fmtMan(adj(rSel, taxOf(rSel)))}`} color={t.up} t={t} />
-                    <Row k="세후 월 수령" v={`${fmtMan(adj(rSel, rSel.inc - taxOf(rSel)) / 12)}`} t={t} bold />
+                    <Row k="세금·건강보험료" v={`−${fmtMan(adj(rSel, taxOf(rSel)))}`} color={t.up} t={t} pv={pv} />
+                    <Row k="세후 월 수령" v={`${fmtMan(adj(rSel, rSel.inc - taxOf(rSel)) / 12)}`} t={t} bold pv={pv} />
                   </>
                 ) : null}
                 {rSel.myUnmet + rSel.wifeUnmet > 100000 ? <Text style={[s.small, { color: t.up }]}>⚠️ 잔액이 모자라 {fmtMan(adj(rSel, rSel.myUnmet + rSel.wifeUnmet))}을 못 꺼냈어요</Text> : null}
@@ -663,7 +669,7 @@ export default function PlanWithdraw() {
                       <View style={[s.sep, { backgroundColor: t.line }]} />
                       <Row k="총 인출 (계좌+연금)" v={manM(r.inc)} t={t} bold />
                       <Row k="세후 실수령" v={manM(net)} color="#16a34a" t={t} bold />
-                      <Row k="오늘 돈 가치로" v={manM(net / r.infl)} color="#7c3aed" t={t} />
+                      <Row k="오늘 돈 가치로" v={manM(net / r.infl)} color="#7c3aed" t={t} pv />
                       {r.myUnmet + r.wifeUnmet > 100000 ? <Text style={[s.small, { color: t.up }]}>⚠️ 잔액이 모자라 {r.myUnmet > 100000 ? `본인 월 ${manM(r.myUnmet)}` : ''}{r.myUnmet > 100000 && r.wifeUnmet > 100000 ? ', ' : ''}{r.wifeUnmet > 100000 ? `${wt} 월 ${manM(r.wifeUnmet)}` : ''}을 못 꺼냈어요</Text> : null}
                       {dcSum > 0 ? <Text style={[s.small, { color: t.sub }]}>퇴직소득세는 계좌별 퇴직금 인출액 비율로 나눠 표시했어요.</Text> : null}
                     </View>
