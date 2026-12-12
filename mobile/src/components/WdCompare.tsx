@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { LineChart } from '@/components/LineChart';
+import { Pv } from '@/components/ui';
 import { Alert } from '@/lib/alert';
 import { api, AuthError, type WdCmpItem, type WdCmpRun, type WdScenario } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -168,9 +169,18 @@ export function WdCompare({ visible, scenarios, initial, myBirthYear, endAge, on
       ))}
     </View>
   );
-  const cell = (it: Item, best: boolean, main: string, sub?: string, red?: boolean, extra?: string) => (
+  const cell = (it: Item, best: boolean, main: string, sub?: string, red?: boolean, extra?: string, pv = false) => (
     <View key={it.key} style={[s.td, best && { backgroundColor: '#ecfdf5', borderRadius: 6 }]}>
-      <Text style={[s.cv, { color: red ? t.up : best ? '#047857' : t.text }, best && { fontWeight: '800' }]}>{main}</Text>
+      {(() => {
+        const cs = [s.cv, { color: red ? t.up : best ? '#047857' : t.text }, best && { fontWeight: '800' as const }];
+        const mm = pv ? /^(.*[0-9][억만])( .+)?$/.exec(main) : null;   // 「2.5억 남음」 → 숫자에만 표시
+        if (!mm) return <Text style={cs}>{main}</Text>;
+        return (
+          <View style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+            <Pv style={cs}>{mm[1]}</Pv>{mm[2] ? <Text style={cs}>{mm[2]}</Text> : null}
+          </View>
+        );
+      })()}
       {sub ? <Text style={[s.cs, { color: t.sub }]}>{sub}</Text> : null}
       {extra ? <Text style={[s.cs, { color: t.sub }]}>{extra}</Text> : null}
     </View>
@@ -290,12 +300,12 @@ export function WdCompare({ visible, scenarios, initial, myBirthYear, endAge, on
                       <View key={row.lbl} style={[s.tr, { borderBottomColor: t.line }]}>
                         <View style={s.tdL}><Text style={[s.lbl, { color: t.sub }]}>{row.lbl}</Text></View>
                         {(items ?? []).map((it, i) => it.r
-                          ? cell(it, !allSame && vs[i] === best, row.main(it.r), row.sub?.(it.r), row.red?.(it.r))
+                          ? cell(it, !allSame && vs[i] === best, row.main(it.r), row.sub?.(it.r), row.red?.(it.r), undefined, row.lbl !== '실효세율')
                           : <View key={it.key} style={s.td}><Text style={[s.cv, { color: t.sub }]}>-</Text></View>)}
                       </View>
                     );
                   })}
-                  <Text style={[s.note, { color: t.sub }]}>큰 숫자는 오늘 돈 가치, 작은 '명목'은 물가 환산 전 금액 · 세금과 건강보험료를 뺀 금액 · 더 나은 쪽을 초록으로 표시</Text>
+                  <Text style={[s.note, { color: t.sub }]}>숫자 옆 작은 「오늘」은 오늘 돈 가치, 작은 '명목'은 물가 환산 전 금액 · 세금과 건강보험료를 뺀 금액 · 더 나은 쪽을 초록으로 표시</Text>
                 </View>
 
                 <Text style={[s.sec, { color: t.text }]}>📈 수익률이 달라지면 <Text style={[s.secSub, { color: t.sub }]}>({sameEa ? `${sameEa}세 잔액` : '마지막 잔액'}, 오늘 돈 가치)</Text></Text>
@@ -317,7 +327,7 @@ export function WdCompare({ visible, scenarios, initial, myBirthYear, endAge, on
                         {(items ?? []).map((it, i) => {
                           const r = get(it), e = es[i];
                           if (!r || !e) return <View key={it.key} style={s.td}><Text style={[s.cs, { color: t.sub }]}>{it.r && !stDone ? '계산 중…' : '-'}</Text></View>;
-                          return cell(it, !allSame && e.v === best, e.main, e.sub, e.red, r.hasDrain ? `월 평균 ${f(r.m.monthlyNetManwon)}만` : undefined);
+                          return cell(it, !allSame && e.v === best, e.main, e.sub, e.red, r.hasDrain ? `월 평균 ${f(r.m.monthlyNetManwon)}만` : undefined, true);
                         })}
                       </View>
                     );

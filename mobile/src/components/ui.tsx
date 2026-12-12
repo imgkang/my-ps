@@ -1,11 +1,30 @@
 // 공통 UI 조각 — 카드, 숫자 줄, 상태 표시
-import { ActivityIndicator, Pressable, StyleSheet, Text, View, type ViewStyle } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import { useTheme } from '@/lib/theme';
 import type { ReactNode } from 'react';
 
 export function Card({ children, style }: { children: ReactNode; style?: ViewStyle }) {
   const t = useTheme();
   return <View style={[s.card, { backgroundColor: t.card, borderColor: t.line }, style]}>{children}</View>;
+}
+
+// 현재가치(오늘 돈 가치) 숫자 — 숫자 오른쪽 위에 작은 「오늘」 (명목 금액은 표시 없음)
+export const PV_MARK = '오늘';
+export function Pv({ children, style, numberOfLines, adjustsFontSizeToFit, on = true }: {
+  children: ReactNode; style?: StyleProp<TextStyle>; numberOfLines?: number; adjustsFontSizeToFit?: boolean; on?: boolean;
+}) {
+  const t = useTheme();
+  const f = StyleSheet.flatten(style) ?? {};
+  if (!on) return <Text style={style} numberOfLines={numberOfLines} adjustsFontSizeToFit={adjustsFontSizeToFit}>{children}</Text>;
+  const fs = f.fontSize ?? 14;
+  const ms = Math.min(13, Math.max(8.5, Math.round(fs * 0.45 * 2) / 2));
+  const { margin, marginTop, marginBottom, marginLeft, marginRight, marginVertical, marginHorizontal, ...txt } = f;   // 바깥 여백은 감싼 쪽으로
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'flex-start', flexShrink: 1, margin, marginTop, marginBottom, marginLeft, marginRight, marginVertical, marginHorizontal } as ViewStyle}>
+      <Text style={[txt, { flexShrink: 1 }]} numberOfLines={numberOfLines} adjustsFontSizeToFit={adjustsFontSizeToFit}>{children}</Text>
+      <Text style={{ fontSize: ms, lineHeight: ms * 1.2, fontWeight: '800', color: (f.color as string) ?? t.sub, opacity: 0.6, marginLeft: 1.5, marginTop: Math.max(0, fs * 0.12) }}>{PV_MARK}</Text>
+    </View>
+  );
 }
 
 export function SectionTitle({ children, right }: { children: ReactNode; right?: ReactNode }) {
