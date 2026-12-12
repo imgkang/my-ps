@@ -346,6 +346,7 @@ export function demoWithdrawal(): WdView {
     accounts: accs.map((a) => ({ id: a.id, name: a.name, color: a.color, who: a.who, dc: a.dc, joinYear: null,
       init: { anse: a.dc ? 0 : a.bal * 0.2, dcPrincipal: a.dc ? a.bal : 0, regular: a.dc ? 0 : a.bal * 0.8, total: a.bal } })),
     rows,
+    scenBase: { idx: 0, name: '기본안', modified: false },
     scenarios: demoScen.map((x, idx) => ({ idx, name: x.name, savedAt: x.savedAt, startYear: x.p[0].startYear, returnRate: x.rate, monthlyNet: x.net, survivalAge: x.surv, hasPlan: true })),
   };
 }
@@ -353,6 +354,9 @@ export function demoWithdrawal(): WdView {
 const demoScen = [
   { name: '기본안', savedAt: '11/20', rate: 4, net: 352, surv: 100, p: [{ startYear: 2033 }] },
   { name: '일찍 시작', savedAt: '12/2', rate: 4, net: 318, surv: 94, p: [{ startYear: 2030 }] },
+  { name: '수익률 5%', savedAt: '12/3', rate: 5, net: 371, surv: 100, p: [{ startYear: 2033 }] },
+  { name: '주택연금 추가', savedAt: '12/5', rate: 4, net: 395, surv: 100, p: [{ startYear: 2033 }] },
+  { name: '늦게 시작', savedAt: '12/7', rate: 4, net: 402, surv: 100, p: [{ startYear: 2035 }] },
 ];
 export function demoWdCompare(keys: string[], endAge?: number | null): { items: WdCmpItem[] } {
   const by = 1975;
