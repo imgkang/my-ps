@@ -37,7 +37,11 @@ export interface AppSettings {
 // 입출금 기록 한 건 (amount: 입금 +, 출금 −, 원 단위)
 export interface Txn {
   id?: string; accId: string; date: string; amount: number; anse?: number;
-  transfer?: { role?: 'from' | 'to'; total?: number };
+  autoFromPlan?: boolean; // 연간계획이 자동으로 넣은 기록
+  transfer?: {
+    role?: 'from' | 'to'; fromAccId?: string; toAccId?: string; principal?: number; total?: number;
+    inherit?: { date: string; amount: number; srcId?: string }[]; // 받는 계좌가 이어받은 원래 입금기록
+  };
 }
 // 현금 이력 한 건 — 직접 넣은 조정, 또는 입출금(txnId)·매매(tradeId)·배당(divId)이 남긴 연동 기록
 export interface CashAdj { id: string; date: string; accId: string; type: 'add' | 'sub'; amount: number; note?: string; txnId?: string; tradeId?: string; divId?: string }
@@ -101,7 +105,14 @@ function demoResponse(path: string): unknown {
 export type DepositEdit =
   | { op: 'add'; accId: string; date: string; amount: number; anse?: number }
   | { op: 'update'; id: string; accId: string; date: string; amount: number; anse?: number }
-  | { op: 'delete'; id: string };
+  | { op: 'delete'; id: string } // 계좌이전 id 면 짝(보냄·받음)을 함께 삭제
+  // 과거 기록 일괄 추가 — 매월 같은 날 넣었던 입금을 한 번에 (toCash: 계좌 현금에도 더하기)
+  | { op: 'bulk'; accId: string; rows: { date: string; amount: number; anse?: number }[]; toCash?: boolean }
+  // 새 계좌이전 — anse 받는 계좌 안세공, anseRemain 이전 후 보내는 계좌에 남는 안세공, total 이전 총액(원금+운용수익)
+  | { op: 'transfer'; from: string; to: string; date: string; principal: number; anse?: number; anseRemain?: number; total?: number; moveHistory?: boolean; inherit?: InheritSel[] }
+  // 계좌이전 편집 — 계좌·날짜·원금은 고정
+  | { op: 'transferEdit'; id: string; total?: number; anse?: number; inherit?: InheritSel[] };
+export interface InheritSel { srcId: string; amount: number }
 
 // 계좌기록 한 건 추가·수정·삭제 (accounts: 계좌별 평가액, 원)
 export type RecordEdit =

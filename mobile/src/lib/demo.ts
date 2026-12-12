@@ -21,8 +21,16 @@ const demoTxns: Txn[] = Object.entries(DEMO_PRINCIPAL).flatMap(([accId, total]) 
     ...(accId.includes('pension') && i % 3 === 0 ? { anse: 2000000 } : {}),
   }));
   if (accId === 'irp') { out.push({ id: 'irp_w', accId, date: '2024-11-20', amount: -3000000 }); out[6].amount += 3000000; }
+  if (accId === 'pension1') out[out.length - 1].autoFromPlan = true;
   return out;
 });
+// 샘플 계좌이전: 개인연금 2 → IRP (원래 입금기록 계승, 이전 총액은 운용수익 포함)
+demoTxns.push(
+  { id: 'tr_from', accId: 'pension2', date: '2025-06-10', amount: -5000000,
+    transfer: { role: 'from', toAccId: 'irp', principal: 5000000, total: 6200000, inherit: [{ date: '2023-05-15', amount: 1250000, srcId: 'pension2_2023' }, { date: '2024-07-15', amount: 3750000, srcId: 'pension2_2024' }] } },
+  { id: 'tr_to', accId: 'irp', date: '2025-06-10', amount: 5000000,
+    transfer: { role: 'to', fromAccId: 'pension2', principal: 5000000, total: 6200000, inherit: [{ date: '2023-05-15', amount: 1250000, srcId: 'pension2_2023' }, { date: '2024-07-15', amount: 3750000, srcId: 'pension2_2024' }] } },
+);
 
 export const demoMe: Me = { id: 0, email: 'preview@example.com', name: '미리보기' };
 
@@ -70,9 +78,26 @@ export const demoDerived: Derived = {
 
 // 미리보기: 입출금 편집을 메모리에만 반영(앱을 다시 켜면 원래대로). 합계·출처 숫자는 바뀌지 않음
 export function demoEditDeposit(e: DepositEdit): { ok: true; version: number } {
+  const id = () => `demo_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  const pairOf = (t: Txn) => demoTxns.filter((x) => x === t || (t.transfer && x.transfer && x.date === t.date && x.transfer.role !== t.transfer.role
+    && Math.abs(x.amount) === Math.abs(t.amount) && (x.accId === t.transfer.toAccId || x.accId === t.transfer.fromAccId)));
   if (e.op === 'delete') {
-    const i = demoTxns.findIndex((x) => x.id === e.id);
-    if (i >= 0) demoTxns.splice(i, 1);
+    const t = demoTxns.find((x) => x.id === e.id);
+    for (const x of t ? pairOf(t) : []) demoTxns.splice(demoTxns.indexOf(x), 1);
+  } else if (e.op === 'bulk') {
+    for (const r of e.rows) demoTxns.push({ id: id(), accId: e.accId, date: r.date, amount: r.amount, ...(r.anse ? { anse: r.anse } : {}) });
+  } else if (e.op === 'transfer') {
+    const inherit = (e.inherit ?? []).map((i) => ({ date: demoTxns.find((x) => x.id === i.srcId)?.date ?? e.date, amount: i.amount, srcId: i.srcId }));
+    const extra = { ...(e.total ? { total: e.total } : {}), ...(inherit.length ? { inherit } : {}) };
+    demoTxns.push({ id: id(), accId: e.from, date: e.date, amount: -e.principal, transfer: { role: 'from', toAccId: e.to, principal: e.principal, ...extra } },
+      { id: id(), accId: e.to, date: e.date, amount: e.principal, ...(e.anse ? { anse: e.anse } : {}), transfer: { role: 'to', fromAccId: e.from, principal: e.principal, ...extra } });
+  } else if (e.op === 'transferEdit') {
+    const t = demoTxns.find((x) => x.id === e.id);
+    for (const x of t ? pairOf(t) : []) {
+      if (e.total && e.total !== Math.abs(x.amount)) x.transfer!.total = e.total; else delete x.transfer!.total;
+      x.transfer!.inherit = (e.inherit ?? []).map((i) => ({ date: demoTxns.find((y) => y.id === i.srcId)?.date ?? x.date, amount: i.amount, srcId: i.srcId }));
+      if (x.transfer!.role === 'to') { if (e.anse) x.anse = e.anse; else delete x.anse; }
+    }
   } else if (e.op === 'add') {
     demoTxns.push({ id: `demo_${Date.now()}`, accId: e.accId, date: e.date, amount: e.amount, ...(e.anse ? { anse: e.anse } : {}) });
   } else {

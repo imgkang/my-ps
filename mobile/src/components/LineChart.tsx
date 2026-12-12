@@ -7,7 +7,7 @@ import { useTheme } from '@/lib/theme';
 export interface Series { values: number[]; color: string; dashed?: boolean; width?: number }
 
 // 점들을 부드러운 곡선으로(단조 보간 — 값이 튀어나가지 않게)
-function smoothPath(pts: [number, number][]): string {
+export function smoothPath(pts: [number, number][]): string {
   if (pts.length < 2) return pts.length ? `M${pts[0][0]},${pts[0][1]}` : '';
   const n = pts.length, dx: number[] = [], m: number[] = [], tg: number[] = [];
   for (let i = 0; i < n - 1; i++) { dx[i] = pts[i + 1][0] - pts[i][0]; m[i] = dx[i] ? (pts[i + 1][1] - pts[i][1]) / dx[i] : 0; }
