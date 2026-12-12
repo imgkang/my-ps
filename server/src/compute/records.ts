@@ -20,7 +20,7 @@ const recX = (r: MonthlyRecord) => (r.day ? r.year * 12 + r.month - 1 + Math.min
 const ms = (s: string) => Date.parse(s + 'T00:00:00Z');
 
 // 계좌 원금 흐름 — 입금기록을 계승한 계좌이전은 원래 입금일로 펼친다(서버 XIRR 과 같은 규칙)
-function accountFlows(accId: string, txns: Txn[]): { date: string; amount: number }[] {
+export function accountFlows(accId: string, txns: Txn[]): { date: string; amount: number }[] {
   const out: { date: string; amount: number }[] = [];
   for (const t of txns) {
     if (t.accId !== accId || typeof t.date !== 'string') continue;

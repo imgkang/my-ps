@@ -1,16 +1,21 @@
-// 포트폴리오 › 요약 — 총 평가금액·수익·XIRR, 계좌별 요약 (서버 계산 결과 표시)
+// 포트폴리오 › 요약 — 총 평가금액 + 손익 전환(오늘·이번 달·올해·누적), 원금·현금·XIRR, 계좌별 요약(눌러서 상세)
+import { useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
-import { Card, Centered, Chip, SectionTitle } from '@/components/ui';
+import { AccountSheet, periodItems } from '@/components/AccountSheet';
+import { PnlHero } from '@/components/PnlHero';
+import { Card, Centered, SectionTitle } from '@/components/ui';
 import { ACC_ORDER, accName, isWifeAcc } from '@/lib/accounts';
-import { asOf, eok, pct, signedEok, won } from '@/lib/format';
+import { asOf, eok, pct, signedEok } from '@/lib/format';
+import { pfRows, sinceLabel } from '@/lib/portfolio';
 import { signColor, useTheme } from '@/lib/theme';
 import { usePortfolio } from '@/lib/usePortfolio';
 
 export default function Summary() {
   const t = useTheme();
-    const { data, error, loading, reload } = usePortfolio();
+  const { data, error, loading, reload } = usePortfolio();
+  const [accOpen, setAccOpen] = useState<string | null>(null); // 계좌 상세
 
   const refresh = async () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
@@ -23,8 +28,10 @@ export default function Summary() {
   if (!d) return <Centered message={'아직 서버에 저장된 데이터가 없어요.\n웹에서 계좌를 먼저 등록해 주세요.'} action="새로고침" onAction={reload} link="설정 · 계정" onLink={openAccount} />;
 
   const { totalValue, totalPrincipal, xirr, totalCash } = d.totals;
-  const profit = totalValue - totalPrincipal;
-  const profitRate = totalPrincipal > 0 ? (profit / totalPrincipal) * 100 : null;
+  const pf = pfRows(data.holdings, d.prices ?? {}, Object.keys(d.accounts), totalCash);
+  // 첫 입금일 이후 기간 — 「○년 ○개월 동안 연평균 수익률(XIRR)」
+  const firstIn = data.txns.filter((x) => x.amount > 0 && x.date && x.accId in d.accounts).reduce<string | null>((m, x) => (!m || x.date < m ? x.date : m), null);
+  const since = sinceLabel(firstIn);
   const ids = Object.keys(d.accounts).sort((a, b) => {
     const ia = ACC_ORDER.indexOf(a), ib = ACC_ORDER.indexOf(b);
     return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
@@ -42,20 +49,19 @@ export default function Summary() {
     >
 
       <Card>
-        <Text style={[s.label, { color: t.sub }]}>총 평가금액 · {asOf(data.derived.pricedAt || d.computedAt)}</Text>
-        <Text style={[s.big, { color: t.text }]} adjustsFontSizeToFit numberOfLines={1}>
-          {won(totalValue)}<Text style={[s.unit, { color: t.sub }]}> 원</Text>
-        </Text>
-        <View style={s.chips}>
-          <Chip label={`원금 ${eok(totalPrincipal)}`} />
-          <View style={[s.profitChip, { backgroundColor: t.chip }]}>
-            <Text style={[s.profitText, { color: signColor(t, profit) }]}>수익 {signedEok(profit)} ({pct(profitRate, 1)})</Text>
-          </View>
-        </View>
+        <PnlHero label={`총 평가금액 · ${asOf(data.derived.pricedAt || d.computedAt)}`} value={totalValue}
+          items={periodItems({ day: pf.day, dayBase: totalValue - pf.day, value: totalValue, principal: totalPrincipal, periods: d.totals.periods })} />
         <View style={[s.row, { borderTopColor: t.line }]}>
-          <Metric label="연환산 수익률(XIRR)" value={xirr == null ? '-' : pct(xirr * 100, 2)} color={xirr == null ? t.text : signColor(t, xirr)} />
+          <Metric label="원금" value={eok(totalPrincipal)} color={t.text} />
           <Metric label="현금" value={eok(totalCash)} color={t.text} />
+          <Metric label="연환산(XIRR)" value={xirr == null ? '-' : pct(xirr * 100, 2)} color={xirr == null ? t.text : signColor(t, xirr)} />
         </View>
+        {since && xirr != null ? (
+          <Text style={[s.since, { color: t.sub }]}>
+            {since.date} 이후 <Text style={{ color: t.text, fontWeight: '700' }}>{since.dur}</Text> 동안 연평균 수익률은{' '}
+            <Text style={{ color: signColor(t, xirr), fontWeight: '800' }}>{pct(xirr * 100, 1)}</Text>
+          </Text>
+        ) : null}
       </Card>
 
       {groups.map((g) => (
@@ -66,21 +72,25 @@ export default function Summary() {
               const a = d.accounts[id];
               const p = a.value - a.principal;
               return (
-                <View key={id} style={[s.accRow, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.line }]}>
+                <Pressable key={id} onPress={() => { Haptics.selectionAsync().catch(() => {}); setAccOpen(id); }}
+                  style={({ pressed }) => [s.accRow, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.line }, pressed && { opacity: 0.6 }]}>
                   <View style={{ flex: 1 }}>
                     <Text style={[s.accName, { color: t.text }]}>{accName(id, data.settings)}</Text>
                     <Text style={[s.accSub, { color: t.sub }]}>원금 {eok(a.principal)}{a.xirr != null ? ` · XIRR ${pct(a.xirr * 100, 1)}` : ''}</Text>
                   </View>
                   <View style={{ alignItems: 'flex-end' }}>
                     <Text style={[s.accVal, { color: t.text }]}>{eok(a.value)}</Text>
-                    <Text style={[s.accSub, { color: signColor(t, p) }]}>{signedEok(p)}</Text>
+                    <Text style={[s.accSub, { color: signColor(t, p) }]}>{signedEok(p)}{a.principal > 0 ? ` (${pct((p / a.principal) * 100, 1)})` : ''}</Text>
                   </View>
-                </View>
+                  <Text style={[s.chev, { color: t.sub }]}>›</Text>
+                </Pressable>
               );
             })}
           </Card>
         </View>
       ))}
+      <Text style={[s.foot, { color: t.sub }]}>계좌를 누르면 기간별 손익·원금 출처·보유 종목을 볼 수 있어요.</Text>
+      <AccountSheet accId={accOpen} data={data} onClose={() => setAccOpen(null)} />
     </ScrollView>
   );
 }
@@ -108,5 +118,8 @@ const s = StyleSheet.create({
   accRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 14 },
   accName: { fontSize: 16, fontWeight: '600' },
   accSub: { fontSize: 13, marginTop: 3, fontVariant: ['tabular-nums'] },
+  since: { fontSize: 13, marginTop: 12, lineHeight: 19 },
+  chev: { fontSize: 20, marginLeft: 8, marginTop: -2 },
+  foot: { fontSize: 12.5, marginHorizontal: 20, marginTop: 4, lineHeight: 18 },
   accVal: { fontSize: 17, fontWeight: '700', fontVariant: ['tabular-nums'] },
 });

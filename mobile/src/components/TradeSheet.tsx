@@ -8,7 +8,8 @@ import { accName } from '@/lib/accounts';
 import { Alert } from '@/lib/alert';
 import { api, AuthError, type AppSettings, type Holding, type StockHit, type Trade } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { won } from '@/lib/format';
+import { eok, won } from '@/lib/format';
+import { pfRows } from '@/lib/portfolio';
 import { signColor, useTheme } from '@/lib/theme';
 
 const pad = (x: number) => String(x).padStart(2, '0');
@@ -19,7 +20,7 @@ export function TradeSheet({ visible, code: initCode, holdings, prices, cash, tr
   visible: boolean;
   code: string | null;                  // null 이면 새 종목(검색)
   holdings: Holding[];
-  prices: Record<string, { price?: number }>;
+  prices: Record<string, { price?: number; change?: number }>;
   cash: Record<string, number>;
   trades: Trade[];
   accIds: string[];                     // 활성 계좌
@@ -112,6 +113,15 @@ export function TradeSheet({ visible, code: initCode, holdings, prices, cash, tr
     run(() => api.editTrade(token, { op: 'add', type, accId: acc, code, date, qty: nq, price: np, ...(h ? {} : { name, newPrice: picked?.price || np }) }), () => setQty(''));
   };
 
+  // 종목 정보(웹 종목 상세와 같은 항목) — 활성 계좌 합계 기준
+  const info = useMemo(() => {
+    if (!code) return null;
+    const cashTot = accIds.reduce((s, id) => s + (Number(cash[id]) || 0), 0);
+    const pf = pfRows(holdings, prices, accIds, cashTot);
+    const r = pf.rows.find((x) => x.code === code);
+    return r ? { r, n: pf.rows.length } : null;
+  }, [code, holdings, prices, cash, accIds]);
+
   const list = useMemo(() => trades.filter((x) => x.code === code).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0)).slice(0, 30), [trades, code]);
   const remove = (r: Trade) => {
     if (!token) return;
@@ -154,6 +164,34 @@ export function TradeSheet({ visible, code: initCode, holdings, prices, cash, tr
             </View>
           ) : (
             <>
+              {info ? (() => {
+                const r = info.r;
+                const gap = r.weight - r.buyWeight;
+                const cell = (k: string, v: string, c?: string) => (
+                  <View style={s.infoCell} key={k}>
+                    <Text style={[s.infoK, { color: t.sub }]}>{k}</Text>
+                    <Text style={[s.infoV, { color: c ?? t.text }]} numberOfLines={1} adjustsFontSizeToFit>{v}</Text>
+                  </View>
+                );
+                return (
+                  <View style={[s.sum, { backgroundColor: t.card, borderColor: t.line }]}>
+                    <View style={s.infoGrid}>
+                      {cell('평가금액', `${eok(r.value)}`)}
+                      {cell('평가손익', r.profit == null ? '-' : `${r.profit >= 0 ? '+' : '−'}${eok(Math.abs(r.profit))} (${(r.rate ?? 0) >= 0 ? '+' : ''}${(r.rate ?? 0).toFixed(2)}%)`, r.profit == null ? undefined : signColor(t, r.profit))}
+                      {cell('오늘', `${r.day >= 0 ? '+' : '−'}${eok(Math.abs(r.day))} (${r.changeRate >= 0 ? '+' : ''}${r.changeRate.toFixed(2)}%)`, signColor(t, r.day))}
+                      {cell('보유 수량', `${won(r.qty)}주`)}
+                      {cell('매입액', eok(r.cost))}
+                      {cell('평균단가', `${won(Math.round(r.avg))}원`)}
+                      {cell('비중 (현금 포함)', `${r.weight.toFixed(1)}%`)}
+                      {cell('매입 비중', `${r.buyWeight.toFixed(1)}%`)}
+                    </View>
+                    <Text style={[s.infoNote, { color: t.sub }]}>
+                      {Math.abs(gap) < 0.05 ? '평가 비중과 매입 비중이 같아요' : `평가 비중이 매입 비중보다 ${Math.abs(gap).toFixed(1)}%p ${gap > 0 ? '높아요 (많이 오름)' : '낮아요 (덜 오름)'}`}
+                    </Text>
+                  </View>
+                );
+              })() : null}
+
               <View style={[s.seg, { backgroundColor: t.line }]}>
                 {(['buy', 'sell'] as const).map((k) => (
                   <Pressable key={k} onPress={() => { Haptics.selectionAsync().catch(() => {}); setType(k); }}
@@ -278,6 +316,11 @@ const s = StyleSheet.create({
   sumK: { fontSize: 14 },
   sumV: { fontSize: 15, fontWeight: '700', fontVariant: ['tabular-nums'] },
   warn: { fontSize: 13.5, fontWeight: '700', marginTop: 2 },
+  infoGrid: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 10 },
+  infoCell: { width: '50%', paddingRight: 8 },
+  infoK: { fontSize: 12.5 },
+  infoV: { fontSize: 15, fontWeight: '700', marginTop: 2, fontVariant: ['tabular-nums'] },
+  infoNote: { fontSize: 12.5, marginTop: 2 },
   tRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 11 },
   tTag: { fontSize: 11.5, fontWeight: '800', borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2, overflow: 'hidden' },
   tMain: { fontSize: 14.5, fontWeight: '600', fontVariant: ['tabular-nums'] },

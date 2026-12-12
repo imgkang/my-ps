@@ -6,13 +6,16 @@ export class AuthError extends Error {}
 
 // 원금의 출처(서버 계산): 세공 / 퇴직금 / 안세공
 export interface FundSources { segong: number; retire: number; anse: number }
-export interface AccountDerived { value: number; principal: number; xirr: number | null; fundSources?: FundSources }
+// 기간 손익(서버 계산): 이번 달·올해 — 기준 기록 → 지금 평가액, 그 사이 순입금 제외, 수익률은 Modified Dietz
+export interface PeriodPnl { change: number; rate: number | null; from: string }
+export interface Periods { month: PeriodPnl | null; year: PeriodPnl | null }
+export interface AccountDerived { value: number; principal: number; xirr: number | null; fundSources?: FundSources; periods?: Periods }
 export interface Derived {
   dataVersion: number;
   pricedAt: string | null;
   data: null | {
     accounts: Record<string, AccountDerived>;
-    totals: { totalValue: number; totalCash: number; totalPrincipal: number; xirr: number | null; fundSources?: FundSources };
+    totals: { totalValue: number; totalCash: number; totalPrincipal: number; xirr: number | null; fundSources?: FundSources; periods?: Periods };
     computedAt: string;
     prices?: Record<string, { price?: number; change?: number }>;
   };

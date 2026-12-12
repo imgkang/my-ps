@@ -10,6 +10,8 @@ import { computeKdDerived } from './compute/kdeal.js';
 import { computeNkDerived } from './compute/nonk.js';
 import { fetchPrices, fetchUsPrices } from './prices.js';
 import { getCachedPrices, updatePriceCache } from './price-cache.js';
+import { mergeAutoSnapshots } from './compute/records.js';
+import { computePeriods } from './compute/periods.js';
 
 export interface DerivedRow { dataVersion: number; pricedAt: string | null; updatedAt: string; data: DerivedSnapshot }
 
@@ -61,6 +63,17 @@ export function recomputeDerivedForUser(userId: number, opts?: { prices?: PriceM
   applyPrices(bundle?.nonk?.holdings, prices, ['ticker']);
 
   const snapshot = computeDerived(bundle?.mypm || {}, { prices });
+  // 기간 손익(이번 달·올해) — 계좌기록 + 서버 자동 스냅샷 기준(웹 히어로와 같은 규칙)
+  try {
+    const m = bundle?.mypm || {};
+    const base = (Array.isArray(m.monthlyRecords) ? m.monthlyRecords : []).filter((r: any) => r && r.year && r.month);
+    const recs = mergeAutoSnapshots(base, getAccountSnapshots(userId, 'mypm'), Array.isArray(m.autoSnapDismissed) ? m.autoSnapDismissed : [], String(m.appSettings?.autoSnapAfter || ''));
+    const txns = m.deposits?.transactions || [];
+    const ids = Object.keys(snapshot.accounts);
+    const nowD = new Date(snapshot.computedAt);
+    snapshot.totals.periods = computePeriods(recs, ids, txns, snapshot.totals.totalValue, nowD);
+    for (const id of ids) snapshot.accounts[id].periods = computePeriods(recs, [id], txns, snapshot.accounts[id].value, nowD);
+  } catch { /* 기간 손익은 부가 정보 — 실패해도 나머지는 저장 */ }
   snapshot.kd = computeKdDerived(bundle?.kd || {});
   snapshot.nk = computeNkDerived(bundle?.nonk || {});
   snapshot.prices = prices; // 보유종목 최신 시세 맵 동봉(프론트 행별 즉시 표시용)

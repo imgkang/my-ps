@@ -33,12 +33,12 @@ export interface PriceMap { [code: string]: { price?: number; change?: number } 
 
 // 원금의 출처(세제 구분): 세공(세액공제 받은 납입) / 퇴직금 / 안세공(세액공제 안 받은 납입)
 export interface FundSources { segong: number; retire: number; anse: number }
-export interface AccountDerived { value: number; principal: number; xirr: number | null; fundSources?: FundSources }
+export interface AccountDerived { value: number; principal: number; xirr: number | null; fundSources?: FundSources; periods?: import('./periods.js').Periods }
 // 스냅샷 형식 버전 — 필드가 늘면 올린다. 저장된 스냅샷이 옛 형식이면 조회 시 재계산.
-export const DERIVED_SCHEMA = 2;
+export const DERIVED_SCHEMA = 3;
 export interface DerivedSnapshot {
   accounts: Record<string, AccountDerived>;
-  totals: { totalValue: number; totalCash: number; totalPrincipal: number; xirr: number | null; fundSources?: FundSources };
+  totals: { totalValue: number; totalCash: number; totalPrincipal: number; xirr: number | null; fundSources?: FundSources; periods?: import('./periods.js').Periods };
   computedAt: string;
   schema?: number;
   kd?: import('./kdeal.js').KdDerived; // KDeal(국내보조) 파생 — 부가 섹션(있을 때만)
