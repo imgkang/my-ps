@@ -205,7 +205,9 @@ export default async function mypmWdPlanRoutes(app: FastifyInstance) {
               annualPlan: JSON.parse(JSON.stringify(m.annualPlan || { monthlyPlans: [] })),
               metrics: metricsFor(newCtx(uid, m, values, xirr), m),
             };
-            if (idx >= 0 && list[idx]) list[idx] = entry; else list.push(entry);
+            // 새로 저장·덮어쓰기 모두 맨 위로 (가장 최근에 저장한 것이 목록 첫 줄)
+            if (idx >= 0 && list[idx]) list.splice(idx, 1);
+            list.unshift(entry);
             m.wdScenBase = entry.name;
             return { ok: true };
           }

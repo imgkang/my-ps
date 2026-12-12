@@ -39,7 +39,7 @@
 </style>
 <script>try{var _fs=(JSON.parse(localStorage.getItem('pension_app_settings_v1')||'{}')||{}).fontScale;if(_fs==='s'||_fs==='l')document.documentElement.classList.add('fs-'+_fs);}catch(e){}</script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" crossorigin="anonymous"></script>
-<script src="js/chart-bottom-tip.js?v=0.918"></script>
+<script src="js/chart-bottom-tip.js?v=0.919"></script>
 <script>
 // Chart.js 가 로드 실패해도 페이지가 깨지지 않도록 가드
 window.__chartJsCDN = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js';
@@ -5293,7 +5293,7 @@ InputUX.ageProvider = function () {
   }
 })();
 
-const APP_VERSION = 'MyGP v0.918';
+const APP_VERSION = 'MyGP v0.919';
 
 // ===== 🛟 로컬 자동 백업/복원 (버전 업데이트 시 데이터 손상 대비) =====
 // 앱 데이터 localStorage 키들을 raw 문자열 그대로 스냅샷해 둔다(최근 3개).
@@ -18213,11 +18213,11 @@ async function _obSaveAsNewScenario() {
   if (list.some(sc => sc.name === name)) name += ' (새)';
   const sim = await computeWithdrawalSim();
   const now = new Date();
-  list.push({ name, savedAt: `${now.getMonth() + 1}/${now.getDate()}`, wdPlan: { ...wdPlan },
+  list.unshift({ name, savedAt: `${now.getMonth() + 1}/${now.getDate()}`, wdPlan: { ...wdPlan },   // 최근 것이 맨 위
               appSettings: JSON.parse(JSON.stringify(appSettings)), annualPlan: _scenPlanSnap(), metrics: sim ? computeWdMetrics(sim) : null });
   localStorage.setItem(WD_SCENARIO_KEY, JSON.stringify(list));
   _wdSetBaseScenName(name);
-  _wdSelectedScenIdx = list.length - 1;
+  _wdSelectedScenIdx = 0;
   if (typeof scheduleBackendAutoSave === 'function') scheduleBackendAutoSave();
   if (typeof renderWdScenarioTable === 'function') renderWdScenarioTable();
   return name;
@@ -21165,8 +21165,9 @@ function _wdWriteScenario(name, overIdx) {
     metrics: computeWdMetrics(sim),
   };
   let idx;
-  if (overIdx >= 0 && list[overIdx]) { list[overIdx] = entry; idx = overIdx; }
-  else { list.push(entry); idx = list.length - 1; }
+  // 새로 저장·덮어쓰기 모두 맨 위로 (가장 최근에 저장한 것이 목록 첫 줄)
+  if (overIdx >= 0 && list[overIdx]) list.splice(overIdx, 1);
+  list.unshift(entry); idx = 0;
   _wdSetBaseScenName(name);
   _wdSelectedScenIdx = idx;
   localStorage.setItem(WD_SCENARIO_KEY, JSON.stringify(list));
