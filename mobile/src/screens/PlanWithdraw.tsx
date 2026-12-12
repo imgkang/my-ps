@@ -349,6 +349,12 @@ export default function PlanWithdraw() {
     <ScrollView style={{ backgroundColor: t.bg }} contentContainerStyle={{ paddingTop: 4, paddingBottom: 120 }}
       refreshControl={<RefreshControl refreshing={pulling} onRefresh={onPull} tintColor={t.accent} />}>
 
+      {/* 현재가치 표시 안내 — 화면 맨 위 한 번만 */}
+      <View style={s.legend}>
+        <Pv style={[s.legendT, { color: t.sub, fontWeight: '700' }]}>123</Pv>
+        <Text style={[s.legendT, { color: t.sub }]}> 오늘 돈 가치(현재가치) · 표시 없으면 그해 실제 금액(명목)</Text>
+      </View>
+
       {/* 시나리오 */}
       <SectionTitle right={
         <View style={{ flexDirection: 'row', gap: 8 }}>
@@ -415,15 +421,9 @@ export default function PlanWithdraw() {
       <Card>
         {m ? (
           <>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-              <Text style={[s.label, { color: t.sub }]}>세후 월 수령액</Text>
-              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                <Pv style={{ fontSize: 11, fontWeight: '700', color: t.sub }}>123</Pv>
-                <Text style={{ fontSize: 11, color: t.sub }}> = 오늘 돈 가치</Text>
-              </View>
-            </View>
+            <Text style={[s.label, { color: t.sub }]}>세후 월 수령액</Text>
             <Pv style={[s.big, { color: t.text }]} numberOfLines={1} adjustsFontSizeToFit>{m.monthlyNetManwon.toLocaleString('ko-KR')}<Text style={[s.unit, { color: t.sub }]}> 만원</Text></Pv>
-            <Text style={[s.small, { color: t.sub, marginTop: 2 }]}>인출 기간 평균 · 가장 적은 해 {m.minMonthlyNetManwon.toLocaleString('ko-KR')}만원(오늘 돈)</Text>
+            <Text style={[s.small, { color: t.sub, marginTop: 2 }]}>인출 기간 평균 · 가장 적은 해 {m.minMonthlyNetManwon.toLocaleString('ko-KR')}만원</Text>
             <View style={[s.grid, { borderTopColor: t.line }]}>
               <View style={s.tile}>
                 <Text style={[s.small, { color: t.sub }]}>⭐ 생존 나이</Text>
@@ -433,7 +433,7 @@ export default function PlanWithdraw() {
               <View style={s.tile}>
                 <Text style={[s.small, { color: t.sub }]}>🏦 {m.endAge}세 잔액</Text>
                 <Pv style={[s.tileV, { color: t.text }]}>{(m.pvBalance / 100).toFixed(1)}억</Pv>
-                <Text style={[s.tileSub, { color: t.sub }]}>오늘 돈 가치</Text>
+                <Text style={[s.tileSub, { color: t.sub }]}>계산 종료 시점</Text>
               </View>
               <View style={s.tile}>
                 <Text style={[s.small, { color: t.sub }]}>🧾 실효세율</Text>
@@ -464,11 +464,7 @@ export default function PlanWithdraw() {
       </Card>
 
       {/* 인출 구간 */}
-      <SectionTitle right={
-        <Pressable onPress={() => { tap(); setSheet({ idx: null, insertAt: view.periods.length }); }} style={[s.addBtn, { backgroundColor: t.accent }]}>
-          <Text style={s.addText}>＋ 구간</Text>
-        </Pressable>
-      }>인출 구간</SectionTitle>
+      <SectionTitle>인출 구간</SectionTitle>
       <Card>
         <WdTimeline view={view} onSave={(periods) => edit({ op: 'periods', periods })} onOpen={(i) => { tap(); setSheet({ idx: i, insertAt: i }); }}
           onAdd={(at) => setSheet({ idx: null, insertAt: at })} />
@@ -722,8 +718,8 @@ const s = StyleSheet.create({
   warn: { borderRadius: 12, padding: 12, marginTop: 12 },
   warnText: { fontSize: 13.5, lineHeight: 20 },
   empty: { fontSize: 14, lineHeight: 21 },
-  addBtn: { borderRadius: 999, paddingHorizontal: 14, paddingVertical: 7 },
-  addText: { color: '#fff', fontSize: 14, fontWeight: '700' },
+  legend: { flexDirection: 'row', alignItems: 'flex-start', flexWrap: 'wrap', paddingHorizontal: 20, paddingTop: 4, paddingBottom: 2 },
+  legendT: { fontSize: 11.5 },
   pToggle: { alignSelf: 'center', paddingVertical: 8, paddingHorizontal: 16 },
   pToggleT: { fontSize: 13, fontWeight: '600' },
   pRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 13 },

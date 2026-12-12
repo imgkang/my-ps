@@ -31,8 +31,9 @@ export function wdDefaults(cy: number) {
     myBirthYear: 0, myBirthMonth: 1, wifeBirthYear: 0, wifeBirthMonth: 1,
     method: 0, method1StartYear: 0, method1MyRatio: 50, endAge: 95,
     annualTargetType: 'fixed', withdrawalPct: 4, pctPublicMode: 'deduct',
+    // 처음 기본: 계산 종료까지 계좌를 다 쓰는 「최대 소진」 구간 하나 (웹 getWdDefaults 와 같게)
     periods: [
-      { startYear: cy + 2, endYear: cy + 20, type: 'fixed', totalAmount: 1000, wifeAmount: 333, myAmount: 667, wifeContrib: 'fixed', wifeRatio: 50, pct: 4, _v2: true },
+      { startYear: cy + 2, type: 'drain', totalAmount: 0, myAmount: 0, wifeAmount: 0, wifeContrib: 'ratio', wifeRatio: 50, pct: 4, publicPensionMode: 'include', _v2: true },
     ],
   } as any;
 }

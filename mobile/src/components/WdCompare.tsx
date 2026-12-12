@@ -244,7 +244,11 @@ export function WdCompare({ visible, scenarios, initial, myBirthYear, endAge, on
           <Pressable onPress={onClose} hitSlop={10}><Text style={{ color: t.accent, fontSize: 16, fontWeight: '700' }}>닫기</Text></Pressable>
         </View>
         <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 60, maxWidth: 720, width: '100%', alignSelf: 'center' }} keyboardShouldPersistTaps="handled">
-          <Text style={[s.note, { color: t.sub, marginTop: 0 }]}>지금 계좌 잔액에서 각 시나리오의 인출 설정·가정·적립계획으로 다시 계산해요 (오늘 돈 가치)</Text>
+          <Text style={[s.note, { color: t.sub, marginTop: 0 }]}>지금 계좌 잔액에서 각 시나리오의 인출 설정·가정·적립계획으로 다시 계산해요</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'flex-start', flexWrap: 'wrap', marginTop: 2 }}>
+            <Pv style={[s.note, { color: t.sub, marginTop: 0, fontWeight: '700' }]}>123</Pv>
+            <Text style={[s.note, { color: t.sub, marginTop: 0 }]}> 오늘 돈 가치(현재가치) · 표시 없으면 그해 실제 금액(명목)</Text>
+          </View>
           <View style={s.chips}>
             {opts.map((o) => {
               const i = sel.indexOf(o.key);
@@ -305,10 +309,10 @@ export function WdCompare({ visible, scenarios, initial, myBirthYear, endAge, on
                       </View>
                     );
                   })}
-                  <Text style={[s.note, { color: t.sub }]}>숫자 옆 작은 「오늘」은 오늘 돈 가치, 작은 '명목'은 물가 환산 전 금액 · 세금과 건강보험료를 뺀 금액 · 더 나은 쪽을 초록으로 표시</Text>
+                  <Text style={[s.note, { color: t.sub }]}>작은 '명목'은 그해 실제 금액으로 더한 값 · 세금과 건강보험료를 뺀 금액 · 더 나은 쪽을 초록으로 표시</Text>
                 </View>
 
-                <Text style={[s.sec, { color: t.text }]}>📈 수익률이 달라지면 <Text style={[s.secSub, { color: t.sub }]}>({sameEa ? `${sameEa}세 잔액` : '마지막 잔액'}, 오늘 돈 가치)</Text></Text>
+                <Text style={[s.sec, { color: t.text }]}>📈 수익률이 달라지면 <Text style={[s.secSub, { color: t.sub }]}>({sameEa ? `${sameEa}세 잔액` : '마지막 잔액'})</Text></Text>
                 <View style={[s.card, { backgroundColor: t.card, borderColor: t.line }]}>
                   {head}
                   {STRESS.map((d) => {
