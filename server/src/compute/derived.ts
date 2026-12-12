@@ -21,7 +21,7 @@ export interface Holding {
 //   role 'to'  : 받는 계좌가 원 계좌의 입금기록(inherit)을 계승 → 그 날짜들에 입금한 것으로
 //   role 'from': 보내는 계좌는 같은 입금기록을 넘겨줌 → 그 날짜들의 입금을 상쇄
 //   (to/from 이 대칭이라 전체 합계 XIRR 은 변하지 않음)
-export interface TransferInfo { role?: 'from' | 'to'; inherit?: { date: string; amount: number }[] }
+export interface TransferInfo { role?: 'from' | 'to'; inherit?: { date: string; amount: number }[]; total?: number }
 export interface Txn { accId: string; date: string; amount?: number; anse?: number; transfer?: TransferInfo }
 export interface MyPMData {
   holdings?: Holding[];
@@ -31,11 +31,16 @@ export interface MyPMData {
 }
 export interface PriceMap { [code: string]: { price?: number; change?: number } }
 
-export interface AccountDerived { value: number; principal: number; xirr: number | null }
+// 원금의 출처(세제 구분): 세공(세액공제 받은 납입) / 퇴직금 / 안세공(세액공제 안 받은 납입)
+export interface FundSources { segong: number; retire: number; anse: number }
+export interface AccountDerived { value: number; principal: number; xirr: number | null; fundSources?: FundSources }
+// 스냅샷 형식 버전 — 필드가 늘면 올린다. 저장된 스냅샷이 옛 형식이면 조회 시 재계산.
+export const DERIVED_SCHEMA = 2;
 export interface DerivedSnapshot {
   accounts: Record<string, AccountDerived>;
-  totals: { totalValue: number; totalCash: number; totalPrincipal: number; xirr: number | null };
+  totals: { totalValue: number; totalCash: number; totalPrincipal: number; xirr: number | null; fundSources?: FundSources };
   computedAt: string;
+  schema?: number;
   kd?: import('./kdeal.js').KdDerived; // KDeal(국내보조) 파생 — 부가 섹션(있을 때만)
   nk?: import('./nonk.js').NkDerived; // NonK(해외/USD) 파생 — 부가 섹션(있을 때만)
   // 보유 종목별 최신 시세 맵(국내 6자리 코드 / 미국 티커 키). 프론트가 보유목록 행을
@@ -137,6 +142,49 @@ function accountNetTotal(accId: string, txns: Txn[]): number {
   return txns.filter((t) => t.accId === accId).reduce((s, t) => s + (Number(t.amount) || 0), 0);
 }
 
+// ── 원금 출처 (index.html getAccFundSources 정확 이식) ──
+// - DC: 입금 원금 = 퇴직금, 출금은 퇴직금 → 운용수익 순으로 차감
+// - ISA: 연금계좌가 아니므로 세공·안세공 없음
+// - 개인연금·IRP(추가계좌 포함): 세공 = 입금 − 안세공. 출금은 안세공 → 세공 → 운용수익 순
+const DC_ACC_IDS = new Set(['dc', 'wife_dc']);
+const BASE_ACC_IDS = new Set([...MY_ACC_IDS, ...WIFE_ACC_IDS]);
+function isIsaAccount(accId: string, appSettings: any): boolean {
+  if (accId === 'isa' || accId === 'wife_isa') return true;
+  if (DC_ACC_IDS.has(accId) || BASE_ACC_IDS.has(accId)) return false;
+  const s = appSettings || {};
+  const ex = [...(s.my?.extraAccounts || []), ...(s.wife?.extraAccounts || [])].find((e: any) => e?.id === accId);
+  return /ISA/i.test(String(ex?.name || accId));
+}
+const byDateThenBigger = (x: Txn, y: Txn) =>
+  (x.date || '').localeCompare(y.date || '') || ((Number(y.amount) || 0) - (Number(x.amount) || 0));
+export function accountFundSources(accId: string, txns: Txn[], appSettings: any): FundSources {
+  const mine = txns.filter((t) => t.accId === accId).sort(byDateThenBigger);
+  if (DC_ACC_IDS.has(accId)) {
+    let retire = 0;
+    for (const t of mine) retire = Math.max(0, retire + (Number(t.amount) || 0));
+    return { segong: 0, retire, anse: 0 };
+  }
+  if (isIsaAccount(accId, appSettings)) return { segong: 0, retire: 0, anse: 0 };
+  let anse = 0, segong = 0;
+  for (const t of mine) {
+    const amt = Number(t.amount) || 0;
+    const tAnse = Number(t.anse) || 0;
+    if (t.transfer || amt >= 0) {
+      let inflow = amt;
+      if (t.transfer?.role === 'to' && Number(t.transfer.total) > amt) inflow = Number(t.transfer.total);
+      anse += tAnse;
+      segong += inflow - tAnse;
+      if (anse < 0) { segong += anse; anse = 0; }
+      if (segong < 0) segong = 0;
+    } else {
+      let w = -amt;
+      const fromAnse = Math.min(anse, w); anse -= fromAnse; w -= fromAnse;
+      segong -= Math.min(segong, w);
+    }
+  }
+  return { segong: Math.max(0, segong), retire: 0, anse: Math.max(0, anse) };
+}
+
 export function computeDerived(mypm: MyPMData, opts?: { prices?: PriceMap; now?: Date }): DerivedSnapshot {
   const holdings = mypm.holdings || [];
   const cashAccounts = mypm.cashAccounts || {};
@@ -149,10 +197,13 @@ export function computeDerived(mypm: MyPMData, opts?: { prices?: PriceMap; now?:
 
   const accounts: Record<string, AccountDerived> = {};
   let totalValue = 0, totalCash = 0, totalPrincipal = 0;
+  const totalSrc: FundSources = { segong: 0, retire: 0, anse: 0 };
   for (const accId of ids) {
     const value = accountValue(accId, holdings, cashAccounts, prices);
     const principal = accountNetTotal(accId, txns);
-    accounts[accId] = { value, principal, xirr: calcXIRR(txns, activeSet, value, accId, now) };
+    const fundSources = accountFundSources(accId, txns, mypm.appSettings);
+    totalSrc.segong += fundSources.segong; totalSrc.retire += fundSources.retire; totalSrc.anse += fundSources.anse;
+    accounts[accId] = { value, principal, xirr: calcXIRR(txns, activeSet, value, accId, now), fundSources };
     totalValue += value;
     totalCash += Number(cashAccounts[accId]) || 0;
     totalPrincipal += principal;
@@ -161,7 +212,8 @@ export function computeDerived(mypm: MyPMData, opts?: { prices?: PriceMap; now?:
 
   return {
     accounts,
-    totals: { totalValue, totalCash, totalPrincipal, xirr },
+    totals: { totalValue, totalCash, totalPrincipal, xirr, fundSources: totalSrc },
     computedAt: now.toISOString(),
+    schema: DERIVED_SCHEMA,
   };
 }

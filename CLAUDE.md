@@ -30,7 +30,7 @@
 - 작업 완료 후 커밋된 버전 번호를 사용자에게 알릴 것
 
 ## 현재 버전
-`v0.900` (MyPM / NonK / KDeal 공통)
+`v0.901` (MyPM / NonK / KDeal 공통)
 
 ## 가족여행 앱(/trip) 버전 — MyPM 과 별도 관리
 - 여행앱은 MyPM 과 **완전히 별개 프로그램**. 버전도 따로 매긴다.
@@ -46,7 +46,11 @@
 
 ## 모바일 앱(mobile/) — Expo(React Native), iOS·Android
 - 웹앱과 같은 서버·계정·데이터 사용. 상세: `mobile/README.md`
-- **계산식은 앱에 넣지 않는다** — 앱은 `/api/derived`·`/api/sync` 결과를 표시만 (서버 `compute/` 는 비공개 원칙)
+- **계산 나누기**: 핵심 계산식은 서버(`server/src/compute/`, 비공개), 단순 집계는 앱에서
+  - 서버: XIRR·평가액·원금 출처(세공/퇴직금/안세공)·수익률(Dietz 등)·미래 예상·인출 시뮬레이션·세금 등 **우리만의 규칙이 들어간 계산**
+    → `/api/derived` 등에 넣어 앱은 받아서 표시만
+  - 앱: 기록을 **더하기·묶기·정렬·필터·표시 형식** 하는 정도(연도별 합계, 목록 그룹 등)는 앱에서 직접 해도 됨
+  - 서버 계산은 데이터가 바뀔 때(동기화·시세 갱신) 한 번 해서 저장해 두므로(`derived` 테이블) 조회 부담은 거의 없음
 - 앱 버전은 `mobile/app.json` 의 `version` 으로 따로 관리. 앱만 바뀐 커밋에서는 MyPM 버전을 올리지 않는다
   (server/·index.html 등 MyPM 파일을 함께 바꾸면 MyPM 버전 규칙을 따른다)
 - 확인: `cd mobile && npx tsc --noEmit`, 화면은 `EXPO_OFFLINE=1 npx expo export --platform web` 결과를 Playwright(iPhone 15)로 캡처

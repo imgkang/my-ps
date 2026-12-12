@@ -4,13 +4,15 @@ import { demoBundle, demoDerived, demoMe, isDemo } from './demo';
 
 export class AuthError extends Error {}
 
-export interface AccountDerived { value: number; principal: number; xirr: number | null }
+// 원금의 출처(서버 계산): 세공 / 퇴직금 / 안세공
+export interface FundSources { segong: number; retire: number; anse: number }
+export interface AccountDerived { value: number; principal: number; xirr: number | null; fundSources?: FundSources }
 export interface Derived {
   dataVersion: number;
   pricedAt: string | null;
   data: null | {
     accounts: Record<string, AccountDerived>;
-    totals: { totalValue: number; totalCash: number; totalPrincipal: number; xirr: number | null };
+    totals: { totalValue: number; totalCash: number; totalPrincipal: number; xirr: number | null; fundSources?: FundSources };
     computedAt: string;
     prices?: Record<string, { price?: number; change?: number }>;
   };
@@ -29,9 +31,14 @@ export interface AppSettings {
   my?: { extraAccounts?: ExtraAccount[] };
   wife?: { extraAccounts?: ExtraAccount[] };
 }
+// 입출금 기록 한 건 (amount: 입금 +, 출금 −, 원 단위)
+export interface Txn {
+  id?: string; accId: string; date: string; amount: number; anse?: number;
+  transfer?: { role?: 'from' | 'to'; total?: number };
+}
 export interface Bundle {
   version?: number;
-  mypm?: { holdings?: Holding[]; appSettings?: AppSettings; cashAccounts?: Record<string, number> };
+  mypm?: { holdings?: Holding[]; appSettings?: AppSettings; cashAccounts?: Record<string, number>; deposits?: { transactions?: Txn[] } };
 }
 export interface Me { id: number; email: string; name?: string | null }
 

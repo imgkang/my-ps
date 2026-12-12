@@ -1,12 +1,13 @@
 // 서버에서 계산 결과(derived) + 보유 구성(bundle) 을 받아 화면용으로 묶는다.
 import { createContext, createElement, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
-import { api, AuthError, type AppSettings, type Bundle, type Derived, type Holding } from './api';
+import { api, AuthError, type AppSettings, type Bundle, type Derived, type Holding, type Txn } from './api';
 import { useAuth } from './auth';
 
 export interface PortfolioData {
   derived: Derived;
   holdings: Holding[];
   settings: AppSettings;
+  txns: Txn[];
 }
 
 function mypmSlice(b: Bundle): NonNullable<Bundle['mypm']> {
@@ -31,7 +32,7 @@ export function PortfolioProvider({ children }: { children: ReactNode }) {
     try {
       const [derived, bundle] = await Promise.all([api.derived(token), api.bundle(token)]);
       const m = mypmSlice(bundle);
-      setData({ derived, holdings: m.holdings ?? [], settings: m.appSettings ?? {} });
+      setData({ derived, holdings: m.holdings ?? [], settings: m.appSettings ?? {}, txns: m.deposits?.transactions ?? [] });
     } catch (e) {
       if (e instanceof AuthError) { await signOut(); return; }
       setError(e instanceof Error ? e.message : '불러오기 실패');

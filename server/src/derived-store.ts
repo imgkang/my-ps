@@ -5,7 +5,7 @@
 // 적용한다. 캐시는 scheduler 가 시장별로 갱신하며, 조회가 막 끝난 fresh 값(opts.prices)이
 // 캐시보다 우선한다. 시세가 없는 종목은 번들에 저장된 마지막 h.price 를 그대로 쓴다.
 import { db } from './db.js';
-import { computeDerived, type DerivedSnapshot, type PriceMap } from './compute/derived.js';
+import { computeDerived, DERIVED_SCHEMA, type DerivedSnapshot, type PriceMap } from './compute/derived.js';
 import { computeKdDerived } from './compute/kdeal.js';
 import { computeNkDerived } from './compute/nonk.js';
 import { fetchPrices, fetchUsPrices } from './prices.js';
@@ -166,5 +166,7 @@ export function getDerivedForUser(userId: number): DerivedRow | null {
     | { data_version: number; priced_at: string | null; json: string; updated_at: string }
     | undefined;
   if (!row) return null;
-  return { dataVersion: row.data_version, pricedAt: row.priced_at, updatedAt: row.updated_at, data: JSON.parse(row.json) };
+  const data = JSON.parse(row.json) as DerivedSnapshot;
+  if ((data.schema || 1) < DERIVED_SCHEMA) return null; // 옛 형식 → 호출부가 재계산
+  return { dataVersion: row.data_version, pricedAt: row.priced_at, updatedAt: row.updated_at, data };
 }
