@@ -202,7 +202,7 @@ export default async function authRoutes(app: FastifyInstance) {
     const cb = String((req.query as Record<string, string>)?.cb ?? '');
     const cookies = [`mypm_app_login=${state}; Path=/api/auth; Max-Age=600; SameSite=None; Secure; HttpOnly`];
     if (cb && cb !== APP_SCHEME) {
-      if (!DEV_CALLBACK_RE.test(cb)) return reply.code(400).send({ error: 'invalid callback' });
+      if (!DEV_CALLBACK_RE.test(cb)) return reply.code(400).send({ error: 'invalid callback', received: cb.slice(0, 300) });
       cookies.push(`mypm_app_dev=${Buffer.from(cb).toString('base64url')}; Path=/api/auth; Max-Age=600; SameSite=None; Secure; HttpOnly`);
     } else {
       cookies.push('mypm_app_dev=; Path=/api/auth; Max-Age=0; SameSite=None; Secure; HttpOnly');
@@ -253,7 +253,8 @@ export default async function authRoutes(app: FastifyInstance) {
 // ── 📱 모바일 앱 로그인 ──
 const APP_SCHEME = 'mypm://auth';
 // Expo Go 개발 서버 주소(예: exp://abc-anonymous-8081.exp.direct/--/auth, exp://192.168.0.5:8081/--/auth)
-const DEV_CALLBACK_RE = /^exp:\/\/[A-Za-z0-9.-]{1,200}(:\d{1,5})?\/--\/auth$/;
+//   exp:// · exps:// 모두, 호스트 뒤 경로가 붙는 형태(…/--/auth)까지 허용. 토큰은 어차피 소유자에게만 돌려준다.
+const DEV_CALLBACK_RE = /^exps?:\/\/[A-Za-z0-9._-]{1,200}(:\d{1,5})?(\/[A-Za-z0-9._~%+-]{1,100}){0,4}\/--\/auth$/;
 async function appLoginRedirect(req: FastifyRequest, reply: FastifyReply, state: string) {
   const clear = [
     'mypm_app_login=; Path=/api/auth; Max-Age=0; SameSite=None; Secure; HttpOnly',
