@@ -615,6 +615,7 @@ export interface WdYearRow {
   y: number; myAge: number | null; wifeAge: number | null; on: boolean;
   w: Record<string, [number, number, number, number]>;   // [안세공, 퇴직소득(DC), 연금세 과세분, 연금소득세]
   bal: Record<string, number> | null;                     // 연말 잔액(원)
+  balP: Record<string, [number, number, number]> | null;  // 연말 잔액 나눔(원): [안세공, 퇴직금(DC), 연금세(세액공제분·수익)]
   myPub: number; wifePub: number; housing: number; priv: number; inc: number;
   retireTax: number; pensionTax: number; npTax: number; health: number; healthDep: boolean;
   target: number; shortfall: number; myUnmet: number; wifeUnmet: number; infl: number;
@@ -751,6 +752,7 @@ export function computeWdView(ctx: AnnualCtx, mypm: any): WdView {
       y, myAge: myBY ? y - myBY : null, wifeAge: hasWife && wifeBY ? y - wifeBY : null,
       on: y >= startYear && bl != null,
       w, bal: bl ? Object.fromEntries(ids.map((id) => [id, Math.round(bl[id]?.total || 0)])) : null,
+      balP: bl ? Object.fromEntries(ids.map((id) => [id, [Math.round(bl[id]?.anse || 0), Math.round(bl[id]?.dcPrincipal || 0), Math.round(bl[id]?.regular || 0)] as [number, number, number]])) : null,
       myPub: Math.round(sm?.myPublicInc || 0), wifePub: Math.round(sm?.wifePublicInc || 0), housing: Math.round(sm?.housingInc || 0),
       priv: Math.round(sm?.totalPriv || 0), inc: Math.round(sm?.totalInc || 0),
       retireTax: Math.round(sm?.retireTax || 0), pensionTax: Math.round(sm?.pensionTax || 0), npTax: Math.round(sm?.npTax || 0),

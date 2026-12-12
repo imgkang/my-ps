@@ -325,6 +325,7 @@ export function demoWithdrawal(): WdView {
     const priv = Object.values(w).reduce((s, v) => s + v[0] + v[1] + v[2], 0);
     const pTax = Object.values(w).reduce((s, v) => s + v[3], 0);
     rows.push({ y, myAge: y - by, wifeAge: y - wby, on: true, w, bal: Object.fromEntries(accs.map((a) => [a.id, Math.round(bal[a.id])])),
+      balP: Object.fromEntries(accs.map((a) => [a.id, (a.dc ? [0, Math.round(bal[a.id]), 0] : [Math.round(bal[a.id] * 0.2), 0, Math.round(bal[a.id] * 0.8)]) as [number, number, number]])),
       myPub: Math.round(myPub), wifePub: Math.round(wifePub), housing: 0, priv, inc: priv + Math.round(myPub + wifePub),
       retireTax: Math.round((w.dc?.[1] || 0) * 0.042), pensionTax: pTax, npTax: Math.round((myPub + wifePub) * 0.02), health: Math.round(1.6e6 * infl), healthDep: false,
       target: Math.round(p.totalAmount * 12e4 * infl), shortfall: 0, myUnmet: Math.round(needMy), wifeUnmet: Math.round(needWife), infl });

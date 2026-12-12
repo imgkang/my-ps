@@ -201,6 +201,7 @@ export interface WdYearRow {
   y: number; myAge: number | null; wifeAge: number | null; on: boolean;
   w: Record<string, [number, number, number, number]>; // 원: [안세공, 퇴직소득(DC), 연금세 과세분, 연금소득세]
   bal: Record<string, number> | null;                  // 연말 잔액(원)
+  balP?: Record<string, [number, number, number]> | null; // 연말 잔액 나눔(원): [안세공, 퇴직금, 연금세]
   myPub: number; wifePub: number; housing: number; priv: number; inc: number;
   retireTax: number; pensionTax: number; npTax: number; health: number; healthDep: boolean;
   target: number; shortfall: number; myUnmet: number; wifeUnmet: number; infl: number; // infl: 올해 대비 물가 배수(현재가치 환산용)
