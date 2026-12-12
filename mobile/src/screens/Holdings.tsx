@@ -2,6 +2,7 @@
 import { useMemo, useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, Text, View, Pressable } from 'react-native';
 import * as Haptics from 'expo-haptics';
+import { CashSheet } from '@/components/CashSheet';
 import { TradeSheet } from '@/components/TradeSheet';
 import { Card, Centered, SectionTitle } from '@/components/ui';
 import { accName } from '@/lib/accounts';
@@ -16,6 +17,7 @@ export default function Holdings() {
   const [acc, setAcc] = useState<string>('all');
   const [mode, setMode] = useState<'day' | 'profit'>('day'); // 오늘 손익 | 평가손익
   const [trade, setTrade] = useState<{ code: string | null } | null>(null); // 매수·매도 시트
+  const [cashOpen, setCashOpen] = useState(false); // 현금 시트
 
   const active = useMemo(() => Object.keys(data?.derived.data?.accounts ?? {}), [data]);
   const pf = useMemo(() => {
@@ -100,15 +102,17 @@ export default function Holdings() {
             </Pressable>
           );
         })}
-        <View style={[s.row, rows.length > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.line }]}>
+        <Pressable onPress={() => { Haptics.selectionAsync().catch(() => {}); setCashOpen(true); }}
+          style={({ pressed }) => [s.row, rows.length > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.line }, pressed && { opacity: 0.6 }]}>
           <View style={{ flex: 1, paddingRight: 10 }}>
             <Text style={[s.name, { color: t.text }]}>현금</Text>
-            <Text style={[s.meta, { color: t.sub }]}>{total > 0 ? ((cash / total) * 100).toFixed(1) : '0'}%</Text>
+            <Text style={[s.meta, { color: t.sub }]}>{total > 0 ? ((cash / total) * 100).toFixed(1) : '0'}% · 눌러서 잔액 맞추기·조정</Text>
           </View>
           <Text style={[s.val, { color: t.text }]}>{eok(cash)}</Text>
-        </View>
+          <Text style={[s.chev, { color: t.sub }]}>›</Text>
+        </Pressable>
       </Card>
-      <Text style={[s.foot, { color: t.sub }]}>비중은 현금을 포함한 평가금액 대비예요. 종목을 누르면 상세 정보와 매수·매도 기록이 열려요.</Text>
+      <Text style={[s.foot, { color: t.sub }]}>비중은 현금을 포함한 평가금액 대비예요. 종목을 누르면 상세 정보와 매수·매도 기록이, 현금을 누르면 계좌별 잔액과 조정이 열려요.</Text>
       <TradeSheet
         visible={!!trade}
         code={trade?.code ?? null}
@@ -121,6 +125,7 @@ export default function Holdings() {
         onClose={() => setTrade(null)}
         onSaved={() => { reload(); }}
       />
+      <CashSheet visible={cashOpen} focusAcc={acc === 'all' ? null : acc} data={data} onClose={() => setCashOpen(false)} onSaved={() => { reload(); }} />
     </ScrollView>
   );
 }
@@ -144,6 +149,7 @@ const s = StyleSheet.create({
   name: { fontSize: 16, fontWeight: '600' },
   meta: { fontSize: 13, marginTop: 3, fontVariant: ['tabular-nums'] },
   val: { fontSize: 16, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  chev: { fontSize: 20, marginLeft: 8, marginTop: -2 },
   addBtn: { borderRadius: 999, paddingHorizontal: 11, paddingVertical: 6 },
   addText: { color: '#fff', fontSize: 13, fontWeight: '700' },
   foot: { fontSize: 12.5, marginHorizontal: 20, marginTop: 4, lineHeight: 18 },

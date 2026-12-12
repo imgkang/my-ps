@@ -9,6 +9,7 @@
 //   POST /api/mypm/records   계좌기록 한 건 (아래 설명)
 //   POST /api/mypm/dividends 배당기록 한 건 (아래 설명)
 //   POST /api/mypm/trades    매수·매도 한 건 (아래 설명)
+//   POST /api/mypm/cash      현금 조정 한 건 · 잔액 맞추기 (아래 설명)
 //
 // 입출금 저장 시 함께 바뀌는 것(웹 saveTxn/deleteTxn 과 동일):
 //   - 해당 계좌 현금(cashAccounts) += 금액
@@ -361,6 +362,82 @@ export default async function mypmEditRoutes(app: FastifyInstance) {
         m.cashAdjRecords.push({ id: genId(), date, accId, type: type === 'buy' ? 'sub' : 'add', amount: total, note: type === 'buy' ? '매수' : '매도', tradeId: rec.id });
         snapshotHoldingsToday(m);
         return { id: rec.id };
+      });
+      try { recomputeDerivedForUser(uid); } catch (e) { req.log.error(e, 'derived recompute failed'); }
+      return { ok: true, version, ...result };
+    } catch (e) {
+      if (e instanceof EditError) return reply.code(e.code).send({ error: e.message });
+      throw e;
+    }
+  });
+
+  // 현금 조정 한 건 — 웹 「현금 입력」 창(saveCashAdj / deleteCashAdj)과 같은 규칙
+  //   { op:'add', accId, date, type:'add'|'sub', amount(원, >0), note? }
+  //   { op:'update', id, accId, date, type, amount, note? }   ← 직접 넣은 조정만(입출금·매매·배당 연동 기록은 각 화면에서)
+  //   { op:'delete', id }
+  //   { op:'set', accId, date, balance(원, ≥0), note? }       ← 잔액 맞추기: 실제 예수금과의 차이만큼 조정 기록을 만든다
+  //   함께 바뀌는 것: 계좌 현금(cashAccounts), 현금 이력(cashAdjRecords)
+  app.post('/api/mypm/cash', async (req, reply) => {
+    const uid = userId(req);
+    const b = (req.body || {}) as any;
+    const op = String(b.op || '');
+    if (!['add', 'update', 'delete', 'set'].includes(op)) return reply.code(400).send({ error: '알 수 없는 요청이에요' });
+    try {
+      const { version, result } = editMypm(uid, (m) => {
+        m.cashAccounts = m.cashAccounts && typeof m.cashAccounts === 'object' ? m.cashAccounts : {};
+        m.cashAdjRecords = Array.isArray(m.cashAdjRecords) ? m.cashAdjRecords : [];
+        const cash: Record<string, number> = m.cashAccounts;
+        const linked = (r: any) => !!(r.txnId || r.tradeId || r.divId);
+        const signed = (r: any) => (r.type === 'add' ? 1 : -1) * (Number(r.amount) || 0);
+        const findManual = () => {
+          const r = m.cashAdjRecords.find((x: any) => x.id === b.id);
+          if (!r) throw new EditError(404, '이미 삭제된 기록이에요');
+          if (linked(r)) throw new EditError(400, '입출금·매매·배당과 연결된 기록은 그 화면에서 고쳐 주세요');
+          return r;
+        };
+
+        if (op === 'delete') {
+          const r = findManual();
+          cash[r.accId] = (Number(cash[r.accId]) || 0) - signed(r);
+          m.cashAdjRecords = m.cashAdjRecords.filter((x: any) => x.id !== b.id);
+          return { id: String(b.id), cash: cash[r.accId] };
+        }
+
+        const accId = String(b.accId || '');
+        const date = String(b.date || '');
+        const note = String(b.note ?? '').trim().slice(0, 60);
+        if (!activeAccountIds(m.appSettings).includes(accId)) throw new EditError(400, '계좌를 선택해 주세요');
+        if (!DATE_RE.test(date) || isNaN(Date.parse(date))) throw new EditError(400, '날짜를 확인해 주세요');
+        const cur = Number(cash[accId]) || 0;
+
+        let type: 'add' | 'sub';
+        let amount: number;
+        if (op === 'set') {
+          const balance = Math.round(Number(b.balance));
+          if (!isFinite(balance) || balance < 0) throw new EditError(400, '실제 잔액을 확인해 주세요');
+          const diff = balance - Math.round(cur);
+          if (diff === 0) throw new EditError(400, '지금 잔액과 같아요. 바꿀 것이 없어요');
+          type = diff > 0 ? 'add' : 'sub';
+          amount = Math.abs(diff);
+        } else {
+          type = b.type === 'add' ? 'add' : b.type === 'sub' ? 'sub' : (null as any);
+          amount = Math.round(Number(b.amount) || 0);
+          if (!type) throw new EditError(400, '더하기·빼기를 선택해 주세요');
+          if (!(amount > 0)) throw new EditError(400, '금액을 입력해 주세요');
+        }
+        const delta = type === 'add' ? amount : -amount;
+
+        if (op === 'update') {
+          const r = findManual();
+          cash[r.accId] = (Number(cash[r.accId]) || 0) - signed(r);
+          cash[accId] = (Number(cash[accId]) || 0) + delta;
+          Object.assign(r, { date, accId, type, amount, note });
+          return { id: r.id, cash: cash[accId] };
+        }
+        const rec = { id: genId(), date, accId, type, amount, note: note || (op === 'set' ? '잔액 맞추기' : '') };
+        m.cashAdjRecords.push(rec);
+        cash[accId] = cur + delta;
+        return { id: rec.id, cash: cash[accId] };
       });
       try { recomputeDerivedForUser(uid); } catch (e) { req.log.error(e, 'derived recompute failed'); }
       return { ok: true, version, ...result };

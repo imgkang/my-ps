@@ -1,6 +1,8 @@
 // 계좌 상세 시트 — 웹 「계좌별 상태 보기」(계좌 상세 모달 + 계좌 요약표)를 앱식으로
 //   평가액·손익 전환(오늘/이번 달/올해/누적), 원금·XIRR·현금·비중, 원금 출처, 계좌의 보유 종목
+import { useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { CashSheet } from '@/components/CashSheet';
 import { PnlHero, type PnlItem } from '@/components/PnlHero';
 import { accName, isIsaAcc } from '@/lib/accounts';
 import { eok, pct, won } from '@/lib/format';
@@ -22,8 +24,9 @@ export function periodItems(p: { day: number; dayBase: number; value: number; pr
   ];
 }
 
-export function AccountSheet({ accId, data, onClose }: { accId: string | null; data: PortfolioData; onClose: () => void }) {
+export function AccountSheet({ accId, data, onClose, onSaved }: { accId: string | null; data: PortfolioData; onClose: () => void; onSaved?: () => void }) {
   const t = useTheme();
+  const [cashOpen, setCashOpen] = useState(false);
   const d = data.derived.data;
   const a = accId ? d?.accounts[accId] : undefined;
   const cash = accId ? Number(data.cash[accId]) || 0 : 0;
@@ -77,14 +80,20 @@ export function AccountSheet({ accId, data, onClose }: { accId: string | null; d
                   </View>
                 </View>
               ))}
-              <View style={[s.row, { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.line }]}>
-                <Text style={[s.name, { color: t.text, flex: 1 }]}>현금</Text>
+              <Pressable onPress={() => setCashOpen(true)} disabled={!onSaved}
+                style={({ pressed }) => [s.row, { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.line }, pressed && { opacity: 0.6 }]}>
+                <View style={{ flex: 1 }}>
+                  <Text style={[s.name, { color: t.text }]}>현금</Text>
+                  {onSaved ? <Text style={[s.meta, { color: t.sub }]}>눌러서 잔액 맞추기·조정</Text> : null}
+                </View>
                 <Text style={[s.val, { color: t.text }]}>{eok(cash)}</Text>
-              </View>
+                {onSaved ? <Text style={[s.chev, { color: t.sub }]}>›</Text> : null}
+              </Pressable>
             </View>
           </ScrollView>
         ) : null}
       </View>
+      {onSaved ? <CashSheet visible={cashOpen} focusAcc={accId} data={data} onClose={() => setCashOpen(false)} onSaved={onSaved} /> : null}
     </Modal>
   );
 }
@@ -116,4 +125,5 @@ const s = StyleSheet.create({
   name: { fontSize: 15, fontWeight: '600' },
   meta: { fontSize: 12.5, marginTop: 3, fontVariant: ['tabular-nums'] },
   val: { fontSize: 15, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  chev: { fontSize: 20, marginLeft: 8, marginTop: -2 },
 });

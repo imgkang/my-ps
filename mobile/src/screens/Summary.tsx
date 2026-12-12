@@ -90,7 +90,7 @@ export default function Summary() {
         </View>
       ))}
       <Text style={[s.foot, { color: t.sub }]}>계좌를 누르면 기간별 손익·원금 출처·보유 종목을 볼 수 있어요.</Text>
-      <AccountSheet accId={accOpen} data={data} onClose={() => setAccOpen(null)} />
+      <AccountSheet accId={accOpen} data={data} onClose={() => setAccOpen(null)} onSaved={() => { reload(); }} />
     </ScrollView>
   );
 }
