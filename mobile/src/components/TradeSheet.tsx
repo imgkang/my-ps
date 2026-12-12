@@ -87,6 +87,10 @@ export function TradeSheet({ visible, code: initCode, holdings, prices, cash, tr
     } catch { /* 시세 조회 실패 — 단가는 직접 입력 */ }
   };
 
+  // 보유 종목(활성 계좌 수량 합계, 많은 순)
+  const heldRows = useMemo(() => holdings
+    .map((x) => ({ code: x.code, name: x.name || x.code, qty: accIds.reduce((sum, id) => sum + (Number(x.accounts?.[id]?.qty) || 0), 0) }))
+    .filter((x) => x.qty > 0).sort((a, b) => b.qty * (prices[b.code]?.price ?? 0) - a.qty * (prices[a.code]?.price ?? 0)), [holdings, accIds, prices]);
   const nq = Number(qty) || 0, np = Number(price) || 0, total = nq * np;
   const curCash = Number(cash[acc]) || 0;
   const cashAfter = type === 'buy' ? curCash - total : curCash + total;
@@ -140,7 +144,7 @@ export function TradeSheet({ visible, code: initCode, holdings, prices, cash, tr
         <View style={[s.head, { borderBottomColor: t.line }]}>
           <Pressable onPress={onClose} hitSlop={10}><Text style={[s.headBtn, { color: t.sub }]}>닫기</Text></Pressable>
           <View style={{ alignItems: 'center', flex: 1, paddingHorizontal: 8 }}>
-            <Text style={[s.headTitle, { color: t.text }]} numberOfLines={1}>{code ? name : '종목 매수'}</Text>
+            <Text style={[s.headTitle, { color: t.text }]} numberOfLines={1}>{code ? name : '매수 · 매도'}</Text>
             {code ? <Text style={[s.headSub, { color: t.sub }]}>{code}{curPrice ? ` · 현재가 ${won(curPrice)}원` : ''}</Text> : null}
           </View>
           <Pressable onPress={save} disabled={!canSave} hitSlop={10}>
@@ -153,6 +157,20 @@ export function TradeSheet({ visible, code: initCode, holdings, prices, cash, tr
               <Text style={[s.label, { color: t.sub }]}>종목 검색</Text>
               <TextInput value={q} onChangeText={onSearch} placeholder="종목명 또는 코드 (예: 나스닥, 133690)" placeholderTextColor={t.sub} style={field} autoFocus />
               {searching ? <ActivityIndicator style={{ marginTop: 10 }} color={t.accent} /> : null}
+              {/* 검색 전에는 보유 종목을 바로 고를 수 있게(매도·추가 매수) */}
+              {!q.trim() && heldRows.length ? (
+                <>
+                  <Text style={[s.label, { color: t.sub, marginTop: 16 }]}>보유 종목에서 고르기 (매수·매도)</Text>
+                  <View style={[s.box, { backgroundColor: t.card, borderColor: t.line }]}>
+                    {heldRows.map((r, k) => (
+                      <Pressable key={r.code} onPress={() => pick({ code: r.code, name: r.name })} style={[s.hit, k > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.line }]}>
+                        <Text style={[s.hitName, { color: t.text }]} numberOfLines={1}>{r.name}</Text>
+                        <Text style={[s.hitCode, { color: t.sub }]}>{r.code} · {won(r.qty)}주</Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                </>
+              ) : null}
               <View style={[s.box, { backgroundColor: t.card, borderColor: t.line, marginTop: 10 }, !hits.length && { display: 'none' }]}>
                 {hits.map((x, k) => (
                   <Pressable key={x.code} onPress={() => pick(x)} style={[s.hit, k > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.line }]}>

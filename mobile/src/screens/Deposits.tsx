@@ -169,6 +169,22 @@ export default function Deposits() {
       contentContainerStyle={{ paddingTop: 4, paddingBottom: 120 }}
       refreshControl={<RefreshControl refreshing={loading} onRefresh={() => { tap(); reload(); }} tintColor={t.accent} />}
     >
+      {/* 추가 버튼은 스크롤 없이 바로 보이게 맨 위에 */}
+      <View style={s.actions}>
+        <Pressable onPress={() => { tap(); setEditor({ txn: null }); }} style={({ pressed }) => [s.action, { backgroundColor: t.accent, borderColor: t.accent, opacity: pressed ? 0.8 : 1 }]}>
+          <Text style={[s.actionTitle, { color: '#fff' }]}>＋ 입출금</Text>
+          <Text style={[s.actionSub, { color: '#ffffffcc' }]}>한 건 추가</Text>
+        </Pressable>
+        <Pressable onPress={() => { tap(); setBulk(true); }} style={({ pressed }) => [s.action, { backgroundColor: t.card, borderColor: t.line, opacity: pressed ? 0.7 : 1 }]}>
+          <Text style={[s.actionTitle, { color: t.text }]}>🗂️ 과거 기록</Text>
+          <Text style={[s.actionSub, { color: t.sub }]}>매월 입금 일괄</Text>
+        </Pressable>
+        <Pressable onPress={() => { tap(); setTransfer({ id: null }); }} style={({ pressed }) => [s.action, { backgroundColor: t.card, borderColor: t.line, opacity: pressed ? 0.7 : 1 }]}>
+          <Text style={[s.actionTitle, { color: t.text }]}>🔁 계좌이전</Text>
+          <Text style={[s.actionSub, { color: t.sub }]}>ISA 만기 포함</Text>
+        </Pressable>
+      </View>
+
       <Card>
         <Text style={[s.label, { color: t.sub }]}>{acc ? `${accName(acc, settings)} 순입금` : '전체 순입금 합계'}</Text>
         <Text style={[s.big, { color: t.text }]}>{total ? won(total) : '-'}{total ? <Text style={[s.unit, { color: t.sub }]}> 원</Text> : null}</Text>
@@ -240,21 +256,7 @@ export default function Deposits() {
         ) : null}
       </Card>
 
-      <SectionTitle right={
-        <Pressable onPress={() => { tap(); setEditor({ txn: null }); }} hitSlop={8} style={[s.addBtn, { backgroundColor: t.accent }]}>
-          <Text style={s.addText}>＋ 입출금 추가</Text>
-        </Pressable>
-      }>입출금 내역</SectionTitle>
-      <View style={s.actions}>
-        <Pressable onPress={() => { tap(); setBulk(true); }} style={({ pressed }) => [s.action, { backgroundColor: t.card, borderColor: t.line, opacity: pressed ? 0.7 : 1 }]}>
-          <Text style={[s.actionTitle, { color: t.text }]}>🗂️ 과거 기록 추가</Text>
-          <Text style={[s.actionSub, { color: t.sub }]}>지난 매월 입금 일괄</Text>
-        </Pressable>
-        <Pressable onPress={() => { tap(); setTransfer({ id: null }); }} style={({ pressed }) => [s.action, { backgroundColor: t.card, borderColor: t.line, opacity: pressed ? 0.7 : 1 }]}>
-          <Text style={[s.actionTitle, { color: t.text }]}>🔁 계좌이전</Text>
-          <Text style={[s.actionSub, { color: t.sub }]}>ISA 만기 이전 포함</Text>
-        </Pressable>
-      </View>
+      <SectionTitle>입출금 내역</SectionTitle>
       {groups.length === 0 ? (
         <Card><Text style={[s.empty, { color: t.sub }]}>아직 입출금 기록이 없어요.</Text></Card>
       ) : null}
@@ -341,8 +343,8 @@ const s = StyleSheet.create({
   legDot: { width: 8, height: 8, borderRadius: 4 },
   legText: { fontSize: 12 },
   actions: { flexDirection: 'row', gap: 10, marginHorizontal: 16, marginBottom: 12 },
-  action: { flex: 1, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, paddingVertical: 11, paddingHorizontal: 12 },
-  actionTitle: { fontSize: 14.5, fontWeight: '700' },
+  action: { flex: 1, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, paddingVertical: 10, paddingHorizontal: 10 },
+  actionTitle: { fontSize: 14, fontWeight: '700' },
   actionSub: { fontSize: 12, marginTop: 2 },
   badges: { flexDirection: 'row', flexWrap: 'wrap', gap: 5, marginTop: 5 },
   badge: { fontSize: 11.5, fontWeight: '700', borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2, overflow: 'hidden' },

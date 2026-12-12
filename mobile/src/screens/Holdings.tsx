@@ -78,7 +78,7 @@ export default function Holdings() {
 
       <SectionTitle right={
         <Pressable onPress={() => { Haptics.selectionAsync().catch(() => {}); setTrade({ code: null }); }} hitSlop={8} style={[s.addBtn, { backgroundColor: t.accent }]}>
-          <Text style={s.addText}>＋ 매수</Text>
+          <Text style={s.addText}>＋ 매수/매도</Text>
         </Pressable>
       }>{`보유 종목 ${rows.length}`}</SectionTitle>
       <Card style={{ paddingVertical: 4 }}>
