@@ -74,6 +74,36 @@ function Row({ k, v, color, t, bold, dot, pv }: { k: string; v: string; color?: 
   );
 }
 
+// 5년 표 — 선택한 해를 가운데에 두고 좌우 2년씩. 열 머리(연도)를 누르면 그 해로 이동
+type YtCell = { top?: string; topColor?: string; bot?: string; botColor?: string };
+type YtLine = { label: string; cells: YtCell[]; bold?: boolean; strong?: boolean };
+function YearTable({ ys, selY, onPick, lines, t }: { ys: number[]; selY: number; onPick: (y: number) => void; lines: YtLine[]; t: Theme }) {
+  const hi = t.down + '1f';
+  return (
+    <View style={[s.tb, { backgroundColor: t.card, borderColor: t.line }]}>
+      <View style={[s.tr, { backgroundColor: t.chip }]}>
+        <Text style={[s.th, s.tc0, { color: t.sub }]}>만원</Text>
+        {ys.map((y) => (
+          <Pressable key={y} onPress={() => onPick(y)} style={[s.tc, s.tcol, y === selY && { backgroundColor: hi }]}>
+            <Text style={[s.th, { color: y === selY ? t.down : t.sub, textAlign: 'right', fontWeight: y === selY ? '800' : '700' }]}>{y}</Text>
+          </Pressable>
+        ))}
+      </View>
+      {lines.map((ln, i) => (
+        <View key={ln.label + i} style={[s.tr, { borderTopColor: ln.strong ? t.sub : t.line, borderTopWidth: ln.strong ? 1 : StyleSheet.hairlineWidth }]}>
+          <Text style={[s.td, s.tc0, { color: ln.bold ? t.text : t.sub, fontWeight: ln.bold ? '800' : '400' }]} numberOfLines={2}>{ln.label}</Text>
+          {ln.cells.map((c, j) => (
+            <View key={j} style={[s.tc, s.tcol, ys[j] === selY && { backgroundColor: hi }]}>
+              <Text style={[s.td, { color: c.topColor ?? t.text, textAlign: 'right', fontWeight: ln.bold ? '800' : '500' }]} numberOfLines={1}>{c.top ?? ''}</Text>
+              {c.bot ? <Text style={[s.tdS, { color: c.botColor ?? '#7c3aed', textAlign: 'right' }]} numberOfLines={1}>{c.bot}</Text> : null}
+            </View>
+          ))}
+        </View>
+      ))}
+    </View>
+  );
+}
+
 // 항목 계산식 (서버가 만든 글자 줄)
 function FxBox({ f, t, card }: { f: { title: string; lines: string[] }; t: Theme; card?: boolean }) {
   return (
@@ -297,6 +327,10 @@ export default function PlanWithdraw() {
   const perW = per === 'm' ? '월' : '연';
   const mm = (won: number) => (per === 'm' ? manM(won) : fmtMan(won));            // 연간 명목 금액(원) → 월액/연액 표시
   const amt = (won: number) => (chart === 'bal' ? fmtMan(won) : mm(won));          // 그래프 정보 카드 (잔액은 그대로)
+  const w0 = Math.max(0, Math.min(ySel - 2, rows.length - 5));
+  const win = rows.slice(w0, w0 + 5);   // 자세히 표: 선택한 해 ± 2년
+  const sm = (x: string) => x.replace(/만$/, '');   // 표 칸: 만원 단위는 '만' 생략
+  const pickY = (y: number) => { const i = years.indexOf(y); if (i >= 0 && i !== ySel) { tap(); setSel(i); } };
   const goYear = (d: number) => { const n = ySel + d; if (n < 0 || n >= years.length) return; tap(); setSel(n); };
   const surv = (() => {
     const age = m?.survivalAge, ea = m?.endAge ?? view.settings.endAge;
@@ -662,6 +696,9 @@ export default function PlanWithdraw() {
               <>
                 <SectionTitle right={
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                    <Pressable onPress={() => { tap(); setPer(per === 'm' ? 'y' : 'm'); }} style={[s.pvBtn, { backgroundColor: t.chip, marginRight: 4 }]}>
+                      <Text style={[s.pvText, { color: t.text }]}>{per === 'm' ? '월간' : '연간'} ⇄</Text>
+                    </Pressable>
                     <Pressable onPress={() => goYear(-1)} disabled={ySel <= 0} hitSlop={8} style={[s.arrow, { backgroundColor: t.chip, opacity: ySel <= 0 ? 0.35 : 1 }]}>
                       <Text style={[s.arrowT, { color: t.text }]}>‹</Text>
                     </Pressable>
@@ -672,34 +709,44 @@ export default function PlanWithdraw() {
                 }>{r.y}년 자세히</SectionTitle>
                 <Text style={[s.foot, { color: t.sub, marginTop: -4, marginBottom: 6 }]}>{ages(r.y, r.myAge, r.wifeAge)} · {per === 'm' ? '만원/월' : '만원/년'} · 명목(그해 실제 금액) · ⓘ 를 누르면 계산식</Text>
                 <Card>
-                  <Text style={[s.dSec, { color: t.text, marginTop: 0 }]}>🏦 계좌별 인출</Text>
+                  <Text style={[s.dSec, { color: t.text, marginTop: 0 }]}>📊 한눈에</Text>
+                  <YearTable ys={win.map((rr) => rr.y)} selY={r.y} onPick={pickY} t={t} lines={[
+                    { label: '총 인출', cells: win.map((rr) => ({ top: sm(mm(rr.inc)) })) },
+                    { label: '세금', cells: win.map((rr) => { const x = taxOf(rr); return { top: x > 0 ? `−${sm(mm(x))}` : '–', topColor: x > 0 ? t.up : t.sub }; }) },
+                    { label: '세후', bold: true, strong: true, cells: win.map((rr) => ({ top: sm(mm(rr.inc - taxOf(rr))), topColor: '#16a34a' })) },
+                    { label: '잔액', cells: win.map((rr) => ({ top: sm(fmtMan(rr.bal ? Object.values(rr.bal).reduce((x, y) => x + y, 0) : 0)), topColor: '#7c3aed' })) },
+                  ]} />
+                  <Text style={[s.dSec, { color: t.text }]}>🏦 계좌별 인출</Text>
                   {view.accounts.map((a) => {
-                    const w = r.w[a.id];
-                    const out = w ? w[0] + w[1] + w[2] : 0;
-                    const b = r.bal?.[a.id] ?? 0;
-                    if (out <= 0 && b <= 0) return null;
-                    const rt = dcSum > 0 && w ? r.retireTax * w[1] / dcSum : 0;   // 퇴직소득세는 퇴직금 인출액 비율로 나눔
+                    const has = win.some((rr) => { const w = rr.w[a.id]; return (w ? w[0] + w[1] + w[2] : 0) > 0 || (rr.bal?.[a.id] ?? 0) > 0; });
+                    if (!has) return null;
                     const f = fxOf(`acc:${a.id}`);
                     const on = !!f && fxOpen === `acc:${a.id}`;
+                    const rtOf = (rr: WdYearRow) => { const ds = view.accounts.reduce((x, q) => x + (rr.w[q.id]?.[1] ?? 0), 0); const w = rr.w[a.id]; return ds > 0 && w ? rr.retireTax * w[1] / ds : 0; };
+                    // 칸: 위 = 그해 인출, 아래 = 연말 잔액 — 안세공(비과세 원금)·퇴직금·연금세(세액공제분·수익)
+                    const parts = (['안세공', '퇴직금', '연금세'] as const).map((k, pi) => ({ k, pi }))
+                      .filter(({ pi }) => win.some((rr) => (rr.w[a.id]?.[pi] ?? 0) > 0 || (rr.balP?.[a.id]?.[pi] ?? 0) >= 5000));
+                    const lines: YtLine[] = parts.map(({ k, pi }) => ({
+                      label: k,
+                      cells: win.map((rr) => { const o = rr.w[a.id]?.[pi] ?? 0; const bl = rr.balP?.[a.id]?.[pi] ?? 0; return { top: o > 0 ? sm(mm(o)) : '–', topColor: o > 0 ? t.text : t.sub, bot: bl >= 5000 ? sm(fmtMan(bl)) : undefined }; }),
+                    }));
+                    if (!parts.length) lines.push({ label: '잔액', cells: win.map((rr) => ({ top: '–', topColor: t.sub, bot: sm(fmtMan(rr.bal?.[a.id] ?? 0)) })) });
+                    if (win.some((rr) => rtOf(rr) + (rr.w[a.id]?.[3] ?? 0) > 0)) lines.push({ label: '세금', cells: win.map((rr) => { const x = rtOf(rr) + (rr.w[a.id]?.[3] ?? 0); return { top: x > 0 ? `−${sm(mm(x))}` : '–', topColor: x > 0 ? t.up : t.sub }; }) });
+                    if (parts.length > 1) lines.push({ label: '합계', bold: true, strong: true, cells: win.map((rr) => { const w = rr.w[a.id]; const o = w ? w[0] + w[1] + w[2] : 0; return { top: o > 0 ? sm(mm(o)) : '–', topColor: o > 0 ? t.text : t.sub, bot: sm(fmtMan(rr.bal?.[a.id] ?? 0)) }; }) });
                     return (
                       <View key={a.id} style={[s.accBox, { backgroundColor: t.chip }]}>
-                        <Pressable disabled={!f} onPress={() => { tap(); setFxOpen(on ? null : `acc:${a.id}`); }} style={s.kv}>
+                        <Pressable disabled={!f} onPress={() => { tap(); setFxOpen(on ? null : `acc:${a.id}`); }} style={[s.kv, { marginBottom: 2 }]}>
                           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 }}>
                             <View style={[s.dot, { backgroundColor: a.color }]} />
                             <Text style={[s.accTitle, { color: t.text }]} numberOfLines={1}>{a.name}{f ? ' ⓘ' : ''}</Text>
                           </View>
-                          <Text style={[s.v, { color: t.text }]}>{out > 0 ? `인출 ${mm(out)}` : ''}</Text>
                         </Pressable>
                         {on ? <FxBox f={f!} t={t} card /> : null}
-                        {w && w[0] > 0 ? <Row k="비과세분(세액공제 안 받은 원금)" v={mm(w[0])} t={t} /> : null}
-                        {w && w[1] > 0 ? <Row k="퇴직금(이연퇴직소득)" v={mm(w[1])} t={t} /> : null}
-                        {w && w[2] > 0 ? <Row k="연금소득(세액공제분·운용수익)" v={mm(w[2])} t={t} /> : null}
-                        {rt > 0 ? <Row k="− 퇴직소득세" v={`−${mm(rt)}`} color={t.up} t={t} /> : null}
-                        {w && w[3] > 0 ? <Row k="− 연금소득세" v={`−${mm(w[3])}`} color={t.up} t={t} /> : null}
-                        <Row k="연말 잔액" v={fmtMan(b)} color="#7c3aed" t={t} />
+                        <YearTable ys={win.map((rr) => rr.y)} selY={r.y} onPick={pickY} lines={lines} t={t} />
                       </View>
                     );
                   })}
+                  <Text style={[s.small, { color: t.sub }]}>칸 위 = 그해 인출, 아래(보라) = 연말 잔액 · 안세공 = 세액공제 안 받은 원금(비과세) · 퇴직금 = 이연퇴직소득 · 연금세 = 세액공제분·운용수익 · 명목</Text>
                   {!view.accounts.some((a) => { const w = r.w[a.id]; return w && w[0] + w[1] + w[2] > 0; }) ? <Text style={[s.small, { color: t.sub }]}>이 해에는 계좌에서 꺼내는 돈이 없어요.</Text> : null}
                   {pubs.length ? (
                     <>
@@ -803,6 +850,14 @@ const s = StyleSheet.create({
   sep: { height: StyleSheet.hairlineWidth, marginVertical: 2 },
   accBox: { borderRadius: 10, padding: 10, gap: 4, marginTop: 4 },
   accTitle: { fontSize: 14, fontWeight: '700', flexShrink: 1 },
+  tb: { borderRadius: 8, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
+  tr: { flexDirection: 'row', alignItems: 'stretch', paddingVertical: 3, paddingHorizontal: 4 },
+  th: { fontSize: 11.5, fontWeight: '700' },
+  td: { fontSize: 12, fontVariant: ['tabular-nums'] },
+  tc0: { width: 46, alignSelf: 'center' },
+  tcol: { paddingHorizontal: 3, paddingVertical: 2, borderRadius: 4 },
+  tdS: { fontSize: 11, fontVariant: ['tabular-nums'] },
+  tc: { flex: 1, textAlign: 'right' },
   foot: { fontSize: 12, marginHorizontal: 20, marginTop: 4, lineHeight: 18 },
   webBtn: { marginHorizontal: 16, marginTop: 18, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, padding: 14 },
   webText: { fontSize: 15, fontWeight: '700' },
