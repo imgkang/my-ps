@@ -1,6 +1,6 @@
 // 백엔드 API 클라이언트 — 앱은 서버가 계산한 결과만 받아 표시한다(계산식은 서버 전용).
 import { API_BASE } from './config';
-import { demoAnnual, demoBundle, demoDerived, demoDividends, demoEditCash, demoEditDeposit, demoEditPlan, demoEditWd, demoMe, demoWithdrawal, demoRecords, isDemo } from './demo';
+import { demoAnnual, demoBundle, demoDerived, demoDividends, demoEditCash, demoEditDeposit, demoEditPlan, demoEditWd, demoMe, demoWdCompare, demoWithdrawal, demoRecords, isDemo } from './demo';
 
 export class AuthError extends Error {}
 
@@ -222,13 +222,31 @@ export interface WdView {
   cons: { virtual: boolean; my: boolean; wife: boolean; myYear: number | null; wifeYear: number | null };
   isaRouting: { year: number; fromName: string; destName: string; X: number }[];
   startYear: number; accounts: WdAccount[]; rows: WdYearRow[];
+  scenarios: WdScenario[];
 }
+// 인출계획 시나리오 (웹과 같은 목록 — 번들 mypm.wdScenarios)
+export interface WdScenario { idx: number; name: string; savedAt: string; startYear: number | null; returnRate: number | null; monthlyNet: number | null; survivalAge: number | null; hasPlan: boolean }
+export interface WdCmpRun {
+  m: { monthlyNetManwon: number; minMonthlyNetManwon: number; pvBalance: number; finalBalance: number; effectiveTaxRate: number; depletedYear: number | null; survivalAge: number | null };
+  endAge: number; rate: number; hasDrain: boolean;
+}
+export interface WdCmpResult extends WdCmpRun {
+  hasPlan: boolean; years: number[];
+  net: number[]; tax: number[]; hlt: number[]; bal: number[];   // 오늘 돈 가치: 세후 월(만원) · 세금 월(만원) · 건보료 월(만원) · 잔액(억)
+  netPV: number; netNom: number; taxPV: number; taxNom: number; minYr: number | null; minM: number;
+  inputs: [string, string][];
+}
+export interface WdCmpItem { key: string; name: string; r: WdCmpResult | null; stress: Record<string, WdCmpRun | null> | null }
 export type WdPeriodInput = Pick<WdPeriod, 'startYear' | 'type' | 'totalAmount' | 'myAmount' | 'wifeAmount' | 'wifeContrib' | 'wifeRatio' | 'pct' | 'drainYear' | 'wifeDrainYear' | 'splitValType'>;
 export type WdEdit =
   | { op: 'settings'; returnRate?: number; inflation?: number; endAge?: number; pensionMode?: 'include' | 'add' }
   | { op: 'periods'; periods: WdPeriodInput[] }
   | { op: 'income'; who: 'my' | 'wife'; k: string; monthlyManwon?: number; mode?: string; years?: number }
-  | { op: 'housing'; monthlyManwon: number };
+  | { op: 'housing'; monthlyManwon: number }
+  | { op: 'scenSave'; name?: string; overIdx?: number; overName?: string }
+  | { op: 'scenLoad' | 'scenDelete'; idx: number; name: string }
+  | { op: 'scenRename'; idx: number; name: string; newName: string }
+  | { op: 'scenMove'; idx: number; name: string; dir: -1 | 1 };
 
 async function post<T>(path: string, token: string, body: unknown): Promise<T> {
   const res = await fetch(API_BASE + path, {
@@ -271,6 +289,8 @@ export const api = {
     isDemo(t) ? Promise.resolve<IsaPreview>({ B: 150000000, baseOnly: 90000000, X: 150000000, seg: 3000000, rate: 6, count: 24, prinThis: 2400 })
       : post<IsaPreview>('/api/mypm/annual/isa-preview', t, { plan, isaTransfer }),
   withdrawal: (t: string) => request<WdView>('/api/mypm/withdrawal', t),
+  wdCompare: (t: string, keys: string[], endAge?: number | null) =>
+    (isDemo(t) ? Promise.resolve(demoWdCompare(keys, endAge)) : post<{ items: WdCmpItem[] }>('/api/mypm/wdcompare', t, { keys, endAge: endAge ?? null })),
   editWd: (t: string, e: WdEdit) => (isDemo(t) ? Promise.resolve(demoEditWd(e)) : post<{ ok: true; version: number }>('/api/mypm/wdplan', t, e)),
   me: (t: string) => request<Me>('/api/auth/me', t),
   derived: (t: string) => request<Derived>('/api/derived', t),

@@ -1,7 +1,7 @@
 // 미리보기 모드 — 개발 중(Expo Go·개발 서버)에만 켜지는 샘플 데이터 화면.
 //   정식 빌드(TestFlight·앱스토어)에서는 __DEV__ 가 false 라 버튼도, 샘플 응답도 모두 꺼진다.
 //   숫자는 화면 확인용으로 지어낸 값이며 서버 계산식과 무관하다(계산식은 서버 전용 원칙 유지).
-import type { AnnualView, Bundle, CashAdj, CashEdit, DepositEdit, Derived, DividendView, DivEntry, Holding, Me, PlanEdit, PlanEditResult, PlanItem, RecordsView, RecRow, Txn, WdEdit, WdPeriod, WdView } from './api';
+import type { WdCmpItem, AnnualView, Bundle, CashAdj, CashEdit, DepositEdit, Derived, DividendView, DivEntry, Holding, Me, PlanEdit, PlanEditResult, PlanItem, RecordsView, RecRow, Txn, WdEdit, WdPeriod, WdView } from './api';
 
 export const DEMO_ENABLED = __DEV__;
 export const DEMO_TOKEN = '__mypm_demo__';
@@ -346,7 +346,40 @@ export function demoWithdrawal(): WdView {
     accounts: accs.map((a) => ({ id: a.id, name: a.name, color: a.color, who: a.who, dc: a.dc, joinYear: null,
       init: { anse: a.dc ? 0 : a.bal * 0.2, dcPrincipal: a.dc ? a.bal : 0, regular: a.dc ? 0 : a.bal * 0.8, total: a.bal } })),
     rows,
+    scenarios: demoScen.map((x, idx) => ({ idx, name: x.name, savedAt: x.savedAt, startYear: x.p[0].startYear, returnRate: x.rate, monthlyNet: x.net, survivalAge: x.surv, hasPlan: true })),
   };
+}
+// 미리보기 시나리오 (지어낸 값)
+const demoScen = [
+  { name: '기본안', savedAt: '11/20', rate: 4, net: 352, surv: 100, p: [{ startYear: 2033 }] },
+  { name: '일찍 시작', savedAt: '12/2', rate: 4, net: 318, surv: 94, p: [{ startYear: 2030 }] },
+];
+export function demoWdCompare(keys: string[], endAge?: number | null): { items: WdCmpItem[] } {
+  const by = 1975;
+  const mk = (k: number): WdCmpItem['r'] => {
+    const start = k === 1 ? 2030 : 2033, ea = endAge || 95, end = by + ea;
+    const years: number[] = [];
+    for (let y = start; y <= end; y++) years.push(y);
+    const base = k === 1 ? 318 : k === 0 ? 352 : 365;
+    const net = years.map((y, i) => Math.round(base - (y >= 2040 ? 0 : 20) + Math.sin(i / 3) * 6));
+    const bal = years.map((_, i) => Math.max(0, Math.round((5.2 - i * (k === 1 ? 0.13 : 0.11) - k * 0.2) * 100) / 100));
+    return {
+      m: { monthlyNetManwon: base, minMonthlyNetManwon: base - 30, pvBalance: Math.round(bal[bal.length - 1] * 100), finalBalance: Math.round(bal[bal.length - 1] * 230),
+        effectiveTaxRate: 6.8 + k * 0.4, depletedYear: k === 1 && ea > 92 ? by + 92 : null, survivalAge: k === 1 ? 92 : 100 },
+      endAge: ea, rate: 4, hasDrain: false, hasPlan: true, years, net,
+      tax: years.map((y) => (y < 2040 ? 14 + k : 22 - k)), hlt: years.map(() => 13), bal,
+      netPV: base * 12e4 * years.length, netNom: base * 12e4 * years.length * 1.5, taxPV: (20 + k) * 12e4 * years.length, taxNom: (20 + k) * 12e4 * years.length * 1.5,
+      minYr: start, minM: base - 30,
+      inputs: [['인출 시작', `${start}년 (${start - by}세)`], ['인출 방식', `${start}~ 월 ${k === 2 ? 420 : 400}만`], ['계산 종료 나이', `${ea}세`], ['예상 수익률', '4%'],
+        ['물가상승률', '2.2%'], ['국민연금(본인)', '2040년~ 월 150만'], ['주택연금', '없음'], ['앞으로 적립', '월 105만 · 2032년까지']],
+    };
+  };
+  return { items: keys.map((key) => {
+    const k = key === 'cur' ? 2 : Number(key);
+    const r = mk(k);
+    const st = (d: number) => r ? { ...r, m: { ...r.m, pvBalance: Math.max(0, r.m.pvBalance + d * 90), depletedYear: d < 0 && k === 1 ? by + 88 + d : r.m.depletedYear } } : null;
+    return { key, name: key === 'cur' ? '현재 설정' : demoScen[k]?.name ?? key, r, stress: { '-1': st(-1), '-2': st(-2), '1': st(1), '2': st(2) } };
+  }) };
 }
 export function demoEditWd(e: WdEdit): { ok: true; version: number } {
   if (e.op === 'settings') {

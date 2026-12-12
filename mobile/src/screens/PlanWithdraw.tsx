@@ -1,15 +1,17 @@
 // 계획 › 인출계획 — 웹 「인출 계획」. 결과 요약·인출 구간·연금 수입·그래프·연도별 인출.
 //   계좌별 시작 잔액·세금·생존 나이 같은 계산은 모두 서버(/api/mypm/withdrawal), 앱은 받아서 더하고 표시만 한다.
 //   편집: 인출 구간, 수익률·물가·계산 종료 나이·연금수입 포함/가산, 공적연금·주택연금 월액 — 서버 /api/mypm/wdplan
-//   시나리오·계좌 통합·인출 준비·세율 설정은 아직 웹 화면(아래 「웹에서 더 보기」).
+//   시나리오: 저장·불러오기·이름·삭제·순서 /api/mypm/wdplan(op scen*), 비교 /api/mypm/wdcompare (WdCompare)
+//   계좌 통합·인출 준비·세율 설정은 아직 웹 화면(아래 버튼).
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
+import { WdCompare } from '@/components/WdCompare';
 import { WdPeriodSheet, contribLabel, typeLabel } from '@/components/WdPeriodSheet';
 import { WebPanel } from '@/components/WebPanel';
 import { Card, Centered, SectionTitle } from '@/components/ui';
 import { Alert } from '@/lib/alert';
-import { api, AuthError, type WdEdit, type WdIncome, type WdPeriod, type WdView, type WdYearRow } from '@/lib/api';
+import { api, AuthError, type WdEdit, type WdIncome, type WdPeriod, type WdScenario, type WdView, type WdYearRow } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { useTheme, type Theme } from '@/lib/theme';
 import { usePortfolio } from '@/lib/usePortfolio';
@@ -21,6 +23,8 @@ const fmtMan = (won: number) => {
   if (Math.abs(v) >= 10000) return `${(v / 10000).toFixed(Math.abs(v) >= 100000 ? 1 : 2).replace(/\.?0+$/, '')}억`;
   return `${Math.round(v).toLocaleString('ko-KR')}만`;
 };
+// 연도별 목록: 그해 명목 금액의 월액 (웹 연도 상세 '만원/월 · 명목')
+const manM = (won: number) => { const x = won / 12 / MAN; return `${(Math.abs(x) >= 100 ? Math.round(x) : Math.round(x * 10) / 10).toLocaleString('ko-KR')}만`; };
 const f1 = (v: number) => (v > 0 && v < 10 ? v.toFixed(1) : Math.round(v).toLocaleString('ko-KR'));
 const taxOf = (r: WdYearRow) => r.retireTax + r.pensionTax + r.npTax + r.health;
 const PUB_MY = '#10b981', PUB_WIFE = '#14b8a6', HOUSE = '#f97316', RTAX = '#ef4444', NPTAX = '#eab308', HI = '#0f766e';
@@ -130,6 +134,54 @@ function NumEdit({ cfg, onClose, t }: { cfg: NumEditCfg | null; onClose: () => v
   );
 }
 
+// 이름 입력 창 (새 시나리오 저장·이름 바꾸기)
+function NameEdit({ cfg, onClose, t }: { cfg: { title: string; value: string; over?: WdScenario[]; onSave: (name: string) => Promise<void>; onOver?: (x: WdScenario) => Promise<void> } | null; onClose: () => void; t: Theme }) {
+  const [v, setV] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { if (cfg) setV(cfg.value); }, [cfg]);
+  if (!cfg) return null;
+  const run = async (fn: () => Promise<void>) => { setBusy(true); try { await fn(); onClose(); } catch { /* 알림은 edit() 에서 */ } finally { setBusy(false); } };
+  const save = () => { const n = v.trim(); if (!n) { Alert.alert('이름을 입력하세요'); return; } run(() => cfg.onSave(n)); };
+  return (
+    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={s.dim}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+        <View style={[s.pop, { backgroundColor: t.card }]}>
+          <Text style={[s.popTitle, { color: t.text }]}>{cfg.title}</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 14 }}>
+            <TextInput value={v} onChangeText={setV} autoFocus selectTextOnFocus maxLength={40} returnKeyType="done" onSubmitEditing={save}
+              style={[s.popInput, { color: t.text, borderColor: t.line, fontSize: 17 }]} />
+          </View>
+          {cfg.over?.length ? (
+            <>
+              <Text style={[s.help, { color: t.sub }]}>또는 기존 시나리오에 덮어쓰기</Text>
+              <ScrollView style={{ maxHeight: 220, marginTop: 6 }}>
+                {cfg.over.map((x) => (
+                  <Pressable key={x.idx} disabled={busy} onPress={() => Alert.alert(`'${x.name}'을(를) 현재 설정으로 덮어쓸까요?`, undefined, [
+                    { text: '취소', style: 'cancel' }, { text: '덮어쓰기', onPress: () => run(() => cfg.onOver!(x)) }])}
+                    style={[s.owRow, { borderColor: t.line }]}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={[s.setK, { color: t.text, flex: 0 }]} numberOfLines={1}>{x.name}</Text>
+                      <Text style={[s.small, { color: t.sub }]}>{x.savedAt} 저장{x.monthlyNet != null ? ` · 월 ${x.monthlyNet.toLocaleString('ko-KR')}만` : ''}</Text>
+                    </View>
+                    <Text style={{ color: '#b45309', fontSize: 13, fontWeight: '700' }}>덮어쓰기</Text>
+                  </Pressable>
+                ))}
+              </ScrollView>
+            </>
+          ) : null}
+          <View style={{ flexDirection: 'row', gap: 10, marginTop: 18 }}>
+            <Pressable onPress={onClose} style={[s.popBtn, { backgroundColor: t.chip }]}><Text style={{ color: t.text, fontSize: 16, fontWeight: '700' }}>취소</Text></Pressable>
+            <Pressable onPress={save} disabled={busy} style={[s.popBtn, { backgroundColor: t.accent }]}>
+              {busy ? <ActivityIndicator color="#fff" /> : <Text style={{ color: '#fff', fontSize: 16, fontWeight: '700' }}>저장</Text>}
+            </Pressable>
+          </View>
+        </View>
+      </KeyboardAvoidingView>
+    </Modal>
+  );
+}
+
 export default function PlanWithdraw() {
   const t = useTheme();
   const { token, signOut } = useAuth();
@@ -140,10 +192,14 @@ export default function PlanWithdraw() {
   const [sheet, setSheet] = useState<{ idx: number | null; insertAt: number } | null>(null);
   const [numEdit, setNumEdit] = useState<NumEditCfg | null>(null);
   const [chart, setChart] = useState<'wd' | 'bal' | 'tax'>('wd');
-  const [pv, setPv] = useState(true);
+  const [pv, setPv] = useState(false);   // 그래프: 기본 명목 금액 (오늘 돈 가치로 바꿔 볼 수 있음)
   const [sel, setSel] = useState<number | null>(null);
   const [open, setOpen] = useState<number | null>(null);
   const [web, setWeb] = useState(false);
+  const [loaded, setLoaded] = useState<string | null>(null);      // 이번에 불러온 시나리오 이름
+  const [scOpen, setScOpen] = useState<number | null>(null);
+  const [nameEdit, setNameEdit] = useState<Parameters<typeof NameEdit>[0]['cfg']>(null);
+  const [cmp, setCmp] = useState<string[] | null>(null);
   const dataVersion = data?.derived.dataVersion;
 
   const load = useCallback(async () => {
@@ -246,10 +302,74 @@ export default function PlanWithdraw() {
     return `${wt} ${p.wifeAmount.toLocaleString('ko-KR')}만${p.splitValType === 'nominal' ? '(명목)' : ''} · 나머지 본인`;
   };
   const st = view.settings;
+  const scens = view.scenarios ?? [];
+  const loadedSc = loaded ? scens.find((x) => x.name === loaded) : undefined;
+  const openSave = () => setNameEdit({
+    title: '💾 현재 설정을 시나리오로 저장', value: loaded && loadedSc ? loaded : `시나리오 ${scens.length + 1}`, over: scens,
+    onSave: async (name) => {
+      const dup = scens.find((x) => x.name === name);
+      if (dup && !(await new Promise<boolean>((ok) => Alert.alert(`'${name}'이(가) 이미 있어요. 덮어쓸까요?`, undefined, [{ text: '취소', style: 'cancel', onPress: () => ok(false) }, { text: '덮어쓰기', onPress: () => ok(true) }])))) throw new Error('cancel');
+      await edit({ op: 'scenSave', name }); setLoaded(name);
+    },
+    onOver: async (x) => { await edit({ op: 'scenSave', overIdx: x.idx, overName: x.name }); setLoaded(x.name); },
+  });
+  const loadScen = (x: WdScenario) => Alert.alert(`'${x.name}' 불러오기`, '인출 설정·연금 가정·적립계획이 이 시나리오 것으로 바뀌어요. 지금 설정을 남기려면 먼저 저장하세요.', [
+    { text: '취소', style: 'cancel' },
+    { text: '불러오기', onPress: () => { edit({ op: 'scenLoad', idx: x.idx, name: x.name }).then(() => { setLoaded(x.name); setScOpen(null); }).catch(() => {}); } },
+  ]);
+  const delScen = (x: WdScenario) => Alert.alert(`'${x.name}'을(를) 삭제할까요?`, undefined, [
+    { text: '취소', style: 'cancel' },
+    { text: '삭제', style: 'destructive', onPress: () => { edit({ op: 'scenDelete', idx: x.idx, name: x.name }).then(() => { setScOpen(null); if (loaded === x.name) setLoaded(null); }).catch(() => {}); } },
+  ]);
+  const openCompare = () => {
+    const base = loadedSc ?? scens[0];
+    setCmp(['cur', String(base.idx)]);
+  };
 
   return (
     <ScrollView style={{ backgroundColor: t.bg }} contentContainerStyle={{ paddingTop: 4, paddingBottom: 120 }}
       refreshControl={<RefreshControl refreshing={loading} onRefresh={() => { tap(); load(); reload(); }} tintColor={t.accent} />}>
+
+      {/* 시나리오 */}
+      <SectionTitle right={
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <Pressable onPress={() => { tap(); openSave(); }} style={[s.pvBtn, { backgroundColor: t.chip }]}><Text style={[s.pvText, { color: t.text }]}>💾 저장</Text></Pressable>
+          {scens.length ? <Pressable onPress={() => { tap(); openCompare(); }} style={[s.pvBtn, { backgroundColor: t.accentSoft }]}><Text style={[s.pvText, { color: t.accent }]}>⚖️ 비교</Text></Pressable> : null}
+        </View>
+      }>시나리오</SectionTitle>
+      <Card style={{ paddingVertical: 4 }}>
+        {scens.length ? scens.map((x, i) => {
+          const on = scOpen === x.idx;
+          return (
+            <View key={x.idx} style={i > 0 ? { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.line } : undefined}>
+              <Pressable onPress={() => { tap(); setScOpen(on ? null : x.idx); }} style={s.scRow}>
+                <View style={{ flex: 1 }}>
+                  <Text style={[s.setK, { color: t.text, flex: 0 }]} numberOfLines={1}>{loaded === x.name ? '▶ ' : ''}{x.name}</Text>
+                  <Text style={[s.small, { color: t.sub, marginTop: 2 }]}>{[x.savedAt ? `${x.savedAt} 저장` : '', x.startYear ? `${x.startYear}년 시작` : '', x.returnRate != null ? `수익률 ${x.returnRate}%` : ''].filter(Boolean).join(' · ')}</Text>
+                </View>
+                <View style={{ alignItems: 'flex-end' }}>
+                  <Text style={[s.setV, { color: t.text }]}>{x.monthlyNet != null ? `월 ${x.monthlyNet.toLocaleString('ko-KR')}만` : '–'}</Text>
+                  {x.survivalAge != null ? <Text style={[s.small, { color: t.sub, marginTop: 2 }]}>생존 {x.survivalAge}세</Text> : null}
+                </View>
+                <Text style={[s.chev, { color: t.sub, transform: [{ rotate: on ? '90deg' : '0deg' }] }]}>›</Text>
+              </Pressable>
+              {on ? (
+                <View style={s.scActs}>
+                  <Pressable onPress={() => { tap(); loadScen(x); }} style={[s.scBtn, { backgroundColor: t.accent }]}><Text style={[s.scBtnT, { color: '#fff' }]}>불러오기</Text></Pressable>
+                  <Pressable onPress={() => { tap(); setNameEdit({ title: '이름 바꾸기', value: x.name, onSave: async (n) => { await edit({ op: 'scenRename', idx: x.idx, name: x.name, newName: n }); if (loaded === x.name) setLoaded(n); } }); }}
+                    style={[s.scBtn, { backgroundColor: t.chip }]}><Text style={[s.scBtnT, { color: t.text }]}>이름</Text></Pressable>
+                  <Pressable onPress={() => { tap(); delScen(x); }} style={[s.scBtn, { backgroundColor: t.chip }]}><Text style={[s.scBtnT, { color: t.up }]}>삭제</Text></Pressable>
+                  <View style={{ flex: 1 }} />
+                  <Pressable disabled={i === 0} onPress={() => { tap(); edit({ op: 'scenMove', idx: x.idx, name: x.name, dir: -1 }).then(() => setScOpen(x.idx - 1)).catch(() => {}); }}
+                    style={[s.scBtn, { backgroundColor: t.chip, opacity: i === 0 ? 0.4 : 1 }]}><Text style={[s.scBtnT, { color: t.text }]}>▲</Text></Pressable>
+                  <Pressable disabled={i === scens.length - 1} onPress={() => { tap(); edit({ op: 'scenMove', idx: x.idx, name: x.name, dir: 1 }).then(() => setScOpen(x.idx + 1)).catch(() => {}); }}
+                    style={[s.scBtn, { backgroundColor: t.chip, opacity: i === scens.length - 1 ? 0.4 : 1 }]}><Text style={[s.scBtnT, { color: t.text }]}>▼</Text></Pressable>
+                </View>
+              ) : null}
+            </View>
+          );
+        }) : <Text style={[s.foot2, { color: t.sub, paddingTop: 10 }]}>저장된 시나리오가 없어요. 설정을 바꾼 뒤 「💾 저장」으로 시나리오를 만들면 나란히 비교할 수 있어요.</Text>}
+      </Card>
 
       {/* 결과 요약 */}
       <Card>
@@ -421,41 +541,47 @@ export default function PlanWithdraw() {
             ) : null}
           </Card>
 
-          {/* 연도별 인출 */}
+          {/* 연도별 인출 — 웹 연도 상세와 같이 그해 명목 금액의 월액(만원/월), 잔액은 연말 명목 */}
           <SectionTitle>연도별 인출·잔액</SectionTitle>
+          <Text style={[s.foot, { color: t.sub, marginTop: -4, marginBottom: 6 }]}>만원/월 · 명목(그해 실제 금액) · 잔액은 연말 기준</Text>
           <Card style={{ paddingVertical: 2 }}>
             {rows.map((r, i) => {
               const tax = taxOf(r);
               const bal = r.bal ? Object.values(r.bal).reduce((a, b) => a + b, 0) : 0;
               const isOpen = open === r.y;
+              const dcSum = view.accounts.reduce((a, x) => a + (r.w[x.id]?.[1] ?? 0), 0);
+              const net = r.inc - tax;
+              const pubs: [string, number, string][] = [];
+              if (r.myPub > 0) pubs.push([view.hasWife ? '나 공적연금' : '공적연금', r.myPub, PUB_MY]);
+              if (view.hasWife && r.wifePub > 0) pubs.push([`${wt} 공적연금`, r.wifePub, PUB_WIFE]);
+              if (r.housing > 0) pubs.push(['주택연금(비과세)', r.housing, HOUSE]);
               return (
                 <View key={r.y} style={i > 0 ? { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.line } : undefined}>
                   <Pressable onPress={() => { tap(); setOpen(isOpen ? null : r.y); }} style={s.yRow}>
-                    <View style={{ width: 74 }}>
+                    <View style={{ width: 64 }}>
                       <Text style={[s.yTitle, { color: t.text }]}>{r.y}</Text>
                       <Text style={[s.ySub, { color: t.sub }]}>{r.myAge != null ? `${r.myAge}세` : ''}</Text>
                     </View>
                     <View style={s.yCol}>
-                      <Text style={[s.yNum, { color: t.text }]}>월 {fmtMan(adj(r, r.inc - tax) / 12)}</Text>
-                      <Text style={[s.ySub, { color: t.sub }]}>세금 {fmtMan(adj(r, tax))}</Text>
+                      <Text style={[s.yNum, { color: t.text }]}>월 {manM(net)}</Text>
+                      <Text style={[s.ySub, { color: t.sub }]}>세금·보험료 {manM(tax)}</Text>
                     </View>
                     <View style={s.yCol}>
-                      <Text style={[s.yNum, { color: '#7c3aed' }]}>{fmtMan(adj(r, bal))}</Text>
+                      <Text style={[s.yNum, { color: '#7c3aed' }]}>{fmtMan(bal)}</Text>
                       <Text style={[s.ySub, { color: r.myUnmet + r.wifeUnmet > 100000 ? t.up : t.sub }]}>{r.myUnmet + r.wifeUnmet > 100000 ? '⚠️ 부족' : '연말 잔액'}</Text>
                     </View>
                     <Text style={[s.chev, { color: t.sub, transform: [{ rotate: isOpen ? '90deg' : '0deg' }] }]}>›</Text>
                   </Pressable>
                   {isOpen ? (
                     <View style={[s.detail, { backgroundColor: t.chip }]}>
-                      <Text style={[s.small, { color: t.sub }]}>{ages(r.y, r.myAge, r.wifeAge)} · {pv ? '오늘 돈 가치' : '명목 금액'} · 연간</Text>
-                      {r.myPub > 0 ? <Row k={view.hasWife ? '공적연금(나)' : '공적연금'} v={fmtMan(adj(r, r.myPub))} t={t} dot={PUB_MY} /> : null}
-                      {r.wifePub > 0 ? <Row k={`공적연금(${wt})`} v={fmtMan(adj(r, r.wifePub))} t={t} dot={PUB_WIFE} /> : null}
-                      {r.housing > 0 ? <Row k="주택연금" v={fmtMan(adj(r, r.housing))} t={t} dot={HOUSE} /> : null}
+                      <Text style={[s.small, { color: t.sub }]}>{ages(r.y, r.myAge, r.wifeAge)} · 만원/월 · 명목</Text>
+                      <Text style={[s.dSec, { color: t.text }]}>🏦 계좌별 인출</Text>
                       {view.accounts.map((a) => {
                         const w = r.w[a.id];
                         const out = w ? w[0] + w[1] + w[2] : 0;
                         const b = r.bal?.[a.id] ?? 0;
                         if (out <= 0 && b <= 0) return null;
+                        const rt = dcSum > 0 && w ? r.retireTax * w[1] / dcSum : 0;   // 퇴직소득세는 퇴직금 인출액 비율로 나눔
                         return (
                           <View key={a.id} style={[s.accBox, { backgroundColor: t.card }]}>
                             <View style={s.kv}>
@@ -463,25 +589,36 @@ export default function PlanWithdraw() {
                                 <View style={[s.dot, { backgroundColor: a.color }]} />
                                 <Text style={[s.accTitle, { color: t.text }]} numberOfLines={1}>{a.name}</Text>
                               </View>
-                              <Text style={[s.v, { color: t.text }]}>{out > 0 ? `인출 ${fmtMan(adj(r, out))}` : ''}</Text>
+                              <Text style={[s.v, { color: t.text }]}>{out > 0 ? `인출 ${manM(out)}` : ''}</Text>
                             </View>
-                            {w && w[0] > 0 ? <Row k="안세공(비과세)" v={fmtMan(adj(r, w[0]))} t={t} /> : null}
-                            {w && w[1] > 0 ? <Row k="퇴직소득" v={fmtMan(adj(r, w[1]))} t={t} /> : null}
-                            {w && w[2] > 0 ? <Row k="연금소득(과세)" v={fmtMan(adj(r, w[2]))} t={t} /> : null}
-                            {w && w[3] > 0 ? <Row k="연금소득세" v={`−${fmtMan(adj(r, w[3]))}`} color={t.up} t={t} /> : null}
-                            <Row k="연말 잔액" v={fmtMan(adj(r, b))} color="#7c3aed" t={t} />
+                            {w && w[0] > 0 ? <Row k="비과세분(세액공제 안 받은 원금)" v={manM(w[0])} t={t} /> : null}
+                            {w && w[1] > 0 ? <Row k="퇴직금(이연퇴직소득)" v={manM(w[1])} t={t} /> : null}
+                            {w && w[2] > 0 ? <Row k="연금소득(세액공제분·운용수익)" v={manM(w[2])} t={t} /> : null}
+                            {rt > 0 ? <Row k="− 퇴직소득세" v={`−${manM(rt)}`} color={t.up} t={t} /> : null}
+                            {w && w[3] > 0 ? <Row k="− 연금소득세" v={`−${manM(w[3])}`} color={t.up} t={t} /> : null}
+                            <Row k="연말 잔액" v={fmtMan(b)} color="#7c3aed" t={t} />
                           </View>
                         );
                       })}
+                      {!view.accounts.some((a) => { const w = r.w[a.id]; return w && w[0] + w[1] + w[2] > 0; }) ? <Text style={[s.small, { color: t.sub }]}>이 해에는 계좌에서 꺼내는 돈이 없어요.</Text> : null}
+                      {pubs.length ? (
+                        <>
+                          <Text style={[s.dSec, { color: t.text }]}>🏛 연금 수입</Text>
+                          {pubs.map(([k, v, c]) => <Row key={k} k={k} v={manM(v)} t={t} dot={c} />)}
+                        </>
+                      ) : null}
+                      <Text style={[s.dSec, { color: t.text }]}>🧾 세금·보험료</Text>
+                      <Row k="퇴직소득세" v={manM(r.retireTax)} t={t} />
+                      <Row k="연금소득세" v={manM(r.pensionTax)} t={t} />
+                      {r.npTax > 0 || pubs.length ? <Row k="공적연금 소득세" v={manM(r.npTax)} t={t} /> : null}
+                      {r.health > 0 || r.healthDep ? <Row k="건강보험료(장기요양 포함)" v={r.healthDep ? '피부양자 0' : manM(r.health)} t={t} /> : null}
+                      <Row k="합계" v={manM(tax)} color={t.up} t={t} bold />
                       <View style={[s.sep, { backgroundColor: t.line }]} />
-                      <Row k="총 인출(세전)" v={fmtMan(adj(r, r.inc))} t={t} bold />
-                      {r.retireTax > 0 ? <Row k="퇴직소득세" v={`−${fmtMan(adj(r, r.retireTax))}`} color={t.up} t={t} /> : null}
-                      {r.pensionTax > 0 ? <Row k="연금소득세" v={`−${fmtMan(adj(r, r.pensionTax))}`} color={t.up} t={t} /> : null}
-                      {r.npTax > 0 ? <Row k="공적연금 세금" v={`−${fmtMan(adj(r, r.npTax))}`} color={t.up} t={t} /> : null}
-                      {r.health > 0 ? <Row k="건강보험료" v={`−${fmtMan(adj(r, r.health))}`} color={t.up} t={t} />
-                        : r.healthDep ? <Row k="건강보험료" v="피부양자 0원" t={t} /> : null}
-                      <Row k="세후 수령" v={`${fmtMan(adj(r, r.inc - tax))} (월 ${fmtMan(adj(r, r.inc - tax) / 12)})`} t={t} bold />
-                      {r.myUnmet + r.wifeUnmet > 100000 ? <Text style={[s.small, { color: t.up }]}>⚠️ 잔액이 모자라 {r.myUnmet > 100000 ? `본인 ${fmtMan(adj(r, r.myUnmet))}` : ''}{r.myUnmet > 100000 && r.wifeUnmet > 100000 ? ', ' : ''}{r.wifeUnmet > 100000 ? `${wt} ${fmtMan(adj(r, r.wifeUnmet))}` : ''}을 못 꺼냈어요</Text> : null}
+                      <Row k="총 인출 (계좌+연금)" v={manM(r.inc)} t={t} bold />
+                      <Row k="세후 실수령" v={manM(net)} color="#16a34a" t={t} bold />
+                      <Row k="오늘 돈 가치로" v={manM(net / r.infl)} color="#7c3aed" t={t} />
+                      {r.myUnmet + r.wifeUnmet > 100000 ? <Text style={[s.small, { color: t.up }]}>⚠️ 잔액이 모자라 {r.myUnmet > 100000 ? `본인 월 ${manM(r.myUnmet)}` : ''}{r.myUnmet > 100000 && r.wifeUnmet > 100000 ? ', ' : ''}{r.wifeUnmet > 100000 ? `${wt} 월 ${manM(r.wifeUnmet)}` : ''}을 못 꺼냈어요</Text> : null}
+                      {dcSum > 0 ? <Text style={[s.small, { color: t.sub }]}>퇴직소득세는 계좌별 퇴직금 인출액 비율로 나눠 표시했어요.</Text> : null}
                     </View>
                   ) : null}
                 </View>
@@ -499,12 +636,14 @@ export default function PlanWithdraw() {
       ) : null}
 
       <Pressable onPress={() => { tap(); setWeb(true); }} style={[s.webBtn, { borderColor: t.line, backgroundColor: t.card }]}>
-        <Text style={[s.webText, { color: t.text }]}>시나리오·계좌 통합·인출 준비·세율 설정 ›</Text>
+        <Text style={[s.webText, { color: t.text }]}>계좌 통합·인출 준비·세율 설정 ›</Text>
         <Text style={[s.small, { color: t.sub, marginTop: 3 }]}>아직 웹 인출계획 화면에서 할 수 있어요</Text>
       </Pressable>
 
       {sheet ? <WdPeriodSheet visible view={view} idx={sheet.idx} insertAt={sheet.insertAt} onClose={() => setSheet(null)} onSaved={() => { setSheet(null); load(); reload(); }} /> : null}
       <NumEdit cfg={numEdit} onClose={() => setNumEdit(null)} t={t} />
+      <NameEdit cfg={nameEdit} onClose={() => setNameEdit(null)} t={t} />
+      <WdCompare visible={!!cmp} scenarios={scens} initial={cmp ?? []} myBirthYear={view.myBirthYear} endAge={st.endAge} onClose={() => setCmp(null)} />
       <Modal visible={web} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => { setWeb(false); load(); }}>
         <View style={{ flex: 1, backgroundColor: t.bg }}>
           <View style={[s.webHead, { borderBottomColor: t.line }]}>
@@ -576,4 +715,11 @@ const s = StyleSheet.create({
   popTitle: { fontSize: 17, fontWeight: '700' },
   popInput: { flex: 1, borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, fontSize: 20, fontWeight: '700', fontVariant: ['tabular-nums'] },
   help: { fontSize: 13, marginTop: 10, lineHeight: 19 },
+  popBtn: { flex: 1, borderRadius: 12, paddingVertical: 13, alignItems: 'center' },
+  owRow: { flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: StyleSheet.hairlineWidth, borderRadius: 10, padding: 10, marginTop: 6 },
+  scRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12 },
+  scActs: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingBottom: 12, flexWrap: 'wrap' },
+  scBtn: { borderRadius: 999, paddingHorizontal: 13, paddingVertical: 7 },
+  scBtnT: { fontSize: 13.5, fontWeight: '700' },
+  dSec: { fontSize: 13.5, fontWeight: '800', marginTop: 6 },
 });

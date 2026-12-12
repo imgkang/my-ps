@@ -486,6 +486,7 @@ export interface WdMetrics {
   gapFrom: number | null; gapTo: number | null; myDryYear: number | null; wifeDryYear: number | null;
   tax: { avg: number; max: number; maxYear: number; firstYear: number; first: number } | null;
   health: { avg: number; max: number; maxYear: number; firstYear: number; first: number; depN: number } | null;
+  lastPrivPV: number; unmetPV: number;
 }
 function statsOf(sim: WithdrawalResult, inf: number, cy: number, sel: (yr: number) => boolean, val: (yr: number) => number) {
   const ys = sim.years.filter((yr) => sim.balances[yr] !== null && sim.summary[yr] && sel(yr));
@@ -559,7 +560,7 @@ export function wdMetrics(sim: WithdrawalResult, wp: any, s: any, cy: number): W
   const r1 = (v: number) => Math.round(v * 10) / 10;
   return {
     totalWithdraw, totalTax, finalBalance, pvBalance, monthlyNetManwon, minMonthlyNetManwon, effectiveTaxRate,
-    depletedYear, depletedEarly, survivalAge, endAge, gapFrom, gapTo,
+    depletedYear, depletedEarly, survivalAge, endAge, gapFrom, gapTo, lastPrivPV, unmetPV,
     myDryYear: myDry !== null && myDry < endYear ? myDry : null,
     wifeDryYear: s.hasWife && wifeDry !== null && wifeDry < endYear ? wifeDry : null,
     tax: tx && tx.vals.some((v) => v > 0) ? { avg: r1(tx.avg), max: r1(tx.vals[tx.maxI]), maxYear: tx.ys[tx.maxI], firstYear: tx.ys[0], first: r1(tx.vals[0]) } : null,
