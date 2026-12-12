@@ -7,7 +7,6 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 
 import Svg, { Line, Rect } from 'react-native-svg';
 import * as Haptics from 'expo-haptics';
 import { toInput, typeLabel } from '@/components/WdPeriodSheet';
-import { Pv } from '@/components/ui';
 import { Alert } from '@/lib/alert';
 import type { WdPeriodInput, WdView } from '@/lib/api';
 import { useTheme } from '@/lib/theme';
@@ -17,7 +16,7 @@ const MINW = 50;                       // 구간 막대 최소 폭(px)
 const COLORS = ['#22c55e', '#3b82f6', '#a855f7', '#f97316', '#14b8a6', '#ec4899'];
 const tap = () => Haptics.selectionAsync().catch(() => {});
 const step = (v: number) => (v >= 300 ? 10 : 5);
-const AMT_LABEL: Record<string, string> = { fixed: '월 · 오늘 돈 가치·세후', nominal: '월 · 명목(그해 금액)·세전', drain: '월 최대 · 오늘 돈 가치', pct: '해마다 잔액의' };
+const AMT_LABEL: Record<string, string> = { fixed: '만원/월 · 세후', nominal: '만원/월 · 명목·세전', drain: '만원/월 · 최대', pct: '해마다 잔액의 %' };
 
 // 구간 폭: 기간 비례, 단 최소 MINW (남는 폭을 나머지 구간에 다시 비례 배분)
 function widths(lens: number[], w: number): number[] {
@@ -118,11 +117,7 @@ export function WdTimeline({ view, onSave, onOpen, onAdd }: {
   return (
     <View>
       <View style={st.head}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', flexShrink: 1 }}>
-          <Text style={[st.unit, { color: t.sub }]}>월 인출액(만원) · </Text>
-          <Pv style={[st.unit, { color: t.sub, fontWeight: '700' }]}>123</Pv>
-          <Text style={[st.unit, { color: t.sub }]}> 오늘 돈 가치</Text>
-        </View>
+        <Text style={[st.unit, { color: t.sub }]}>월 인출액(만원) · 구간을 눌러 고쳐요</Text>
         <Pressable onPress={() => { tap(); setHelp((x) => !x); }} hitSlop={10}
           style={[st.helpBtn, { borderColor: help ? t.accent : t.sub }]}>
           <Text style={[st.helpT, { color: help ? t.accent : t.sub }]}>?</Text>
@@ -166,9 +161,13 @@ export function WdTimeline({ view, onSave, onOpen, onAdd }: {
               const top = q.type === 'pct' ? H - BOT - pctH : Y(q.totalAmount || 0);
               const c = COLORS[i % COLORS.length];
               return (
-                <View key={`l${i}`} style={{ position: 'absolute', left: xs[i], width: ws[i], top: Math.max(0, top - 20), alignItems: 'center' }}>
-                  <Pv on={q.type === 'fixed' || q.type === 'drain'} style={{ fontSize: ws[i] > 70 ? 13 : 11.5, fontWeight: '800', color: c, opacity: sel != null && sel !== i ? 0.5 : 1 }} numberOfLines={1}>
-                    {q.type === 'pct' ? `${q.pct}%` : (q.totalAmount || 0).toLocaleString('ko-KR')}</Pv>
+                <View key={`l${i}`} pointerEvents="none" style={{ position: 'absolute', left: xs[i] - 6, width: ws[i] + 12, top: Math.max(0, top - 20), alignItems: 'center' }}>
+                  <Text style={{ fontSize: ws[i] > 70 ? 13 : 12, fontWeight: '800', color: c, opacity: sel != null && sel !== i ? 0.5 : 1 }} numberOfLines={1}>
+                    {q.type === 'pct' ? `${q.pct}%` : (q.totalAmount || 0).toLocaleString('ko-KR')}</Text>
+                  {/* 오늘 돈 가치 표시는 막대 안쪽 윗부분에 작게(옆 숫자와 겹치지 않게) */}
+                  {(q.type === 'fixed' || q.type === 'drain') && H - BOT - top >= 16 ? (
+                    <Text style={{ fontSize: 9, fontWeight: '800', color: c, opacity: sel != null && sel !== i ? 0.35 : 0.7, marginTop: 4 }}>오늘</Text>
+                  ) : null}
                 </View>
               );
             })}
@@ -216,8 +215,8 @@ export function WdTimeline({ view, onSave, onOpen, onAdd }: {
             <View>
               <TextInput value={amt} onChangeText={(v) => setAmt(v.replace(isPct ? /[^0-9.]/g : /[^0-9]/g, '').slice(0, 6))}
                 keyboardType={isPct ? 'decimal-pad' : 'number-pad'} selectTextOnFocus
-                style={[st.fIn, { color: t.text, borderColor: t.line, backgroundColor: t.card, paddingRight: 30 }]} />
-              <View style={st.fUnit}><Pv on={p.type === 'fixed' || p.type === 'drain'} style={{ fontSize: 12, color: t.sub }}>{isPct ? '%' : '만'}</Pv></View>
+                style={[st.fIn, { color: t.text, borderColor: t.line, backgroundColor: t.card }]} />
+              {p.type === 'fixed' || p.type === 'drain' ? <Text style={[st.fMark, { color: t.sub }]}>오늘</Text> : null}
             </View>
             {stepBtn('+', () => bump('a', 1))}
           </View>
@@ -243,7 +242,7 @@ const st = StyleSheet.create({
   helpT: { fontSize: 13, fontWeight: '800' },
   box: { borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, marginBottom: 4 },
   helpTxt: { fontSize: 12.5, lineHeight: 19 },
-  endT: { fontSize: 10.5, textAlign: 'right', marginTop: -2 },
+  endT: { fontSize: 10.5, textAlign: 'right', marginTop: 4 },
   edHead: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4 },
   dot: { width: 10, height: 10, borderRadius: 5 },
   edTitle: { flex: 1, fontSize: 14, fontWeight: '700' },
@@ -253,7 +252,7 @@ const st = StyleSheet.create({
   fK: { fontSize: 13, fontWeight: '700' },
   fSub: { fontSize: 11, marginTop: 1 },
   fIn: { width: 84, height: 38, borderWidth: 1, borderRadius: 9, textAlign: 'center', fontSize: 16, fontWeight: '700', paddingHorizontal: 6 },
-  fUnit: { position: 'absolute', right: 4, top: 11 },
+  fMark: { position: 'absolute', right: 5, top: 3, fontSize: 9, fontWeight: '800', opacity: 0.6 },
   stepBtn: { width: 34, height: 34, borderRadius: 17, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   stepT: { fontSize: 18, fontWeight: '600', marginTop: -1 },
   acts: { flexDirection: 'row', gap: 8, marginTop: 8 },
