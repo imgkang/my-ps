@@ -7,6 +7,7 @@ import { Alert } from '@/lib/alert';
 import { api, AuthError, type WdPeriod, type WdPeriodInput, type WdView } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { won } from '@/lib/format';
+import { Pv } from '@/components/ui';
 import { useTheme } from '@/lib/theme';
 
 const tap = () => Haptics.selectionAsync().catch(() => {});
@@ -160,7 +161,7 @@ export function WdPeriodSheet({ visible, view, idx, insertAt, onClose, onSaved }
       </View>
     </View>
   );
-  const valBasis = type === 'nominal' ? '명목·세전' : '현재가치·세후';
+  const valBasis = type === 'nominal' ? '명목·세전' : '세후';   // 현재가치는 만원 옆 「오늘」로 표시
 
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
@@ -188,7 +189,11 @@ export function WdPeriodSheet({ visible, view, idx, insertAt, onClose, onSaved }
 
           {fixedLike ? (
             <View>
-              <Text style={[s.label, { color: t.sub }]}>월 인출액 (만원 · {valBasis})</Text>
+              <View style={s.unitRow}>
+                <Text style={[s.label, { color: t.sub }]}>월 인출액 (</Text>
+                <Pv on={type === 'fixed'} style={[s.label, { color: t.sub }]}>만원</Pv>
+                <Text style={[s.label, { color: t.sub }]}> · {valBasis})</Text>
+              </View>
               <TextInput value={commas(total)} onChangeText={(v) => setTotal(digits(v))} placeholder="0" placeholderTextColor={t.sub} keyboardType="number-pad" style={[field, s.big]} />
               <Text style={[s.help, { color: t.sub }]}>{view.settings.pensionMode === 'include' ? '공적연금·주택연금을 포함한 금액이에요 (연금이 나오면 계좌에서 그만큼 덜 꺼내요)' : '공적연금·주택연금은 이 금액에 더해서 받아요'}</Text>
             </View>
@@ -214,7 +219,11 @@ export function WdPeriodSheet({ visible, view, idx, insertAt, onClose, onSaved }
               {contrib === 'fixed' || contrib === 'topup' ? (
                 <>
                   <View>
-                    <Text style={[s.label, { color: t.sub }]}>{contrib === 'fixed' ? `${wt}` : '본인'} 월 금액 (만원) · 나머지는 {contrib === 'fixed' ? '본인' : wt}</Text>
+                    <View style={s.unitRow}>
+                      <Text style={[s.label, { color: t.sub }]}>{contrib === 'fixed' ? `${wt}` : '본인'} 월 금액 (</Text>
+                      <Pv on={splitVal === 'pv'} style={[s.label, { color: t.sub }]}>만원</Pv>
+                      <Text style={[s.label, { color: t.sub }]}>) · 나머지는 {contrib === 'fixed' ? '본인' : wt}</Text>
+                    </View>
                     <TextInput value={commas(contrib === 'fixed' ? wifeAmt : myAmt)} onChangeText={(v) => (contrib === 'fixed' ? setWifeAmt : setMyAmt)(digits(v))}
                       placeholder="0" placeholderTextColor={t.sub} keyboardType="number-pad" style={field} />
                   </View>
@@ -236,9 +245,13 @@ export function WdPeriodSheet({ visible, view, idx, insertAt, onClose, onSaved }
           ) : null}
 
           {cur?.drain && (type === 'drain' || contrib === 'drain') ? (
-            <Text style={[s.help, { color: t.sub }]}>
-              {cur.drain.infeasible ? '⚠️ 다른 구간 설정 때문에 계산할 수 없어요' : `지금 계산: 최대 월 ${(type === 'drain' ? cur.totalAmount : cur.wifeAmount).toLocaleString('ko-KR')}만원${cur.drain.capped ? ' (상한)' : ''}`}
-            </Text>
+            cur.drain.infeasible ? <Text style={[s.help, { color: t.sub }]}>⚠️ 다른 구간 설정 때문에 계산할 수 없어요</Text> : (
+              <View style={s.unitRow}>
+                <Text style={[s.help, { color: t.sub }]}>지금 계산: 최대 월 </Text>
+                <Pv style={[s.help, { color: t.sub }]}>{`${(type === 'drain' ? cur.totalAmount : cur.wifeAmount).toLocaleString('ko-KR')}만원`}</Pv>
+                {cur.drain.capped ? <Text style={[s.help, { color: t.sub }]}> (상한)</Text> : null}
+              </View>
+            )
           ) : null}
 
           {cur ? (
@@ -253,6 +266,7 @@ export function WdPeriodSheet({ visible, view, idx, insertAt, onClose, onSaved }
 }
 
 const s = StyleSheet.create({
+  unitRow: { flexDirection: 'row', alignItems: 'flex-start', flexWrap: 'wrap' },
   head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingTop: 18, paddingBottom: 14, borderBottomWidth: StyleSheet.hairlineWidth },
   headTitle: { fontSize: 17, fontWeight: '700' },
   headBtn: { fontSize: 16, minWidth: 40 },

@@ -74,7 +74,7 @@ function Row({ k, v, color, t, bold, dot, pv }: { k: string; v: string; color?: 
 }
 
 // 숫자 하나 고치는 작은 창 (수익률·물가·종료 나이·연금 월액)
-type NumEditCfg = { title: string; unit: string; value: string; help?: string; decimal?: boolean; extra?: 'income'; income?: WdIncome; onSave: (v: number, mode?: string, years?: number) => Promise<void> };
+type NumEditCfg = { title: string; unit: string; value: string; help?: string; decimal?: boolean; pv?: boolean; extra?: 'income'; income?: WdIncome; onSave: (v: number, mode?: string, years?: number) => Promise<void> };
 function NumEdit({ cfg, onClose, t }: { cfg: NumEditCfg | null; onClose: () => void; t: Theme }) {
   const [v, setV] = useState('');
   const [mode, setMode] = useState('none');
@@ -102,7 +102,12 @@ function NumEdit({ cfg, onClose, t }: { cfg: NumEditCfg | null; onClose: () => v
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 14 }}>
             <TextInput value={v} onChangeText={(x) => setV(x.replace(cfg.decimal ? /[^\d.]/g : /[^\d]/g, ''))} autoFocus selectTextOnFocus
               keyboardType={cfg.decimal ? 'decimal-pad' : 'number-pad'} style={[s.popInput, { color: t.text, borderColor: t.line, backgroundColor: t.bg }]} />
-            <Text style={{ color: t.sub, fontSize: 15 }}>{cfg.unit}</Text>
+            {cfg.pv && cfg.unit.startsWith('만원') ? (   // 물가연동 금액(공적연금 등): 단위에 「오늘」
+              <View style={{ flexDirection: 'row', alignItems: 'flex-start', flexShrink: 0 }}>
+                <Pv style={{ color: t.sub, fontSize: 15 }}>만원</Pv>
+                <Text style={{ color: t.sub, fontSize: 15 }}>{cfg.unit.slice(2)}</Text>
+              </View>
+            ) : <Text style={{ color: t.sub, fontSize: 15 }}>{cfg.unit}</Text>}
           </View>
           {cfg.income ? (
             <View style={{ marginTop: 14, gap: 10 }}>
@@ -526,7 +531,7 @@ export default function PlanWithdraw() {
           {st.pensionMode === 'include' ? '포함: 공적연금·주택연금을 월 인출액 안에 넣어요 (연금이 나오면 계좌에서 그만큼 덜 꺼냄)' : '가산: 공적연금·주택연금은 월 인출액에 더해서 받아요'}
         </Text>
         {view.incomes.map((x) => (
-          <Pressable key={x.who + x.k} onPress={() => { tap(); setNumEdit({ title: `${view.hasWife ? (x.who === 'wife' ? `${wt} · ` : '나 · ') : ''}${x.label}`, unit: '만원 / 월', value: String(x.monthlyManwon), income: x,
+          <Pressable key={x.who + x.k} onPress={() => { tap(); setNumEdit({ title: `${view.hasWife ? (x.who === 'wife' ? `${wt} · ` : '나 · ') : ''}${x.label}`, unit: '만원 / 월', pv: true, value: String(x.monthlyManwon), income: x,
             help: '수령 시작 연도 등은 설정 화면에서 바꿀 수 있어요', onSave: (v, mode, years) => edit({ op: 'income', who: x.who, k: x.k, monthlyManwon: v, mode, years }) }); }}
             style={[s.setRow, { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.line }]}>
             <View style={{ flex: 1 }}>
@@ -764,7 +769,7 @@ const s = StyleSheet.create({
   dim: { flex: 1, backgroundColor: 'rgba(0,0,0,0.35)', justifyContent: 'center', padding: 28 },
   pop: { borderRadius: 18, padding: 20 },
   popTitle: { fontSize: 17, fontWeight: '700' },
-  popInput: { flex: 1, borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, fontSize: 20, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  popInput: { flex: 1, minWidth: 0, borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, fontSize: 20, fontWeight: '700', fontVariant: ['tabular-nums'] },
   help: { fontSize: 13, marginTop: 10, lineHeight: 19 },
   popBtn: { flex: 1, borderRadius: 12, paddingVertical: 13, alignItems: 'center' },
   owRow: { flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: StyleSheet.hairlineWidth, borderRadius: 10, padding: 10, marginTop: 6 },

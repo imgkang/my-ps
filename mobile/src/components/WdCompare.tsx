@@ -199,7 +199,13 @@ export function WdCompare({ visible, scenarios, initial, myBirthYear, endAge, on
     const fmtV = (v: number) => (key === 'bal' ? `${v.toFixed(1)}억` : key === 'tax' ? `${f1(v)}만` : `${f(v)}만`);
     return (
       <View style={[s.card, { backgroundColor: t.card, borderColor: t.line }]}>
-        <Text style={[s.sec, { color: t.text, marginTop: 0 }]}>{title} <Text style={[s.secSub, { color: t.sub }]}>{unit}</Text></Text>
+        <View style={{ flexDirection: 'row', alignItems: 'flex-start', flexWrap: 'wrap' }}>
+          <Text style={[s.sec, { color: t.text, marginTop: 0 }]}>{title} </Text>
+          <View style={{ flexDirection: 'row', alignItems: 'flex-start', marginTop: 3 }}>
+            <Pv style={[s.secSub, { color: t.sub }]}>{unit.split(' ')[0]}</Pv>
+            <Text style={[s.secSub, { color: t.sub }]}>{unit.slice(unit.split(' ')[0].length)}</Text>
+          </View>
+        </View>
         <LineChart xs={allYears} series={series} selected={yi} onSelect={(i) => setYIdx({ ...yIdx, [key]: i })} height={170} />
         <View style={s.axisRow}>
           <Text style={[s.axisT, { color: t.sub }]}>{allYears[0]}</Text>
@@ -217,7 +223,11 @@ export function WdCompare({ visible, scenarios, initial, myBirthYear, endAge, on
                   <View style={[s.dot, { backgroundColor: it.color }]} />
                   <Text style={[s.k, { color: t.sub }]} numberOfLines={1}>{it.name}</Text>
                 </View>
-                <Text style={[s.v, { color: t.text }]}>{v == null ? '-' : fmtV(v)}{h > 0 ? <Text style={{ color: t.sub, fontWeight: '500' }}>  건보 {f1(h)}만</Text> : null}</Text>
+                <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
+                  <Pv on={v != null} style={[s.v, { color: t.text }]}>{v == null ? '-' : fmtV(v)}</Pv>
+                  {h > 0 ? <Text style={[s.v, { color: t.sub, fontWeight: '500' }]}>  건보 </Text> : null}
+                  {h > 0 ? <Pv style={[s.v, { color: t.sub, fontWeight: '500' }]}>{`${f1(h)}만`}</Pv> : null}
+                </View>
               </View>
             );
           })}
@@ -340,9 +350,9 @@ export function WdCompare({ visible, scenarios, initial, myBirthYear, endAge, on
                 </View>
 
                 <Text style={[s.sec, { color: t.text }]}>📉 연도별로 보기</Text>
-                {chart('net', '💴 월 세후 수령액', '만원 · 오늘 돈 가치')}
-                {chart('tax', '💸 세금', '만원/월 · 오늘 돈 가치 · 건강보험료 제외')}
-                {chart('bal', '🏦 남은 잔액', '억원 · 오늘 돈 가치')}
+                {chart('net', '💴 월 세후 수령액', '만원')}
+                {chart('tax', '💸 세금', '만원/월 · 건강보험료 제외')}
+                {chart('bal', '🏦 남은 잔액', '억원')}
 
                 <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 18, marginBottom: 8 }}>
                   <Text style={[s.sec, { color: t.text, marginTop: 0, marginBottom: 0, flex: 1 }]}>🔍 무엇이 다른가 <Text style={[s.secSub, { color: t.sub }]}>{diffN}개 항목 다름</Text></Text>
