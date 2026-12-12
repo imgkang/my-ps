@@ -3,7 +3,7 @@
 //   편집: 인출 구간, 수익률·물가·계산 종료 나이·연금수입 포함/가산, 공적연금·주택연금 월액 — 서버 /api/mypm/wdplan
 //   시나리오: 저장·불러오기·이름·삭제·순서 /api/mypm/wdplan(op scen*), 비교 /api/mypm/wdcompare (WdCompare)
 //   계좌 통합·인출 준비·세율 설정은 아직 웹 화면(아래 버튼).
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { WdCompare } from '@/components/WdCompare';
@@ -188,7 +188,8 @@ export default function PlanWithdraw() {
   const { data, reload } = usePortfolio();
   const [view, setView] = useState<WdView | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [pulling, setPulling] = useState(false);   // 당겨서 새로고침 중일 때만 위쪽 동그라미 표시
+  const seq = useRef(0);
   const [sheet, setSheet] = useState<{ idx: number | null; insertAt: number } | null>(null);
   const [numEdit, setNumEdit] = useState<NumEditCfg | null>(null);
   const [chart, setChart] = useState<'wd' | 'bal' | 'tax'>('wd');
@@ -202,13 +203,23 @@ export default function PlanWithdraw() {
   const [cmp, setCmp] = useState<string[] | null>(null);
   const dataVersion = data?.derived.dataVersion;
 
+  // 화면을 열 때와 데이터 버전이 바뀔 때 두 번 불릴 수 있어, 마지막 요청 결과만 쓴다
+  //   (불러오기를 RefreshControl 에 묶으면 iOS 에서 켜졌다 바로 꺼질 때 동그라미가 멈춘 채 남는 문제가 있어 분리)
   const load = useCallback(async () => {
     if (!token) return;
-    setLoading(true); setErr(null);
-    try { setView(await api.withdrawal(token)); }
-    catch (e) { if (e instanceof AuthError) { await signOut(); return; } setErr(e instanceof Error ? e.message : '불러오기 실패'); }
-    finally { setLoading(false); }
+    const my = ++seq.current;
+    setErr(null);
+    try { const v = await api.withdrawal(token); if (my === seq.current) setView(v); }
+    catch (e) {
+      if (my !== seq.current) return;
+      if (e instanceof AuthError) { await signOut(); return; }
+      setErr(e instanceof Error ? e.message : '불러오기 실패');
+    }
   }, [token, signOut]);
+  const onPull = async () => {
+    tap(); setPulling(true);
+    try { await Promise.all([load(), reload()]); } finally { setPulling(false); }
+  };
   useEffect(() => { load(); }, [load, dataVersion]);
 
   const edit = async (e: WdEdit) => {
@@ -328,7 +339,7 @@ export default function PlanWithdraw() {
 
   return (
     <ScrollView style={{ backgroundColor: t.bg }} contentContainerStyle={{ paddingTop: 4, paddingBottom: 120 }}
-      refreshControl={<RefreshControl refreshing={loading} onRefresh={() => { tap(); load(); reload(); }} tintColor={t.accent} />}>
+      refreshControl={<RefreshControl refreshing={pulling} onRefresh={onPull} tintColor={t.accent} />}>
 
       {/* 시나리오 */}
       <SectionTitle right={

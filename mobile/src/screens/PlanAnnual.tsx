@@ -1,7 +1,7 @@
 // 계획 › 연간 — 웹 「연간 계획」. 적립 계획과 연도별 평가액·원금 예상.
 //   예상 평가액·원금 출처·이익률 같은 계산은 모두 서버(/api/mypm/annual), 앱은 받아서 표시만 한다.
 //   편집: 적립 계획 추가·편집·삭제, 적립시 수익률(입력/실적 XIRR) — 서버 /api/mypm/plan
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { LineChart } from '@/components/LineChart';
@@ -95,7 +95,8 @@ export default function PlanAnnual() {
   const { data, reload } = usePortfolio();
   const [view, setView] = useState<AnnualView | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [pulling, setPulling] = useState(false);   // 당겨서 새로고침 중일 때만 위쪽 동그라미 표시
+  const seq = useRef(0);
   const [sheet, setSheet] = useState<{ plan: PlanItem | null } | null>(null);
   const [planSel, setPlanSel] = useState(0);
   const [yearSel, setYearSel] = useState<number | null>(null);
@@ -104,13 +105,23 @@ export default function PlanAnnual() {
   const [busy, setBusy] = useState(false);
   const dataVersion = data?.derived.dataVersion;
 
+  // 화면을 열 때와 데이터 버전이 바뀔 때 두 번 불릴 수 있어, 마지막 요청 결과만 쓴다
+  //   (불러오기를 RefreshControl 에 묶으면 iOS 에서 켜졌다 바로 꺼질 때 동그라미가 멈춘 채 남는 문제가 있어 분리)
   const load = useCallback(async () => {
     if (!token) return;
-    setLoading(true); setErr(null);
-    try { setView(await api.annual(token)); }
-    catch (e) { if (e instanceof AuthError) { await signOut(); return; } setErr(e instanceof Error ? e.message : '불러오기 실패'); }
-    finally { setLoading(false); }
+    const my = ++seq.current;
+    setErr(null);
+    try { const v = await api.annual(token); if (my === seq.current) setView(v); }
+    catch (e) {
+      if (my !== seq.current) return;
+      if (e instanceof AuthError) { await signOut(); return; }
+      setErr(e instanceof Error ? e.message : '불러오기 실패');
+    }
   }, [token, signOut]);
+  const onPull = async () => {
+    tap(); setPulling(true);
+    try { await Promise.all([load(), reload()]); } finally { setPulling(false); }
+  };
   useEffect(() => { load(); }, [load, dataVersion]);
 
   const settings = data?.settings ?? {};
@@ -151,7 +162,7 @@ export default function PlanAnnual() {
 
   return (
     <ScrollView style={{ backgroundColor: t.bg }} contentContainerStyle={{ paddingTop: 4, paddingBottom: 120 }}
-      refreshControl={<RefreshControl refreshing={loading} onRefresh={() => { tap(); load(); reload(); }} tintColor={t.accent} />}>
+      refreshControl={<RefreshControl refreshing={pulling} onRefresh={onPull} tintColor={t.accent} />}>
 
       {/* 큰 숫자: 인출 시작 직전(없으면 표의 마지막 해) 예상 평가액 */}
       <Card>

@@ -10,11 +10,13 @@ import { ACC_ORDER, accName, isWifeAcc } from '@/lib/accounts';
 import { asOf, eok, pct, signedEok } from '@/lib/format';
 import { pfRows, sinceLabel } from '@/lib/portfolio';
 import { signColor, useTheme } from '@/lib/theme';
+import { usePull } from '@/lib/usePull';
 import { usePortfolio } from '@/lib/usePortfolio';
 
 export default function Summary() {
   const t = useTheme();
   const { data, error, loading, reload } = usePortfolio();
+  const pull = usePull(async () => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {}); await reload(); });
   const [accOpen, setAccOpen] = useState<string | null>(null); // 계좌 상세
 
   const refresh = async () => {
@@ -45,7 +47,7 @@ export default function Summary() {
     <ScrollView
       style={{ backgroundColor: t.bg }}
       contentContainerStyle={{ paddingTop: 4, paddingBottom: 120 }}
-      refreshControl={<RefreshControl refreshing={loading} onRefresh={refresh} tintColor={t.accent} />}
+      refreshControl={<RefreshControl refreshing={pull.pulling} onRefresh={pull.onPull} tintColor={t.accent} />}
     >
 
       <Card>
