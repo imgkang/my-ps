@@ -6,6 +6,7 @@
 //                            { op:'update', id, accId, date, amount, anse? }
 //                            { op:'delete', id }
 //   → { ok, version, txn? }
+//   POST /api/mypm/records   계좌기록 한 건 (아래 설명)
 //
 // 입출금 저장 시 함께 바뀌는 것(웹 saveTxn/deleteTxn 과 동일):
 //   - 해당 계좌 현금(cashAccounts) += 금액
@@ -30,8 +31,79 @@ function isIsa(accId: string, s: any): boolean {
 
 class EditError extends Error { constructor(public code: number, msg: string) { super(msg); } }
 
+// 최신 번들의 mypm 을 꺼내 fn 으로 고친 뒤 version+1 로 저장(한 트랜잭션). derived 재계산은 호출부에서.
+function editMypm<T>(uid: number, fn: (m: any) => T): { version: number; result: T } {
+  return db.transaction(() => {
+    const row = db.prepare('SELECT version, json FROM data_bundle WHERE user_id = ?').get(uid) as { version: number; json: string } | undefined;
+    if (!row) throw new EditError(409, '서버에 저장된 데이터가 없어요. 웹에서 먼저 저장해 주세요.');
+    const bundle = JSON.parse(row.json);
+    const m = bundle?.mypm;
+    if (!m || typeof m !== 'object') throw new EditError(409, '데이터 형식이 오래됐어요. 웹에서 한 번 저장해 주세요.');
+    const result = fn(m);
+    const version = row.version + 1;
+    bundle.version = version;
+    bundle.exportedAt = new Date().toISOString();
+    db.prepare('UPDATE data_bundle SET version = ?, json = ?, updated_at = ? WHERE user_id = ?')
+      .run(version, JSON.stringify(bundle), bundle.exportedAt, uid);
+    return { version, result };
+  })();
+}
+
 export default async function mypmEditRoutes(app: FastifyInstance) {
   app.addHook('preHandler', requireAuth);
+
+  // 계좌기록(평가액 기록) 한 건 — 웹 addMonthlyRecord/deleteMonthlyRecord 와 같은 규칙
+  //   { op:'add', date, accounts:{계좌id: 원} } / { op:'update', id, date, accounts } / { op:'delete', id }
+  //   자동기록(서버 주간 스냅샷)을 고치면 수동 기록으로 바뀌고, 고치거나 지운 자동기록 날짜는 다시 들어오지 않게 막는다
+  app.post('/api/mypm/records', async (req, reply) => {
+    const uid = userId(req);
+    const b = (req.body || {}) as any;
+    const op = String(b.op || '');
+    if (!['add', 'update', 'delete'].includes(op)) return reply.code(400).send({ error: '알 수 없는 요청이에요' });
+    try {
+      const { version } = editMypm(uid, (m) => {
+        m.monthlyRecords = Array.isArray(m.monthlyRecords) ? m.monthlyRecords : [];
+        const dismissed: string[] = Array.isArray(m.autoSnapDismissed) ? m.autoSnapDismissed : (m.autoSnapDismissed = []);
+        const dismiss = (day: string) => { if (day && !dismissed.includes(day)) dismissed.push(day); };
+        const id = String(b.id || '');
+        const autoDay = id.startsWith('auto_') ? id.slice(5) : '';
+        const idx = m.monthlyRecords.findIndex((r: any) => String(r.id) === id);
+        const cur = idx >= 0 ? m.monthlyRecords[idx] : null;
+        const recDay = (r: any) => (r?.day ? `${r.year}-${String(r.month).padStart(2, '0')}-${String(r.day).padStart(2, '0')}` : '');
+
+        if (op === 'delete') {
+          if (!cur && !autoDay) throw new EditError(404, '이미 삭제된 기록이에요');
+          if (cur) { if (cur.auto) dismiss(recDay(cur)); m.monthlyRecords.splice(idx, 1); }
+          else dismiss(autoDay); // 아직 웹이 합치지 않은 자동기록
+          return;
+        }
+        const date = String(b.date || '');
+        const [year, month, day] = date.split('-').map(Number);
+        if (!DATE_RE.test(date) || isNaN(Date.parse(date)) || year < 2000 || year > 2100) throw new EditError(400, '날짜를 확인해 주세요');
+        const active = activeAccountIds(m.appSettings);
+        const accounts: Record<string, number> = {};
+        for (const accId of active) {
+          const v = Math.round(Number(b.accounts?.[accId]) || 0);
+          if (v < 0) throw new EditError(400, '금액은 0 이상이어야 해요');
+          accounts[accId] = v;
+        }
+        if (op === 'add') {
+          m.monthlyRecords.push({ id: String(Date.now()) + Math.floor(Math.random() * 1000), year, month, day, accounts });
+        } else if (cur) {
+          if (cur.auto) { dismiss(recDay(cur)); delete cur.auto; }
+          Object.assign(cur, { year, month, day, accounts });
+        } else if (autoDay) {
+          dismiss(autoDay);
+          m.monthlyRecords.push({ id: String(Date.now()) + Math.floor(Math.random() * 1000), year, month, day, accounts });
+        } else throw new EditError(404, '기록을 찾을 수 없어요');
+      });
+      try { recomputeDerivedForUser(uid); } catch (e) { req.log.error(e, 'derived recompute failed'); }
+      return { ok: true, version };
+    } catch (e) {
+      if (e instanceof EditError) return reply.code(e.code).send({ error: e.message });
+      throw e;
+    }
+  });
 
   app.post('/api/mypm/deposits', async (req, reply) => {
     const uid = userId(req);

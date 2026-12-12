@@ -76,7 +76,8 @@ export function computeRecords(mypm: any, snaps: { day: string; accounts: Record
       const end = endStr(r);
       let v = 0;
       const accounts: Record<string, number> = {};
-      for (const id of accIds) { const x = Number(r.accounts?.[id]) || 0; v += x; if (x) accounts[id] = x; }
+      for (const id of accIds) v += Number(r.accounts?.[id]) || 0;
+      for (const [id, x] of Object.entries(r.accounts || {})) if (Number(x)) accounts[id] = Math.round(Number(x)); // 편집용: 기록의 모든 계좌 값
       const p = flows.filter((f) => f.date <= end).reduce((s, f) => s + f.amount, 0);
       return {
         id: String(r.id ?? end), year: r.year, month: r.month, ...(r.day ? { day: r.day } : {}), date: end,

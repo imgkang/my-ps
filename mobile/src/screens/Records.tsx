@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { LineChart } from '@/components/LineChart';
+import { RecordEditor } from '@/components/RecordEditor';
 import { Card, Centered, SectionTitle } from '@/components/ui';
 import { accName } from '@/lib/accounts';
 import { api, AuthError, type RecordsView, type RecRow } from '@/lib/api';
@@ -61,6 +62,7 @@ export default function Records() {
   const [mode, setMode] = useState<'all' | 'year'>('all');
   const [sel, setSel] = useState<number | null>(null);
   const [open, setOpen] = useState<Set<number>>(new Set());
+  const [editor, setEditor] = useState<{ rec: RecRow | null } | null>(null); // 기록 추가·수정 시트
   const dataVersion = data?.derived.dataVersion;
 
   useEffect(() => {
@@ -153,7 +155,14 @@ export default function Records() {
         </Card>
       ) : null}
 
-      <SectionTitle right={<Pills items={[['all', '전체'], ['year', '연도별']] as const} value={mode} onChange={setMode} t={t} />}>기록</SectionTitle>
+      <SectionTitle right={
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <Pills items={[['all', '전체'], ['year', '연도별']] as const} value={mode} onChange={setMode} t={t} />
+          <Pressable onPress={() => { tap(); setEditor({ rec: null }); }} hitSlop={8} style={[s.addBtn, { backgroundColor: t.accent }]}>
+            <Text style={s.addText}>＋ 추가</Text>
+          </Pressable>
+        </View>
+      }>기록</SectionTitle>
       {view.records.length === 0 ? <Card><Text style={[s.empty, { color: t.sub }]}>아직 기록이 없어요.</Text></Card> : null}
       {mode === 'year' ? (
         view.years.length ? (
@@ -175,15 +184,26 @@ export default function Records() {
                 <RecLine r={y} title={`${expanded ? '▾' : '▸'} ${y.year}년`} bold t={t} />
               </Pressable>
               {expanded ? recs.map((r) => (
-                <View key={r.id} style={{ borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.line }}>
+                <Pressable key={r.id} onPress={() => { tap(); setEditor({ rec: r }); }}
+                  style={({ pressed }) => [{ borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.line }, pressed && { opacity: 0.6 }]}>
                   <RecLine r={r} title={r.label.slice(5)} badge={r.auto} t={t} />
-                </View>
+                </Pressable>
               )) : null}
             </Card>
           );
         })
       )}
-      <Text style={[s.foot, { color: t.sub }]}>손익·수익률은 직전 기록(연도별은 직전 해 마지막 기록) 대비예요.</Text>
+      <Text style={[s.foot, { color: t.sub }]}>손익·수익률은 직전 기록(연도별은 직전 해 마지막 기록) 대비예요. 기록을 누르면 수정할 수 있어요.</Text>
+
+      <RecordEditor
+        visible={!!editor}
+        rec={editor?.rec ?? null}
+        accIds={accIds}
+        current={Object.fromEntries(accIds.map((id) => [id, d?.accounts[id]?.value ?? 0]))}
+        settings={settings}
+        onClose={() => setEditor(null)}
+        onSaved={() => { setEditor(null); reload(); }}
+      />
     </ScrollView>
   );
 }
@@ -220,5 +240,7 @@ const s = StyleSheet.create({
   numBold: { fontWeight: '800' },
   sub: { fontSize: 12.5, marginTop: 2, fontVariant: ['tabular-nums'] },
   empty: { textAlign: 'center', paddingVertical: 12, fontSize: 15 },
+  addBtn: { borderRadius: 999, paddingHorizontal: 11, paddingVertical: 6 },
+  addText: { color: '#fff', fontSize: 13, fontWeight: '700' },
   foot: { fontSize: 12.5, marginHorizontal: 20, marginTop: 4 },
 });

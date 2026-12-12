@@ -70,6 +70,12 @@ export type DepositEdit =
   | { op: 'update'; id: string; accId: string; date: string; amount: number; anse?: number }
   | { op: 'delete'; id: string };
 
+// 계좌기록 한 건 추가·수정·삭제 (accounts: 계좌별 평가액, 원)
+export type RecordEdit =
+  | { op: 'add'; date: string; accounts: Record<string, number> }
+  | { op: 'update'; id: string; date: string; accounts: Record<string, number> }
+  | { op: 'delete'; id: string };
+
 async function post<T>(path: string, token: string, body: unknown): Promise<T> {
   const res = await fetch(API_BASE + path, {
     method: 'POST',
@@ -83,6 +89,8 @@ async function post<T>(path: string, token: string, body: unknown): Promise<T> {
 }
 
 export const api = {
+  editRecord: (t: string, e: RecordEdit) =>
+    isDemo(t) ? Promise.resolve({ ok: true as const, version: 1 }) : post<{ ok: true; version: number }>('/api/mypm/records', t, e),
   editDeposit: (t: string, e: DepositEdit) =>
     isDemo(t) ? Promise.resolve(demoEditDeposit(e)) : post<{ ok: true; version: number }>('/api/mypm/deposits', t, e),
   me: (t: string) => request<Me>('/api/auth/me', t),
