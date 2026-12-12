@@ -3,6 +3,7 @@ import { Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
+import { useAuth } from '@/lib/auth';
 import { Card, Centered, Chip, SectionTitle } from '@/components/ui';
 import { ACC_ORDER, accName, isWifeAcc } from '@/lib/accounts';
 import { asOf, eok, pct, signedEok, won } from '@/lib/format';
@@ -18,6 +19,7 @@ export default function Home() {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     await reload();
   };
+  const { demo } = useAuth();
   const openAccount = () => router.push('/account');
 
   if (!data) return <Centered loading={loading} message={error ?? (loading ? '' : '데이터가 없습니다')} action={error ? '다시 시도' : undefined} onAction={reload} link="계정 관리" onLink={openAccount} />;
@@ -49,6 +51,11 @@ export default function Home() {
           <Text style={[s.headerBtn, { color: t.sub }]}>계정</Text>
         </Pressable>
       </View>
+      {demo ? (
+        <View style={[s.demoBar, { backgroundColor: t.accentSoft }]}>
+          <Text style={[s.demoBarText, { color: t.accent }]}>미리보기 모드 · 샘플 데이터 (서버에 접속하지 않음)</Text>
+        </View>
+      ) : null}
 
       <Card>
         <Text style={[s.label, { color: t.sub }]}>총 평가금액 · {asOf(data.derived.pricedAt || d.computedAt)}</Text>
@@ -108,6 +115,8 @@ const s = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginHorizontal: 20, marginBottom: 12 },
   h1: { fontSize: 30, fontWeight: '800', letterSpacing: -0.5 },
   headerBtn: { fontSize: 15 },
+  demoBar: { marginHorizontal: 16, marginBottom: 10, borderRadius: 10, paddingVertical: 8, paddingHorizontal: 12 },
+  demoBarText: { fontSize: 13, fontWeight: '600', textAlign: 'center' },
   label: { fontSize: 14 },
   big: { fontSize: 34, fontWeight: '800', marginTop: 6, letterSpacing: -0.5, fontVariant: ['tabular-nums'] },
   unit: { fontSize: 18, fontWeight: '600' },

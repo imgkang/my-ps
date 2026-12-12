@@ -5,12 +5,13 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import * as WebBrowser from 'expo-web-browser';
 import { API_BASE } from '@/lib/config';
+import { DEMO_ENABLED } from '@/lib/demo';
 import { useAuth } from '@/lib/auth';
 import { useTheme } from '@/lib/theme';
 
 export default function Login() {
   const t = useTheme();
-  const { signIn } = useAuth();
+  const { signIn, signInDemo } = useAuth();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
@@ -43,6 +44,11 @@ export default function Login() {
         >
           {busy ? <ActivityIndicator color={t.accent} /> : <Text style={[s.btnText, { color: t.text }]}>Google 계정으로 로그인</Text>}
         </Pressable>
+        {DEMO_ENABLED ? (
+          <Pressable onPress={signInDemo} style={({ pressed }) => [s.demoBtn, { borderColor: t.accent, opacity: pressed ? 0.7 : 1 }]}>
+            <Text style={[s.demoText, { color: t.accent }]}>샘플 데이터로 둘러보기 (개발용)</Text>
+          </Pressable>
+        ) : null}
         <Text style={[s.err, { color: t.up }]}>{err ?? ''}</Text>
         <Text style={[s.note, { color: t.sub }]}>웹(mypm.growpension.com)과 같은 계정·데이터를 사용합니다.</Text>
         <Text style={[s.link, { color: t.sub }]} onPress={() => WebBrowser.openBrowserAsync(`${API_BASE}/privacy.html`)}>개인정보처리방침</Text>
@@ -60,6 +66,8 @@ const s = StyleSheet.create({
   bottom: { paddingHorizontal: 24, paddingBottom: 24, gap: 10 },
   btn: { height: 54, borderRadius: 14, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   btnText: { fontSize: 17, fontWeight: '600' },
+  demoBtn: { height: 48, borderRadius: 14, borderWidth: 1.5, borderStyle: 'dashed', alignItems: 'center', justifyContent: 'center' },
+  demoText: { fontSize: 16, fontWeight: '600' },
   err: { fontSize: 14, textAlign: 'center', minHeight: 20 },
   note: { fontSize: 13, textAlign: 'center' },
   link: { fontSize: 13, textAlign: 'center', textDecorationLine: 'underline', paddingVertical: 4 },

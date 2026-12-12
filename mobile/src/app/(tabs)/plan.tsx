@@ -15,9 +15,10 @@ const WebView = RNWebView as unknown as ComponentType<WebViewProps>;
 export default function Plan() {
   const t = useTheme();
   const insets = useSafeAreaInsets();
-  const { token } = useAuth();
+  const { token, demo } = useAuth();
   if (Platform.OS === 'web') return <Centered message="계획 화면은 앱에서 웹 화면으로 열립니다." />;
   if (!token) return <Centered loading />;
+  if (demo) return <Centered message={'미리보기 모드에서는 계획 화면(웹)을 열지 않아요.\n실제 계정으로 로그인하면 연간계획·인출계획이 열립니다.'} />;
   const inject = `try{localStorage.setItem('mypm_auth_token',${JSON.stringify(token)});localStorage.setItem('mypm_autosave_v1','1');}catch(e){};true;`;
   return (
     <View style={[s.wrap, { paddingTop: insets.top, backgroundColor: t.bg }]}>
