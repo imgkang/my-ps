@@ -39,6 +39,7 @@ function StackYears({ years, series, selected, onSelect, t }: { years: number[];
   const max = Math.max(1, ...tot);
   const H = 150;
   const step = Math.ceil(years.length / 6);
+  const gap = Math.max(1, Math.ceil(years.length / 9));   // 선택 연도 글자와 겹치는 가까운 눈금은 숨김
   return (
     <View>
       <View style={{ height: H, flexDirection: 'row', alignItems: 'flex-end', gap: years.length > 30 ? 1.5 : 3 }}>
@@ -53,7 +54,7 @@ function StackYears({ years, series, selected, onSelect, t }: { years: number[];
       </View>
       <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: t.line }} />
       <View style={{ height: 18, marginTop: 4 }}>
-        {years.map((y, i) => ((i % step === 0) || i === selected ? (
+        {years.map((y, i) => (i === selected || (i % step === 0 && Math.abs(i - selected) >= gap) ? (
           <Text key={y} numberOfLines={1} style={[s.axis, { color: i === selected ? t.text : t.sub, left: `${((i + 0.5) / years.length) * 100}%`, fontWeight: i === selected ? '700' : '400' }]}>{`'${String(y).slice(2)}`}</Text>
         ) : null))}
       </View>
@@ -74,7 +75,7 @@ function Row({ k, v, color, t, bold, dot, pv }: { k: string; v: string; color?: 
 }
 
 // 숫자 하나 고치는 작은 창 (수익률·물가·종료 나이·연금 월액)
-type NumEditCfg = { title: string; unit: string; value: string; help?: string; decimal?: boolean; extra?: 'income'; income?: WdIncome; onSave: (v: number, mode?: string, years?: number) => Promise<void> };
+type NumEditCfg = { title: string; unit: string; value: string; help?: string; decimal?: boolean; pv?: boolean; extra?: 'income'; income?: WdIncome; onSave: (v: number, mode?: string, years?: number) => Promise<void> };
 function NumEdit({ cfg, onClose, t }: { cfg: NumEditCfg | null; onClose: () => void; t: Theme }) {
   const [v, setV] = useState('');
   const [mode, setMode] = useState('none');
@@ -102,7 +103,12 @@ function NumEdit({ cfg, onClose, t }: { cfg: NumEditCfg | null; onClose: () => v
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 14 }}>
             <TextInput value={v} onChangeText={(x) => setV(x.replace(cfg.decimal ? /[^\d.]/g : /[^\d]/g, ''))} autoFocus selectTextOnFocus
               keyboardType={cfg.decimal ? 'decimal-pad' : 'number-pad'} style={[s.popInput, { color: t.text, borderColor: t.line, backgroundColor: t.bg }]} />
-            <Text style={{ color: t.sub, fontSize: 15 }}>{cfg.unit}</Text>
+            {cfg.pv && cfg.unit.startsWith('만원') ? (   // 물가연동 금액(공적연금 등): 단위에 「오늘」
+              <View style={{ flexDirection: 'row', alignItems: 'flex-start', flexShrink: 0 }}>
+                <Pv style={{ color: t.sub, fontSize: 15 }}>만원</Pv>
+                <Text style={{ color: t.sub, fontSize: 15 }}>{cfg.unit.slice(2)}</Text>
+              </View>
+            ) : <Text style={{ color: t.sub, fontSize: 15 }}>{cfg.unit}</Text>}
           </View>
           {cfg.income ? (
             <View style={{ marginTop: 14, gap: 10 }}>
@@ -194,6 +200,7 @@ export default function PlanWithdraw() {
   const [sheet, setSheet] = useState<{ idx: number | null; insertAt: number } | null>(null);
   const [numEdit, setNumEdit] = useState<NumEditCfg | null>(null);
   const [chart, setChart] = useState<'wd' | 'bal' | 'tax'>('wd');
+  const [per, setPer] = useState<'m' | 'y'>('m');   // 그래프·연도별 목록: 월간/연간 금액
   const [pv, setPv] = useState(false);   // 그래프: 기본 명목 금액 (오늘 돈 가치로 바꿔 볼 수 있음)
   const [sel, setSel] = useState<number | null>(null);
   const [open, setOpen] = useState<number | null>(null);
@@ -267,6 +274,10 @@ export default function PlanWithdraw() {
   const ySel = sel == null ? Math.max(0, years.indexOf(view.currentYear) >= 0 ? years.indexOf(view.currentYear) : 0) : Math.min(sel, years.length - 1);
   const rSel = rows[ySel];
   const selTotal = rSel ? series.reduce((a, x) => a + x.vals[ySel], 0) : 0;
+  const perW = per === 'm' ? '월' : '연';
+  const mm = (won: number) => (per === 'm' ? manM(won) : fmtMan(won));            // 연간 명목 금액(원) → 월액/연액 표시
+  const amt = (won: number) => (chart === 'bal' ? fmtMan(won) : mm(won));          // 그래프 정보 카드 (잔액은 그대로)
+  const goYear = (d: number) => { const n = ySel + d; if (n < 0 || n >= years.length) return; tap(); setSel(n); };
   const surv = (() => {
     const age = m?.survivalAge, ea = m?.endAge ?? view.settings.endAge;
     if (age == null) return { c: t.sub, t: '' };
@@ -526,7 +537,7 @@ export default function PlanWithdraw() {
           {st.pensionMode === 'include' ? '포함: 공적연금·주택연금을 월 인출액 안에 넣어요 (연금이 나오면 계좌에서 그만큼 덜 꺼냄)' : '가산: 공적연금·주택연금은 월 인출액에 더해서 받아요'}
         </Text>
         {view.incomes.map((x) => (
-          <Pressable key={x.who + x.k} onPress={() => { tap(); setNumEdit({ title: `${view.hasWife ? (x.who === 'wife' ? `${wt} · ` : '나 · ') : ''}${x.label}`, unit: '만원 / 월', value: String(x.monthlyManwon), income: x,
+          <Pressable key={x.who + x.k} onPress={() => { tap(); setNumEdit({ title: `${view.hasWife ? (x.who === 'wife' ? `${wt} · ` : '나 · ') : ''}${x.label}`, unit: '만원 / 월', pv: true, value: String(x.monthlyManwon), income: x,
             help: '수령 시작 연도 등은 설정 화면에서 바꿀 수 있어요', onSave: (v, mode, years) => edit({ op: 'income', who: x.who, k: x.k, monthlyManwon: v, mode, years }) }); }}
             style={[s.setRow, { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.line }]}>
             <View style={{ flex: 1 }}>
@@ -556,9 +567,14 @@ export default function PlanWithdraw() {
         <>
           {/* 그래프 */}
           <SectionTitle right={
-            <Pressable onPress={() => { tap(); setPv(!pv); }} style={[s.pvBtn, { backgroundColor: t.chip }]}>
-              <Text style={[s.pvText, { color: t.text }]}>{pv ? '오늘 돈 가치' : '명목 금액'} ⇄</Text>
-            </Pressable>
+            <View style={{ flexDirection: 'row', gap: 6 }}>
+              <Pressable onPress={() => { tap(); setPer(per === 'm' ? 'y' : 'm'); }} style={[s.pvBtn, { backgroundColor: t.chip }]}>
+                <Text style={[s.pvText, { color: t.text }]}>{per === 'm' ? '월간' : '연간'} ⇄</Text>
+              </Pressable>
+              <Pressable onPress={() => { tap(); setPv(!pv); }} style={[s.pvBtn, { backgroundColor: t.chip }]}>
+                <Text style={[s.pvText, { color: t.text }]}>{pv ? '오늘 돈 가치' : '명목 금액'} ⇄</Text>
+              </Pressable>
+            </View>
           }>연도별 그래프</SectionTitle>
           <Card>
             <View style={[s.seg, { backgroundColor: t.chip, marginBottom: 14 }]}>
@@ -572,27 +588,36 @@ export default function PlanWithdraw() {
               : <Text style={[s.empty, { color: t.sub }]}>표시할 금액이 없어요.</Text>}
             {rSel ? (
               <View style={[s.info, { backgroundColor: t.chip }]}>
-                <View style={s.infoHead}>
-                  <Text style={[s.infoTitle, { color: t.text }]}>{rSel.y}년 <Text style={{ fontSize: 13, fontWeight: '500', color: t.sub }}>{ages(rSel.y, rSel.myAge, rSel.wifeAge)}</Text></Text>
-                  <Pv on={pv} style={[s.infoTitle, { color: t.text }]}>{fmtMan(selTotal)}</Pv>
+                <View style={[s.infoHead, { alignItems: 'center' }]}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                    <Pressable onPress={() => goYear(-1)} disabled={ySel <= 0} hitSlop={8} style={[s.arrow, { backgroundColor: t.card, opacity: ySel <= 0 ? 0.35 : 1 }]}>
+                      <Text style={[s.arrowT, { color: t.text }]}>‹</Text>
+                    </Pressable>
+                    <Text style={[s.infoTitle, { color: t.text, minWidth: 62, textAlign: 'center' }]}>{rSel.y}년</Text>
+                    <Pressable onPress={() => goYear(1)} disabled={ySel >= years.length - 1} hitSlop={8} style={[s.arrow, { backgroundColor: t.card, opacity: ySel >= years.length - 1 ? 0.35 : 1 }]}>
+                      <Text style={[s.arrowT, { color: t.text }]}>›</Text>
+                    </Pressable>
+                  </View>
+                  <Pv on={pv} style={[s.infoTitle, { color: t.text }]}>{chart === 'bal' ? '' : `${perW} `}{amt(selTotal)}</Pv>
                 </View>
-                {series.map((x) => (x.vals[ySel] > 0 ? <Row key={x.key} k={x.label} v={fmtMan(x.vals[ySel])} t={t} dot={x.color} pv={pv} /> : null))}
+                <Text style={{ fontSize: 13, color: t.sub, marginBottom: 4 }}>{ages(rSel.y, rSel.myAge, rSel.wifeAge)}</Text>
+                {series.map((x) => (x.vals[ySel] > 0 ? <Row key={x.key} k={x.label} v={amt(x.vals[ySel])} t={t} dot={x.color} pv={pv} /> : null))}
                 {chart === 'wd' ? (
                   <>
                     <View style={[s.sep, { backgroundColor: t.line }]} />
-                    <Row k="세금·건강보험료" v={`−${fmtMan(adj(rSel, taxOf(rSel)))}`} color={t.up} t={t} pv={pv} />
-                    <Row k="세후 월 수령" v={`${fmtMan(adj(rSel, rSel.inc - taxOf(rSel)) / 12)}`} t={t} bold pv={pv} />
+                    <Row k="세금·건강보험료" v={`−${mm(adj(rSel, taxOf(rSel)))}`} color={t.up} t={t} pv={pv} />
+                    <Row k={`세후 ${perW} 수령`} v={mm(adj(rSel, rSel.inc - taxOf(rSel)))} t={t} bold pv={pv} />
                   </>
                 ) : null}
-                {rSel.myUnmet + rSel.wifeUnmet > 100000 ? <Text style={[s.small, { color: t.up }]}>⚠️ 잔액이 모자라 {fmtMan(adj(rSel, rSel.myUnmet + rSel.wifeUnmet))}을 못 꺼냈어요</Text> : null}
-                <Text style={[s.small, { color: t.sub }]}>{pv ? `${view.currentYear}년 돈 가치로 환산` : '그해 명목 금액'}</Text>
+                {rSel.myUnmet + rSel.wifeUnmet > 100000 ? <Text style={[s.small, { color: t.up }]}>⚠️ 잔액이 모자라 {perW} {mm(adj(rSel, rSel.myUnmet + rSel.wifeUnmet))}을 못 꺼냈어요</Text> : null}
+                <Text style={[s.small, { color: t.sub }]}>{chart === 'bal' ? '연말 잔액' : per === 'm' ? '월 금액(그해 연간 ÷ 12)' : '그해 연간 금액'} · {pv ? `${view.currentYear}년 돈 가치로 환산` : '그해 명목 금액'}</Text>
               </View>
             ) : null}
           </Card>
 
           {/* 연도별 인출 — 웹 연도 상세와 같이 그해 명목 금액의 월액(만원/월), 잔액은 연말 명목 */}
           <SectionTitle>연도별 인출·잔액</SectionTitle>
-          <Text style={[s.foot, { color: t.sub, marginTop: -4, marginBottom: 6 }]}>만원/월 · 명목(그해 실제 금액) · 잔액은 연말 기준</Text>
+          <Text style={[s.foot, { color: t.sub, marginTop: -4, marginBottom: 6 }]}>{per === 'm' ? '만원/월' : '만원/년'} · 명목(그해 실제 금액) · 잔액은 연말 기준 · 위 그래프의 월간/연간을 따라요</Text>
           <Card style={{ paddingVertical: 2 }}>
             {rows.map((r, i) => {
               const tax = taxOf(r);
@@ -612,8 +637,8 @@ export default function PlanWithdraw() {
                       <Text style={[s.ySub, { color: t.sub }]}>{r.myAge != null ? `${r.myAge}세` : ''}</Text>
                     </View>
                     <View style={s.yCol}>
-                      <Text style={[s.yNum, { color: t.text }]}>월 {manM(net)}</Text>
-                      <Text style={[s.ySub, { color: t.sub }]}>세금·보험료 {manM(tax)}</Text>
+                      <Text style={[s.yNum, { color: t.text }]}>{perW} {mm(net)}</Text>
+                      <Text style={[s.ySub, { color: t.sub }]}>세금·보험료 {mm(tax)}</Text>
                     </View>
                     <View style={s.yCol}>
                       <Text style={[s.yNum, { color: '#7c3aed' }]}>{fmtMan(bal)}</Text>
@@ -623,7 +648,7 @@ export default function PlanWithdraw() {
                   </Pressable>
                   {isOpen ? (
                     <View style={[s.detail, { backgroundColor: t.chip }]}>
-                      <Text style={[s.small, { color: t.sub }]}>{ages(r.y, r.myAge, r.wifeAge)} · 만원/월 · 명목</Text>
+                      <Text style={[s.small, { color: t.sub }]}>{ages(r.y, r.myAge, r.wifeAge)} · {per === 'm' ? '만원/월' : '만원/년'} · 명목</Text>
                       <Text style={[s.dSec, { color: t.text }]}>🏦 계좌별 인출</Text>
                       {view.accounts.map((a) => {
                         const w = r.w[a.id];
@@ -638,13 +663,13 @@ export default function PlanWithdraw() {
                                 <View style={[s.dot, { backgroundColor: a.color }]} />
                                 <Text style={[s.accTitle, { color: t.text }]} numberOfLines={1}>{a.name}</Text>
                               </View>
-                              <Text style={[s.v, { color: t.text }]}>{out > 0 ? `인출 ${manM(out)}` : ''}</Text>
+                              <Text style={[s.v, { color: t.text }]}>{out > 0 ? `인출 ${mm(out)}` : ''}</Text>
                             </View>
-                            {w && w[0] > 0 ? <Row k="비과세분(세액공제 안 받은 원금)" v={manM(w[0])} t={t} /> : null}
-                            {w && w[1] > 0 ? <Row k="퇴직금(이연퇴직소득)" v={manM(w[1])} t={t} /> : null}
-                            {w && w[2] > 0 ? <Row k="연금소득(세액공제분·운용수익)" v={manM(w[2])} t={t} /> : null}
-                            {rt > 0 ? <Row k="− 퇴직소득세" v={`−${manM(rt)}`} color={t.up} t={t} /> : null}
-                            {w && w[3] > 0 ? <Row k="− 연금소득세" v={`−${manM(w[3])}`} color={t.up} t={t} /> : null}
+                            {w && w[0] > 0 ? <Row k="비과세분(세액공제 안 받은 원금)" v={mm(w[0])} t={t} /> : null}
+                            {w && w[1] > 0 ? <Row k="퇴직금(이연퇴직소득)" v={mm(w[1])} t={t} /> : null}
+                            {w && w[2] > 0 ? <Row k="연금소득(세액공제분·운용수익)" v={mm(w[2])} t={t} /> : null}
+                            {rt > 0 ? <Row k="− 퇴직소득세" v={`−${mm(rt)}`} color={t.up} t={t} /> : null}
+                            {w && w[3] > 0 ? <Row k="− 연금소득세" v={`−${mm(w[3])}`} color={t.up} t={t} /> : null}
                             <Row k="연말 잔액" v={fmtMan(b)} color="#7c3aed" t={t} />
                           </View>
                         );
@@ -653,20 +678,20 @@ export default function PlanWithdraw() {
                       {pubs.length ? (
                         <>
                           <Text style={[s.dSec, { color: t.text }]}>🏛 연금 수입</Text>
-                          {pubs.map(([k, v, c]) => <Row key={k} k={k} v={manM(v)} t={t} dot={c} />)}
+                          {pubs.map(([k, v, c]) => <Row key={k} k={k} v={mm(v)} t={t} dot={c} />)}
                         </>
                       ) : null}
                       <Text style={[s.dSec, { color: t.text }]}>🧾 세금·보험료</Text>
-                      <Row k="퇴직소득세" v={manM(r.retireTax)} t={t} />
-                      <Row k="연금소득세" v={manM(r.pensionTax)} t={t} />
-                      {r.npTax > 0 || pubs.length ? <Row k="공적연금 소득세" v={manM(r.npTax)} t={t} /> : null}
-                      {r.health > 0 || r.healthDep ? <Row k="건강보험료(장기요양 포함)" v={r.healthDep ? '피부양자 0' : manM(r.health)} t={t} /> : null}
-                      <Row k="합계" v={manM(tax)} color={t.up} t={t} bold />
+                      <Row k="퇴직소득세" v={mm(r.retireTax)} t={t} />
+                      <Row k="연금소득세" v={mm(r.pensionTax)} t={t} />
+                      {r.npTax > 0 || pubs.length ? <Row k="공적연금 소득세" v={mm(r.npTax)} t={t} /> : null}
+                      {r.health > 0 || r.healthDep ? <Row k="건강보험료(장기요양 포함)" v={r.healthDep ? '피부양자 0' : mm(r.health)} t={t} /> : null}
+                      <Row k="합계" v={mm(tax)} color={t.up} t={t} bold />
                       <View style={[s.sep, { backgroundColor: t.line }]} />
-                      <Row k="총 인출 (계좌+연금)" v={manM(r.inc)} t={t} bold />
-                      <Row k="세후 실수령" v={manM(net)} color="#16a34a" t={t} bold />
-                      <Row k="오늘 돈 가치로" v={manM(net / r.infl)} color="#7c3aed" t={t} pv />
-                      {r.myUnmet + r.wifeUnmet > 100000 ? <Text style={[s.small, { color: t.up }]}>⚠️ 잔액이 모자라 {r.myUnmet > 100000 ? `본인 월 ${manM(r.myUnmet)}` : ''}{r.myUnmet > 100000 && r.wifeUnmet > 100000 ? ', ' : ''}{r.wifeUnmet > 100000 ? `${wt} 월 ${manM(r.wifeUnmet)}` : ''}을 못 꺼냈어요</Text> : null}
+                      <Row k="총 인출 (계좌+연금)" v={mm(r.inc)} t={t} bold />
+                      <Row k="세후 실수령" v={mm(net)} color="#16a34a" t={t} bold />
+                      <Row k="오늘 돈 가치로" v={mm(net / r.infl)} color="#7c3aed" t={t} pv />
+                      {r.myUnmet + r.wifeUnmet > 100000 ? <Text style={[s.small, { color: t.up }]}>⚠️ 잔액이 모자라 {r.myUnmet > 100000 ? `본인 ${perW} ${mm(r.myUnmet)}` : ''}{r.myUnmet > 100000 && r.wifeUnmet > 100000 ? ', ' : ''}{r.wifeUnmet > 100000 ? `${wt} ${perW} ${mm(r.wifeUnmet)}` : ''}을 못 꺼냈어요</Text> : null}
                       {dcSum > 0 ? <Text style={[s.small, { color: t.sub }]}>퇴직소득세는 계좌별 퇴직금 인출액 비율로 나눠 표시했어요.</Text> : null}
                     </View>
                   ) : null}
@@ -738,6 +763,8 @@ const s = StyleSheet.create({
   segBtn: { flex: 1, borderRadius: 8, paddingVertical: 8, alignItems: 'center' },
   segBtnSm: { borderRadius: 8, paddingVertical: 6, paddingHorizontal: 16, alignItems: 'center' },
   segText: { fontSize: 14, fontWeight: '700' },
+  arrow: { width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
+  arrowT: { fontSize: 20, fontWeight: '700', marginTop: -2 },
   pvBtn: { borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6 },
   pvText: { fontSize: 13, fontWeight: '700' },
   axis: { position: 'absolute', width: 34, marginLeft: -17, textAlign: 'center', fontSize: 11 },
@@ -764,7 +791,7 @@ const s = StyleSheet.create({
   dim: { flex: 1, backgroundColor: 'rgba(0,0,0,0.35)', justifyContent: 'center', padding: 28 },
   pop: { borderRadius: 18, padding: 20 },
   popTitle: { fontSize: 17, fontWeight: '700' },
-  popInput: { flex: 1, borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, fontSize: 20, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  popInput: { flex: 1, minWidth: 0, borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, fontSize: 20, fontWeight: '700', fontVariant: ['tabular-nums'] },
   help: { fontSize: 13, marginTop: 10, lineHeight: 19 },
   popBtn: { flex: 1, borderRadius: 12, paddingVertical: 13, alignItems: 'center' },
   owRow: { flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: StyleSheet.hairlineWidth, borderRadius: 10, padding: 10, marginTop: 6 },
