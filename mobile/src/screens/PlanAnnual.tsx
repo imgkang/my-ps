@@ -157,10 +157,12 @@ export default function PlanAnnual() {
       <Card>
         {view.hero ? (
           <>
-            <Text style={[s.label, { color: t.sub }]}>
-              {view.hero.year}년 말{view.hero.age != null ? ` (${view.hero.age}세)` : ''} {view.hero.projected ? '예상 ' : ''}평가액
-              {view.hero.wdPrev ? <Text style={{ color: '#f59e0b' }}>  🏁 인출 직전</Text> : null}
-            </Text>
+            <View style={s.heroHead}>
+              <Text style={[s.label, { color: t.sub, flexShrink: 1 }]}>
+                {view.hero.year}년 말{view.hero.age != null ? ` (${view.hero.age}세)` : ''} {view.hero.projected ? '예상 ' : ''}평가액
+              </Text>
+              {view.hero.wdPrev ? <Text style={[s.wdTag, { color: '#b45309', backgroundColor: '#fef3c7' }]} numberOfLines={1}>🏁 인출 직전</Text> : null}
+            </View>
             <Text style={[s.big, { color: t.text }]} adjustsFontSizeToFit numberOfLines={1}>{won(Math.round(view.hero.ev))}<Text style={[s.unit, { color: t.sub }]}> 원</Text></Text>
             <View style={s.chips}>
               <Text style={[s.chip, { color: t.text, backgroundColor: t.chip }]}>원금 {eok(view.hero.prin)}</Text>
@@ -171,12 +173,12 @@ export default function PlanAnnual() {
         ) : <Text style={[s.label, { color: t.sub }]}>계좌기록이나 적립 계획이 있으면 예상 평가액을 보여드려요.</Text>}
 
         <View style={[s.rateBox, { borderTopColor: t.line }]}>
-          <View style={{ flex: 1 }}>
-            <Text style={[s.small, { color: t.sub }]}>적립 끝</Text>
-            <Text style={[s.rateVal, { color: t.text }]}>{view.planEnd ? `${view.planEnd.year}년${view.planEnd.age != null ? ` (${view.planEnd.age}세)` : ''}` : '계획 없음'}</Text>
+          <View style={s.rateLine}>
+            <Text style={[s.small, { color: t.sub, flexShrink: 1 }]}>적립 끝</Text>
+            <Text style={[s.rateVal, { color: t.text }]} numberOfLines={1}>{view.planEnd ? `${view.planEnd.year}년${view.planEnd.age != null ? ` (${view.planEnd.age}세)` : ''}` : '계획 없음'}</Text>
           </View>
-          <View style={{ alignItems: 'flex-end' }}>
-            <Text style={[s.small, { color: t.sub }]}>적립하는 동안 수익률</Text>
+          <View style={[s.rateLine, { marginTop: 10 }]}>
+            <Text style={[s.small, { color: t.sub, flexShrink: 1 }]}>적립하는 동안 수익률</Text>
             <View style={[s.rateSeg, { backgroundColor: t.chip }]}>
               <Pressable onPress={() => { tap(); if (view.projRate.mode === 'xirr') saveRate({ projRateMode: 'input' }); else setRateEdit(String(view.projRate.input)); }}
                 style={[s.rateBtn, view.projRate.mode === 'input' && { backgroundColor: t.card }]}>
@@ -414,9 +416,12 @@ const s = StyleSheet.create({
   chip: { fontSize: 13, fontWeight: '700', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5, overflow: 'hidden' },
   small: { fontSize: 12.5 },
   note: { fontSize: 12.5, marginTop: 8, lineHeight: 18 },
-  rateBox: { flexDirection: 'row', alignItems: 'flex-end', gap: 10, marginTop: 14, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth },
-  rateVal: { fontSize: 15, fontWeight: '700', marginTop: 3 },
-  rateSeg: { flexDirection: 'row', borderRadius: 10, padding: 3, marginTop: 4 },
+  heroHead: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 },
+  wdTag: { fontSize: 12.5, fontWeight: '700', borderRadius: 6, paddingHorizontal: 7, paddingVertical: 2, overflow: 'hidden' },
+  rateBox: { marginTop: 14, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth },
+  rateLine: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+  rateVal: { fontSize: 15, fontWeight: '700' },
+  rateSeg: { flexDirection: 'row', borderRadius: 10, padding: 3 },
   rateBtn: { borderRadius: 8, paddingHorizontal: 10, paddingVertical: 6 },
   rateBtnText: { fontSize: 13.5, fontWeight: '700' },
   rateEditRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 10 },

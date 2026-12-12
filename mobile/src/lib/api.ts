@@ -1,6 +1,6 @@
 // 백엔드 API 클라이언트 — 앱은 서버가 계산한 결과만 받아 표시한다(계산식은 서버 전용).
 import { API_BASE } from './config';
-import { demoAnnual, demoBundle, demoDerived, demoDividends, demoEditCash, demoEditDeposit, demoEditPlan, demoMe, demoRecords, isDemo } from './demo';
+import { demoAnnual, demoBundle, demoDerived, demoDividends, demoEditCash, demoEditDeposit, demoEditPlan, demoEditWd, demoMe, demoWithdrawal, demoRecords, isDemo } from './demo';
 
 export class AuthError extends Error {}
 
@@ -98,6 +98,7 @@ function demoResponse(path: string): unknown {
   if (path === '/api/sync') return demoBundle;
   if (path.startsWith('/api/mypm/dividends')) return demoDividends(Number(new URLSearchParams(path.split('?')[1] || '').get('year')));
   if (path === '/api/mypm/annual') return demoAnnual();
+  if (path === '/api/mypm/withdrawal') return demoWithdrawal();
   if (path.startsWith('/api/mypm/records')) return demoRecords(new URLSearchParams(path.split('?')[1] || '').get('acc'));
   throw new Error('미리보기 모드에서는 쓸 수 없는 기능이에요');
 }
@@ -187,6 +188,48 @@ export type PlanEdit =
 export interface PlanEditResult { ok: boolean; version: number; ask?: { kind: 'past' | 'refresh' | 'deleteRecords'; count?: number; first?: string; last?: string }; added?: number }
 export interface IsaPreview { B: number; baseOnly: number; X: number; seg: number; rate: number; count: number; prinThis: number }
 
+// ── 계획 › 인출계획 (서버 계산 결과, /api/mypm/withdrawal) ──
+export interface WdAccState { anse: number; dcPrincipal: number; regular: number; total: number }
+export interface WdPeriod {
+  startYear: number; endYear: number; type: 'fixed' | 'nominal' | 'drain' | 'pct'; totalAmount: number; myAmount: number; wifeAmount: number;
+  wifeContrib: 'fixed' | 'topup' | 'ratio' | 'drain'; wifeRatio: number; pct: number; drainYear: number | null; wifeDrainYear: number | null; splitValType: 'pv' | 'nominal';
+  drain: { solved: boolean; capped: boolean; infeasible: boolean; myPub: number; wifePub: number; myPubFrom?: number; wifePubFrom?: number; housing: number; housingFrom?: number } | null;
+}
+export interface WdAccount { id: string; name: string; color: string; who: 'my' | 'wife'; dc: boolean; init: WdAccState; joinYear: number | null }
+export interface WdYearRow {
+  y: number; myAge: number | null; wifeAge: number | null; on: boolean;
+  w: Record<string, [number, number, number, number]>; // 원: [안세공, 퇴직소득(DC), 연금세 과세분, 연금소득세]
+  bal: Record<string, number> | null;                  // 연말 잔액(원)
+  myPub: number; wifePub: number; housing: number; priv: number; inc: number;
+  retireTax: number; pensionTax: number; npTax: number; health: number; healthDep: boolean;
+  target: number; shortfall: number; myUnmet: number; wifeUnmet: number; infl: number; // infl: 올해 대비 물가 배수(현재가치 환산용)
+}
+export interface WdMetrics {
+  totalWithdraw: number; totalTax: number; finalBalance: number; pvBalance: number; // 백만원
+  monthlyNetManwon: number; minMonthlyNetManwon: number; effectiveTaxRate: number;
+  depletedYear: number | null; depletedEarly: boolean; survivalAge: number | null; endAge: number;
+  gapFrom: number | null; gapTo: number | null; myDryYear: number | null; wifeDryYear: number | null;
+  tax: { avg: number; max: number; maxYear: number; firstYear: number; first: number } | null;            // 만원/월(현재가치)
+  health: { avg: number; max: number; maxYear: number; firstYear: number; first: number; depN: number } | null;
+}
+export interface WdIncome { who: 'my' | 'wife'; k: 'np' | 'gp' | 'sp'; label: string; monthlyManwon: number; mode: 'none' | 'delay' | 'early'; years: number; modes: string[]; startYear: number }
+export interface WdView {
+  dataVersion: number; ready: boolean; message?: string; currentYear: number;
+  hasWife: boolean; wifeTitle: string; myBirthYear: number; wifeBirthYear: number;
+  settings: { returnRate: number; inflation: number; endAge: number; pensionMode: 'include' | 'add'; minStartYear: number | null; maxYear: number };
+  periods: WdPeriod[]; incomes: WdIncome[]; housing: { monthlyManwon: number; startYear: number; startMonth: number } | null;
+  metrics: WdMetrics | null; shortfall: { maxMonthly: number | null; target: number } | null;
+  cons: { virtual: boolean; my: boolean; wife: boolean; myYear: number | null; wifeYear: number | null };
+  isaRouting: { year: number; fromName: string; destName: string; X: number }[];
+  startYear: number; accounts: WdAccount[]; rows: WdYearRow[];
+}
+export type WdPeriodInput = Pick<WdPeriod, 'startYear' | 'type' | 'totalAmount' | 'myAmount' | 'wifeAmount' | 'wifeContrib' | 'wifeRatio' | 'pct' | 'drainYear' | 'wifeDrainYear' | 'splitValType'>;
+export type WdEdit =
+  | { op: 'settings'; returnRate?: number; inflation?: number; endAge?: number; pensionMode?: 'include' | 'add' }
+  | { op: 'periods'; periods: WdPeriodInput[] }
+  | { op: 'income'; who: 'my' | 'wife'; k: string; monthlyManwon?: number; mode?: string; years?: number }
+  | { op: 'housing'; monthlyManwon: number };
+
 async function post<T>(path: string, token: string, body: unknown): Promise<T> {
   const res = await fetch(API_BASE + path, {
     method: 'POST',
@@ -227,6 +270,8 @@ export const api = {
   isaPreview: (t: string, plan: PlanInput & { id?: string }, isaTransfer: IsaTransferCfg) =>
     isDemo(t) ? Promise.resolve<IsaPreview>({ B: 150000000, baseOnly: 90000000, X: 150000000, seg: 3000000, rate: 6, count: 24, prinThis: 2400 })
       : post<IsaPreview>('/api/mypm/annual/isa-preview', t, { plan, isaTransfer }),
+  withdrawal: (t: string) => request<WdView>('/api/mypm/withdrawal', t),
+  editWd: (t: string, e: WdEdit) => (isDemo(t) ? Promise.resolve(demoEditWd(e)) : post<{ ok: true; version: number }>('/api/mypm/wdplan', t, e)),
   me: (t: string) => request<Me>('/api/auth/me', t),
   derived: (t: string) => request<Derived>('/api/derived', t),
   bundle: (t: string) => request<Bundle>('/api/sync', t),
