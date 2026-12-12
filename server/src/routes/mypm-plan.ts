@@ -15,28 +15,33 @@ import { requireAuth, userId } from '../auth.js';
 import { activeAccountIds } from '../compute/derived.js';
 import { mergeAutoSnapshots, type MonthlyRecord } from '../compute/records.js';
 import { AnnualCtx, computeAnnual, isaPreview, isIsaAcc, isWifeAcc, pendingPlanDeposits, type Plan } from '../compute/annual.js';
+import { normWdPlan } from '../compute/wdplan.js';
 import { getAccountSnapshots, getDerivedForUser, recomputeDerivedForUser } from '../derived-store.js';
 import { EditError, editMypm, genId } from './mypm-edit.js';
 
 const DC_ACC_IDS = new Set(['dc', 'wife_dc']);
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
-function mergedRecords(uid: number, mypm: any): MonthlyRecord[] {
+export function mergedRecords(uid: number, mypm: any): MonthlyRecord[] {
   const base: MonthlyRecord[] = (Array.isArray(mypm?.monthlyRecords) ? mypm.monthlyRecords : []).filter((r: any) => r && r.year && r.month);
   const after = String(mypm?.appSettings?.autoSnapAfter || '');
   return mergeAutoSnapshots(base, getAccountSnapshots(uid, 'mypm'), Array.isArray(mypm?.autoSnapDismissed) ? mypm.autoSnapDismissed : [], after);
 }
-function derivedInfo(uid: number) {
+export function derivedInfo(uid: number) {
   const d = getDerivedForUser(uid) || recomputeDerivedForUser(uid);
   const values: Record<string, number> = {};
   for (const [id, a] of Object.entries(d?.data?.accounts || {})) values[id] = Number((a as any).value) || 0;
   return { values, xirr: d?.data?.totals?.xirr ?? null };
 }
-function ctxFor(uid: number, mypm: any): AnnualCtx {
-  const { values, xirr } = derivedInfo(uid);
-  return new AnnualCtx(mypm, mergedRecords(uid, mypm), values, xirr);
+// 웹은 wdPlan 을 기본값과 합쳐 쓰므로(loadWdPlan) 계산에도 합친 값을 넘긴다 — 인출 시작에 따른 적립 마감이 웹과 같도록
+export function newCtx(uid: number, mypm: any, values: Record<string, number>, xirr: number | null): AnnualCtx {
+  return new AnnualCtx({ ...mypm, wdPlan: normWdPlan(mypm?.wdPlan, new Date().getFullYear()) }, mergedRecords(uid, mypm), values, xirr);
 }
-function readMypm(uid: number): { version: number; mypm: any } {
+export function ctxFor(uid: number, mypm: any): AnnualCtx {
+  const { values, xirr } = derivedInfo(uid);
+  return newCtx(uid, mypm, values, xirr);
+}
+export function readMypm(uid: number): { version: number; mypm: any } {
   const row = db.prepare('SELECT version, json FROM data_bundle WHERE user_id = ?').get(uid) as { version: number; json: string } | undefined;
   if (!row) return { version: 0, mypm: {} };
   try { return { version: row.version, mypm: JSON.parse(row.json)?.mypm || {} }; } catch { return { version: row.version, mypm: {} }; }
@@ -134,7 +139,7 @@ function removePlanTxns(m: any, planId: string, onShort: 'throw' | 'skip'): bool
   return true;
 }
 
-function ensureShape(m: any) {
+export function ensureShape(m: any) {
   m.annualPlan = m.annualPlan && typeof m.annualPlan === 'object' ? m.annualPlan : {};
   m.annualPlan.monthlyPlans = Array.isArray(m.annualPlan.monthlyPlans) ? m.annualPlan.monthlyPlans : [];
   m.deposits = m.deposits && typeof m.deposits === 'object' ? m.deposits : {};
@@ -188,7 +193,7 @@ export default async function mypmPlanRoutes(app: FastifyInstance) {
       const { version, result } = editMypm(uid, (m) => {
         ensureShape(m);
         const ap = m.annualPlan;
-        const ctx = () => new AnnualCtx(m, mergedRecords(uid, m), values, xirr);
+        const ctx = () => newCtx(uid, m, values, xirr);
 
         if (op === 'rate') {
           if (b.projRate != null) {

@@ -1,7 +1,7 @@
 // 미리보기 모드 — 개발 중(Expo Go·개발 서버)에만 켜지는 샘플 데이터 화면.
 //   정식 빌드(TestFlight·앱스토어)에서는 __DEV__ 가 false 라 버튼도, 샘플 응답도 모두 꺼진다.
 //   숫자는 화면 확인용으로 지어낸 값이며 서버 계산식과 무관하다(계산식은 서버 전용 원칙 유지).
-import type { AnnualView, Bundle, CashAdj, CashEdit, DepositEdit, Derived, DividendView, DivEntry, Holding, Me, PlanEdit, PlanEditResult, PlanItem, RecordsView, RecRow, Txn } from './api';
+import type { AnnualView, Bundle, CashAdj, CashEdit, DepositEdit, Derived, DividendView, DivEntry, Holding, Me, PlanEdit, PlanEditResult, PlanItem, RecordsView, RecRow, Txn, WdEdit, WdPeriod, WdView } from './api';
 
 export const DEMO_ENABLED = __DEV__;
 export const DEMO_TOKEN = '__mypm_demo__';
@@ -279,5 +279,82 @@ export function demoEditPlan(e: PlanEdit): PlanEditResult {
     endYear: ey, endMonth: em, endDay: ed, continueAfterWd: !!e.plan.continueAfterWd, annualJan1: !!e.plan.annualJan1, isaTransfer: e.plan.isaTransfer ?? null };
   if (e.op === 'update') { const p = demoPlans.find((x) => x.id === e.id); if (p) Object.assign(p, v); }
   else demoPlans.push({ ...v, id: `dp${Date.now()}`, color: PLAN_COLORS[demoPlans.length % 5], done: 0, left: v.monthlyAmt * 12, progress: 0, cut: null, isa: null, hasAutoTxns: false, fromWizard: false });
+  return { ok: true, version: 1 };
+}
+
+// 미리보기: 인출계획 샘플 — 단순 계산으로 지어낸 숫자(서버 계산식과 무관)
+const demoWd = {
+  returnRate: 4, inflation: 2.2, endAge: 95, pensionMode: 'include' as 'include' | 'add',
+  periods: [
+    { startYear: 2033, type: 'fixed', totalAmount: 400, myAmount: 300, wifeAmount: 100, wifeContrib: 'fixed', wifeRatio: 50, pct: 4, drainYear: null, wifeDrainYear: null, splitValType: 'pv' },
+    { startYear: 2045, type: 'fixed', totalAmount: 300, myAmount: 300, wifeAmount: 0, wifeContrib: 'ratio', wifeRatio: 40, pct: 4, drainYear: null, wifeDrainYear: null, splitValType: 'pv' },
+  ] as Omit<WdPeriod, 'endYear' | 'drain'>[],
+  np: 150,
+};
+export function demoWithdrawal(): WdView {
+  const cy = new Date().getFullYear();
+  const by = 1975, wby = 1978, end = by + demoWd.endAge;
+  const accs = [
+    { id: 'dc', name: 'DC 계좌', color: '#f59e0b', who: 'my' as const, dc: true, bal: 210e6 },
+    { id: 'pension1', name: '개인연금 1', color: '#3b82f6', who: 'my' as const, dc: false, bal: 160e6 },
+    { id: 'pension2', name: '개인연금 2', color: '#6366f1', who: 'my' as const, dc: false, bal: 90e6 },
+    { id: 'irp', name: 'IRP', color: '#0ea5e9', who: 'my' as const, dc: false, bal: 70e6 },
+    { id: 'wife_pension1', name: '배우자 개인연금 1', color: '#ec4899', who: 'wife' as const, dc: false, bal: 110e6 },
+  ];
+  const r = demoWd.returnRate / 100, inf = demoWd.inflation / 100;
+  const periods: WdPeriod[] = demoWd.periods.map((p, i, a) => ({ ...p, endYear: a[i + 1] ? a[i + 1].startYear - 1 : end, drain: null }));
+  const bal: Record<string, number> = Object.fromEntries(accs.map((a) => [a.id, a.bal]));
+  const rows: WdView['rows'] = [];
+  for (let y = 2033; y <= end; y++) {
+    const p = [...periods].reverse().find((x) => y >= x.startYear) ?? periods[0];
+    const infl = Math.pow(1 + inf, y - cy);
+    const myPub = y >= 2040 ? demoWd.np * 12e4 * Math.pow(1 + inf, y - 2040) : 0;
+    const wifePub = y >= 2043 ? 80 * 12e4 * Math.pow(1 + inf, y - 2043) : 0;
+    const wifeShare = p.wifeContrib === 'ratio' ? p.wifeRatio / 100 : p.wifeAmount / Math.max(1, p.totalAmount);
+    let needMy = Math.max(0, p.totalAmount * 12e4 * infl * (1 - wifeShare) - myPub);
+    let needWife = Math.max(0, p.totalAmount * 12e4 * infl * wifeShare - wifePub);
+    const w: WdView['rows'][number]['w'] = {};
+    for (const a of accs) {
+      const need = a.who === 'my' ? needMy : needWife;
+      const out = Math.min(bal[a.id], need);
+      if (a.who === 'my') needMy -= out; else needWife -= out;
+      bal[a.id] = Math.max(0, (bal[a.id] - out) * (1 + r));
+      const tax = out * (a.dc ? 0.042 : 0.055);
+      w[a.id] = a.dc ? [0, Math.round(out), 0, 0] : [Math.round(out * 0.2), 0, Math.round(out * 0.8), Math.round(tax)];
+    }
+    const priv = Object.values(w).reduce((s, v) => s + v[0] + v[1] + v[2], 0);
+    const pTax = Object.values(w).reduce((s, v) => s + v[3], 0);
+    rows.push({ y, myAge: y - by, wifeAge: y - wby, on: true, w, bal: Object.fromEntries(accs.map((a) => [a.id, Math.round(bal[a.id])])),
+      myPub: Math.round(myPub), wifePub: Math.round(wifePub), housing: 0, priv, inc: priv + Math.round(myPub + wifePub),
+      retireTax: Math.round((w.dc?.[1] || 0) * 0.042), pensionTax: pTax, npTax: Math.round((myPub + wifePub) * 0.02), health: Math.round(1.6e6 * infl), healthDep: false,
+      target: Math.round(p.totalAmount * 12e4 * infl), shortfall: 0, myUnmet: Math.round(needMy), wifeUnmet: Math.round(needWife), infl });
+  }
+  const last = rows[rows.length - 1];
+  const fin = Object.values(last.bal || {}).reduce((a, b) => a + b, 0);
+  return {
+    dataVersion: 1, ready: true, currentYear: cy, hasWife: true, wifeTitle: '아내', myBirthYear: by, wifeBirthYear: wby,
+    settings: { returnRate: demoWd.returnRate, inflation: demoWd.inflation, endAge: demoWd.endAge, pensionMode: demoWd.pensionMode, minStartYear: 2030, maxYear: end },
+    periods,
+    incomes: [{ who: 'my', k: 'np', label: '국민연금', monthlyManwon: demoWd.np, mode: 'none', years: 0, modes: ['none', 'delay', 'early'], startYear: 2040 },
+      { who: 'wife', k: 'np', label: '국민연금', monthlyManwon: 80, mode: 'early', years: 1, modes: ['none', 'delay', 'early'], startYear: 2043 }],
+    housing: null,
+    metrics: { totalWithdraw: 0, totalTax: 0, finalBalance: Math.round(fin / 1e6), pvBalance: Math.round(fin / last.infl / 1e6), monthlyNetManwon: 352, minMonthlyNetManwon: 318,
+      effectiveTaxRate: 6.8, depletedYear: null, depletedEarly: false, survivalAge: 100, endAge: demoWd.endAge, gapFrom: null, gapTo: null, myDryYear: null, wifeDryYear: null,
+      tax: { avg: 18.4, max: 26.1, maxYear: 2041, firstYear: 2033, first: 14.2 }, health: { avg: 13.3, max: 13.3, maxYear: 2033, firstYear: 2033, first: 13.3, depN: 0 } },
+    shortfall: null, cons: { virtual: false, my: false, wife: false, myYear: null, wifeYear: null }, isaRouting: [],
+    startYear: 2033,
+    accounts: accs.map((a) => ({ id: a.id, name: a.name, color: a.color, who: a.who, dc: a.dc, joinYear: null,
+      init: { anse: a.dc ? 0 : a.bal * 0.2, dcPrincipal: a.dc ? a.bal : 0, regular: a.dc ? 0 : a.bal * 0.8, total: a.bal } })),
+    rows,
+  };
+}
+export function demoEditWd(e: WdEdit): { ok: true; version: number } {
+  if (e.op === 'settings') {
+    if (e.returnRate != null) demoWd.returnRate = e.returnRate;
+    if (e.inflation != null) demoWd.inflation = e.inflation;
+    if (e.endAge != null) demoWd.endAge = e.endAge;
+    if (e.pensionMode) demoWd.pensionMode = e.pensionMode;
+  } else if (e.op === 'periods') demoWd.periods = e.periods.map((p) => ({ ...p }));
+  else if (e.op === 'income' && e.monthlyManwon != null && e.who === 'my') demoWd.np = e.monthlyManwon;
   return { ok: true, version: 1 };
 }
