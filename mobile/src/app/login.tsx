@@ -3,6 +3,8 @@ import { useState } from 'react';
 import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
+import * as WebBrowser from 'expo-web-browser';
+import { API_BASE } from '@/lib/config';
 import { useAuth } from '@/lib/auth';
 import { useTheme } from '@/lib/theme';
 
@@ -43,6 +45,7 @@ export default function Login() {
         </Pressable>
         <Text style={[s.err, { color: t.up }]}>{err ?? ''}</Text>
         <Text style={[s.note, { color: t.sub }]}>웹(mypm.growpension.com)과 같은 계정·데이터를 사용합니다.</Text>
+        <Text style={[s.link, { color: t.sub }]} onPress={() => WebBrowser.openBrowserAsync(`${API_BASE}/privacy.html`)}>개인정보처리방침</Text>
       </View>
     </SafeAreaView>
   );
@@ -59,4 +62,5 @@ const s = StyleSheet.create({
   btnText: { fontSize: 17, fontWeight: '600' },
   err: { fontSize: 14, textAlign: 'center', minHeight: 20 },
   note: { fontSize: 13, textAlign: 'center' },
+  link: { fontSize: 13, textAlign: 'center', textDecorationLine: 'underline', paddingVertical: 4 },
 });
