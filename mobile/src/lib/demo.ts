@@ -1,7 +1,7 @@
 // 미리보기 모드 — 개발 중(Expo Go·개발 서버)에만 켜지는 샘플 데이터 화면.
 //   정식 빌드(TestFlight·앱스토어)에서는 __DEV__ 가 false 라 버튼도, 샘플 응답도 모두 꺼진다.
 //   숫자는 화면 확인용으로 지어낸 값이며 서버 계산식과 무관하다(계산식은 서버 전용 원칙 유지).
-import type { Bundle, DepositEdit, Derived, Holding, Me, RecordsView, RecRow, Txn } from './api';
+import type { Bundle, DepositEdit, Derived, DividendView, DivEntry, Holding, Me, RecordsView, RecRow, Txn } from './api';
 
 export const DEMO_ENABLED = __DEV__;
 export const DEMO_TOKEN = '__mypm_demo__';
@@ -95,4 +95,44 @@ export function demoRecords(acc: string | null): RecordsView {
     return { ...r, profit, rate: prev && profit != null && prev.v > 0 ? (profit / prev.v) * 100 : null };
   });
   return { dataVersion: 1, accIds, records: rows.filter((r) => r.v || r.p), years };
+}
+
+// 미리보기: 배당 샘플(월배당 ETF 2종 + 분기 1종). 올해 남은 달은 '예상'으로 표시
+export function demoDividends(year: number): DividendView {
+  const now = new Date();
+  const y = year || now.getFullYear();
+  const items = [
+    { code: '458730', name: 'TIGER 미국배당다우존스', per: 3000 * 62, acc: 'pension1', months: [1,2,3,4,5,6,7,8,9,10,11,12] },
+    { code: '360750', name: 'TIGER 미국S&P500', per: 2800 * 75, acc: 'irp', months: [1, 4, 7, 10] },
+    { code: '305080', name: 'TIGER 미국채10년선물', per: 4000 * 31, acc: 'dc', months: [1,2,3,4,5,6,7,8,9,10,11,12] },
+  ];
+  const growth = 1 + (y - 2024) * 0.06;
+  const entries: DivEntry[] = [];
+  for (const it of items) for (const m of it.months) {
+    const auto = y > now.getFullYear() || (y === now.getFullYear() && m > now.getMonth());
+    const amt = Math.round(it.per * growth);
+    entries.push({ month: m, day: 15, code: it.code, name: it.name, amt, perAcc: { [it.acc]: amt }, auto, ...(auto ? {} : { recId: `${y}${m}${it.code}` }) });
+  }
+  const months = Array.from({ length: 12 }, (_, i) => ({ month: i + 1, actual: 0, estimated: 0 }));
+  const st = new Map<string, { code: string; name: string; amt: number; estimated: number }>();
+  const ac = new Map<string, { accId: string; amt: number; estimated: number }>();
+  for (const e of entries) {
+    const m = months[e.month - 1]; if (e.auto) m.estimated += e.amt; else m.actual += e.amt;
+    const s = st.get(e.code) || { code: e.code, name: e.name, amt: 0, estimated: 0 }; s.amt += e.amt; if (e.auto) s.estimated += e.amt; st.set(e.code, s);
+    const a0 = Object.keys(e.perAcc)[0]; const a = ac.get(a0) || { accId: a0, amt: 0, estimated: 0 }; a.amt += e.amt; if (e.auto) a.estimated += e.amt; ac.set(a0, a);
+  }
+  const actual = months.reduce((s, m) => s + m.actual, 0), estimated = months.reduce((s, m) => s + m.estimated, 0);
+  const recs = new Map<number, DividendView['records'][number]>();
+  for (const e of entries.filter((x) => !x.auto)) {
+    const r = recs.get(e.month) || { id: `r${y}${e.month}`, date: `${y}-${String(e.month).padStart(2, '0')}-15`, total: 0, misc: false, items: [] };
+    r.total += e.amt; r.items.push({ code: e.code, name: e.name, amt: e.amt }); recs.set(e.month, r);
+  }
+  return {
+    dataVersion: 1, year: y,
+    years: [2024, 2025, 2026].filter((x) => x <= now.getFullYear()).map((x) => ({ year: x, total: Math.round((items.reduce((s, it) => s + it.per * it.months.length, 0)) * (1 + (x - 2024) * 0.06)) })),
+    total: actual + estimated, actual, estimated, months, entries,
+    byStock: [...st.values()].sort((a, b) => b.amt - a.amt), byAccount: [...ac.values()].sort((a, b) => b.amt - a.amt),
+    yoc: { rate: ((actual + estimated) / 200000000) * 100, principal: 200000000 },
+    records: [...recs.values()].sort((a, b) => (a.date < b.date ? 1 : -1)),
+  };
 }

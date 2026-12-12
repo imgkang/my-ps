@@ -1,6 +1,6 @@
 // 백엔드 API 클라이언트 — 앱은 서버가 계산한 결과만 받아 표시한다(계산식은 서버 전용).
 import { API_BASE } from './config';
-import { demoBundle, demoDerived, demoEditDeposit, demoMe, demoRecords, isDemo } from './demo';
+import { demoBundle, demoDerived, demoDividends, demoEditDeposit, demoMe, demoRecords, isDemo } from './demo';
 
 export class AuthError extends Error {}
 
@@ -46,6 +46,19 @@ export interface RecRow {
   v: number; p: number; profit: number | null; rate: number | null; accounts: Record<string, number>;
 }
 export interface RecordsView { dataVersion: number; accIds: string[]; records: RecRow[]; years: RecRow[] }
+// 배당기록(서버 계산): 실제 + ETF 분배금 자료로 추정한 자동 배당(auto)
+export interface DivEntry { month: number; day: number | null; code: string; name: string; amt: number; perAcc: Record<string, number>; auto: boolean; recId?: string }
+export interface DividendView {
+  dataVersion: number; year: number;
+  years: { year: number; total: number }[];
+  total: number; actual: number; estimated: number;
+  months: { month: number; actual: number; estimated: number }[];
+  entries: DivEntry[];
+  byStock: { code: string; name: string; amt: number; estimated: number }[];
+  byAccount: { accId: string; amt: number; estimated: number }[];
+  yoc: { rate: number; principal: number } | null;
+  records: { id: string; date: string; total: number; misc: boolean; items: { code: string; name: string; amt: number }[] }[];
+}
 export interface Me { id: number; email: string; name?: string | null }
 
 async function request<T>(path: string, token: string): Promise<T> {
@@ -60,6 +73,7 @@ function demoResponse(path: string): unknown {
   if (path === '/api/auth/me') return demoMe;
   if (path === '/api/derived') return demoDerived;
   if (path === '/api/sync') return demoBundle;
+  if (path.startsWith('/api/mypm/dividends')) return demoDividends(Number(new URLSearchParams(path.split('?')[1] || '').get('year')));
   if (path.startsWith('/api/mypm/records')) return demoRecords(new URLSearchParams(path.split('?')[1] || '').get('acc'));
   throw new Error('미리보기 모드에서는 쓸 수 없는 기능이에요');
 }
@@ -96,6 +110,7 @@ export const api = {
   me: (t: string) => request<Me>('/api/auth/me', t),
   derived: (t: string) => request<Derived>('/api/derived', t),
   bundle: (t: string) => request<Bundle>('/api/sync', t),
+  dividends: (t: string, year: number) => request<DividendView>(`/api/mypm/dividends?year=${year}`, t),
   records: (t: string, acc?: string | null) => request<RecordsView>('/api/mypm/records' + (acc ? `?acc=${encodeURIComponent(acc)}` : ''), t),
   // 계정 삭제 — 서버의 계정과 모든 데이터를 영구 삭제
   deleteAccount: async (t: string): Promise<void> => {
