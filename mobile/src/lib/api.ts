@@ -1,6 +1,6 @@
 // 백엔드 API 클라이언트 — 앱은 서버가 계산한 결과만 받아 표시한다(계산식은 서버 전용).
 import { API_BASE } from './config';
-import { demoBundle, demoDerived, demoDividends, demoEditCash, demoEditDeposit, demoMe, demoRecords, isDemo } from './demo';
+import { demoAnnual, demoBundle, demoDerived, demoDividends, demoEditCash, demoEditDeposit, demoEditPlan, demoMe, demoRecords, isDemo } from './demo';
 
 export class AuthError extends Error {}
 
@@ -97,6 +97,7 @@ function demoResponse(path: string): unknown {
   if (path === '/api/derived') return demoDerived;
   if (path === '/api/sync') return demoBundle;
   if (path.startsWith('/api/mypm/dividends')) return demoDividends(Number(new URLSearchParams(path.split('?')[1] || '').get('year')));
+  if (path === '/api/mypm/annual') return demoAnnual();
   if (path.startsWith('/api/mypm/records')) return demoRecords(new URLSearchParams(path.split('?')[1] || '').get('acc'));
   throw new Error('미리보기 모드에서는 쓸 수 없는 기능이에요');
 }
@@ -143,6 +144,49 @@ export type CashEdit =
   | { op: 'set'; accId: string; date: string; balance: number; note?: string };
 export interface StockHit { code: string; name: string }
 
+// ── 계획 › 연간 (서버 계산 결과, /api/mypm/annual) ──
+export interface IsaTransferCfg { on?: boolean; toAccId?: string; maturity?: string; mode?: 'all' | 'keep' | 'fixed'; amt?: number; seg?: number | null }
+export interface AnnualCell { ev: number | null; prin: number; anse: number; segong: number; retire: number; yearly: number | null; cum: number | null; planRem?: number }
+export interface AnnualRow { id: string; name?: string; kind: 'dc' | 'isa' | 'pen' | 'group'; who: 'my' | 'wife'; cells: AnnualCell[] }
+export interface AnnualTotal {
+  ev: number | null; prin: number; prinInc: number | null; planRem: number; anse: number; segong: number;
+  profit: number | null; rate: number | null; cumProfit: number | null; cumRate: number | null; inc: number | null;
+}
+export interface PlanItem {
+  id: string; accId: string; color: string; frequency: 'monthly' | 'annual'; monthlyAmt: number; monthlyAnse: number;
+  startYear: number; startMonth: number; startDay: number; endYear: number; endMonth: number; endDay: number;
+  continueAfterWd: boolean; annualJan1: boolean; isaTransfer?: IsaTransferCfg | null;
+  done: number; left: number; progress: number; cut: { ok: boolean; text: string } | null; isa: string | null; hasAutoTxns: boolean; fromWizard: boolean;
+}
+export interface AnnualView {
+  dataVersion: number; currentYear: number; lastRecYear: number; years: number[];
+  projRate: { pct: number; mode: 'input' | 'xirr'; input: number; xirr: { pct: number; years: number; from: string; ok: boolean } | null };
+  planEnd: { year: number; age: number | null } | null;
+  wdStartYear: number | null; myRetireYear: number | null; birthYear: number | null;
+  hero: { year: number; age: number | null; ev: number; prin: number; projected: boolean; wdPrev: boolean; curYearEv: number | null } | null;
+  chart: { ev: (number | null)[]; prin: number[]; rate: (number | null)[] }; // ev 원, prin 백만원, rate %
+  rows: AnnualRow[]; // 셀 금액: ev 는 원, 나머지는 백만원
+  totals: AnnualTotal[];
+  plans: {
+    list: PlanItem[]; accOrder: string[];
+    retire: { who: 'my' | 'wife'; accId: string; text: string; totalDep: number }[];
+    summary: { perMonth: number; perYear: number; thisYear: number; total: number; anseTot: number; dcTot: number; firstYear: number | null; endYear: number | null;
+      years: number[]; byAcc: Record<string, number[]>; wdCut: number | null; cutNote: boolean }; // 금액 만원
+  };
+}
+export interface PlanInput {
+  accId: string; frequency: 'monthly' | 'annual'; monthlyAmt: number; monthlyAnse?: number; start: string; end: string;
+  continueAfterWd?: boolean; annualJan1?: boolean; isaTransfer?: IsaTransferCfg | null;
+}
+// 적립계획 편집 — 확인이 필요하면 저장하지 않고 ask 를 돌려준다(past: 지난 입금기록 추가 / refresh: 이 계획의 기존 입금기록 / deleteRecords)
+export type PlanEdit =
+  | { op: 'add'; plan: PlanInput; past?: 'ask' | 'add' | 'skip' }
+  | { op: 'update'; id: string; plan: PlanInput; past?: 'ask' | 'add' | 'skip'; refresh?: 'ask' | 'keep' | 'redo' }
+  | { op: 'delete'; id: string; withRecords?: 'ask' | boolean }
+  | { op: 'rate'; projRate?: number; projRateMode?: 'input' | 'xirr' };
+export interface PlanEditResult { ok: boolean; version: number; ask?: { kind: 'past' | 'refresh' | 'deleteRecords'; count?: number; first?: string; last?: string }; added?: number }
+export interface IsaPreview { B: number; baseOnly: number; X: number; seg: number; rate: number; count: number; prinThis: number }
+
 async function post<T>(path: string, token: string, body: unknown): Promise<T> {
   const res = await fetch(API_BASE + path, {
     method: 'POST',
@@ -178,6 +222,11 @@ export const api = {
   },
   editDeposit: (t: string, e: DepositEdit) =>
     isDemo(t) ? Promise.resolve(demoEditDeposit(e)) : post<{ ok: true; version: number }>('/api/mypm/deposits', t, e),
+  annual: (t: string) => request<AnnualView>('/api/mypm/annual', t),
+  editPlan: (t: string, e: PlanEdit) => (isDemo(t) ? Promise.resolve(demoEditPlan(e)) : post<PlanEditResult>('/api/mypm/plan', t, e)),
+  isaPreview: (t: string, plan: PlanInput & { id?: string }, isaTransfer: IsaTransferCfg) =>
+    isDemo(t) ? Promise.resolve<IsaPreview>({ B: 150000000, baseOnly: 90000000, X: 150000000, seg: 3000000, rate: 6, count: 24, prinThis: 2400 })
+      : post<IsaPreview>('/api/mypm/annual/isa-preview', t, { plan, isaTransfer }),
   me: (t: string) => request<Me>('/api/auth/me', t),
   derived: (t: string) => request<Derived>('/api/derived', t),
   bundle: (t: string) => request<Bundle>('/api/sync', t),
