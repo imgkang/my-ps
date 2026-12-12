@@ -82,8 +82,8 @@ type HSync = {
   x: number; driver: string | null; refs: Map<string, ScrollViewInstance | null>; w: Map<string, number>;
   timer: ReturnType<typeof setTimeout> | null; lock: (on: boolean) => void; settle: (i: number) => void;
 };
-const COL_W = 62, HEAD_H = 28;
-function YearTable({ id, sync, ys, selY, onPick, lines, t, labelW = 58, fxKey, onFx }: {
+const COL_W = 70, HEAD_H = 28;
+function YearTable({ id, sync, ys, selY, onPick, lines, t, labelW = 64, fxKey, onFx }: {
   id: string; sync: HSync; ys: number[]; selY: number; onPick: (y: number) => void; lines: YtLine[]; t: Theme;
   labelW?: number; fxKey?: string | null; onFx?: (k: string) => void;
 }) {
@@ -108,7 +108,7 @@ function YearTable({ id, sync, ys, selY, onPick, lines, t, labelW = 58, fxKey, o
         <View style={[s.tcell0, { height: HEAD_H, backgroundColor: t.chip }]}><Text style={[s.th, { color: t.sub }]}>만원</Text></View>
         {lines.map((ln, i) => (
           <Pressable key={ln.label + i} disabled={!ln.fk || !onFx} onPress={() => ln.fk && onFx?.(ln.fk)} style={[s.tcell0, { height: lineH(ln) }, border(ln)]}>
-            <Text style={[s.td, { color: ln.fk && fxKey === ln.fk ? t.down : ln.bold ? t.text : t.sub, fontWeight: ln.bold ? '800' : '400' }]} numberOfLines={2}>{ln.label}{ln.fk && onFx ? ' ⓘ' : ''}</Text>
+            <Text style={[s.td, { color: ln.fk && fxKey === ln.fk ? t.down : ln.bold ? t.text : t.sub, fontWeight: ln.bold ? '800' : '400' }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>{ln.label}{ln.fk && onFx ? ' ⓘ' : ''}</Text>
           </Pressable>
         ))}
       </View>
@@ -131,8 +131,8 @@ function YearTable({ id, sync, ys, selY, onPick, lines, t, labelW = 58, fxKey, o
             <View key={ln.label + i} style={[{ flexDirection: 'row', height: lineH(ln) }, border(ln)]}>
               {ln.cells.map((c, j) => (
                 <View key={j} style={[s.tcell, ys[j] === selY && { backgroundColor: hi }]}>
-                  <Text style={[s.td, { color: c.topColor ?? t.text, textAlign: 'right', fontWeight: ln.bold ? '800' : '500' }]} numberOfLines={1}>{c.top ?? ''}</Text>
-                  {c.bot ? <Text style={[s.tdS, { color: c.botColor ?? '#7c3aed', textAlign: 'right' }]} numberOfLines={1}>{c.bot}</Text> : null}
+                  <Text style={[s.td, { color: c.topColor ?? t.text, textAlign: 'right', fontWeight: ln.bold ? '800' : '500' }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>{c.top ?? ''}</Text>
+                  {c.bot ? <Text style={[s.tdS, { color: c.botColor ?? '#7c3aed', textAlign: 'right' }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>{c.bot}</Text> : null}
                 </View>
               ))}
             </View>
@@ -363,7 +363,7 @@ export default function PlanWithdraw() {
   useEffect(() => {
     const i = rows.findIndex((x) => x.y === fxYear);
     if (i < 0) return;
-    const vw = hsync.w.get('sum') ?? Math.min(Dimensions.get('window').width, 640) - 32 - 32 - 58;   // 표에서 연도 칸이 보이는 폭
+    const vw = hsync.w.get('sum') ?? Math.min(Dimensions.get('window').width, 640) - 32 - 32 - 64;   // 표에서 연도 칸이 보이는 폭
     const x = Math.max(0, Math.min(i * COL_W - (vw - COL_W) / 2, rows.length * COL_W - vw));
     hsync.x = x;
     hsync.refs.forEach((r) => r?.scrollTo({ x, animated: false }));
@@ -771,6 +771,7 @@ export default function PlanWithdraw() {
                 <Card>
                   <Text style={[s.dSec, { color: t.text, marginTop: 0 }]}>한눈에</Text>
                   <YearTable id="sum" sync={hsync} ys={years} selY={r.y} onPick={pickY} t={t} lines={[
+                    { label: view.hasWife ? '내 나이' : '나이', cells: win.map((rr) => ({ top: rr.myAge != null ? `${rr.myAge}세` : '–', topColor: t.sub })) },
                     { label: '총 인출', cells: win.map((rr) => ({ top: sm(mm(rr.inc)) })) },
                     { label: '세금', cells: win.map((rr) => { const x = taxOf(rr); return { top: x > 0 ? `−${sm(mm(x))}` : '–', topColor: x > 0 ? t.up : t.sub }; }) },
                     { label: '세후', bold: true, strong: true, cells: win.map((rr) => ({ top: sm(mm(rr.inc - taxOf(rr))), topColor: '#16a34a' })) },
@@ -794,14 +795,14 @@ export default function PlanWithdraw() {
                     if (win.some((rr) => rtOf(rr) + (rr.w[a.id]?.[3] ?? 0) > 0)) lines.push({ label: '세금', cells: win.map((rr) => { const x = rtOf(rr) + (rr.w[a.id]?.[3] ?? 0); return { top: x > 0 ? `−${sm(mm(x))}` : '–', topColor: x > 0 ? t.up : t.sub }; }) });
                     if (parts.length > 1) lines.push({ label: '합계', bold: true, strong: true, cells: win.map((rr) => { const w = rr.w[a.id]; const o = w ? w[0] + w[1] + w[2] : 0; return { top: o > 0 ? sm(mm(o)) : '–', topColor: o > 0 ? t.text : t.sub, bot: sm(fmtMan(rr.bal?.[a.id] ?? 0)) }; }) });
                     return (
-                      <View key={a.id} style={[s.accBox, { backgroundColor: t.chip }]}>
+                      <View key={a.id} style={s.accBox}>
                         <Pressable disabled={!f} onPress={() => { tap(); setFxOpen(on ? null : `acc:${a.id}`); }} style={[s.kv, { marginBottom: 2 }]}>
                           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 }}>
                             <View style={[s.dot, { backgroundColor: a.color }]} />
                             <Text style={[s.accTitle, { color: t.text }]} numberOfLines={1}>{a.name}{f ? ' ⓘ' : ''}</Text>
                           </View>
                         </Pressable>
-                        {on ? <FxBox f={f!} t={t} card /> : null}
+                        {on ? <FxBox f={f!} t={t} /> : null}
                         <YearTable id={`acc:${a.id}`} sync={hsync} ys={years} selY={r.y} onPick={pickY} lines={lines} t={t} />
                       </View>
                     );
@@ -811,7 +812,7 @@ export default function PlanWithdraw() {
                   {pubLines.length ? (
                     <>
                       <Text style={[s.dSec, { color: t.text }]}>연금 수입</Text>
-                      <YearTable id="pub" sync={hsync} ys={years} selY={r.y} onPick={pickY} t={t} labelW={62} lines={pubLines}
+                      <YearTable id="pub" sync={hsync} ys={years} selY={r.y} onPick={pickY} t={t} lines={pubLines}
                         fxKey={fxOpen} onFx={(k) => { tap(); setFxOpen(fxOpen === k ? null : k); }} />
                       {fxOpen && pubLines.some((x) => x.fk === fxOpen) && fxOf(fxOpen) ? <FxBox f={fxOf(fxOpen)!} t={t} /> : null}
                     </>
@@ -910,7 +911,7 @@ const s = StyleSheet.create({
   v: { fontSize: 14, fontWeight: '700', fontVariant: ['tabular-nums'] },
   dot: { width: 9, height: 9, borderRadius: 5 },
   sep: { height: StyleSheet.hairlineWidth, marginVertical: 2 },
-  accBox: { borderRadius: 10, padding: 10, gap: 4, marginTop: 4 },
+  accBox: { gap: 4, marginTop: 8 },   // 표 폭·왼쪽 위치를 한눈에 표와 같게 (세로줄 정렬)
   accTitle: { fontSize: 14, fontWeight: '700', flexShrink: 1 },
   tb: { borderRadius: 8, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
   th: { fontSize: 11.5, fontWeight: '700' },
