@@ -1,0 +1,56 @@
+// 공통 UI 조각 — 카드, 숫자 줄, 상태 표시
+import { ActivityIndicator, Pressable, StyleSheet, Text, View, type ViewStyle } from 'react-native';
+import { useTheme } from '@/lib/theme';
+import type { ReactNode } from 'react';
+
+export function Card({ children, style }: { children: ReactNode; style?: ViewStyle }) {
+  const t = useTheme();
+  return <View style={[s.card, { backgroundColor: t.card, borderColor: t.line }, style]}>{children}</View>;
+}
+
+export function SectionTitle({ children, right }: { children: ReactNode; right?: ReactNode }) {
+  const t = useTheme();
+  return (
+    <View style={s.secRow}>
+      <Text style={[s.sec, { color: t.text }]}>{children}</Text>
+      {right}
+    </View>
+  );
+}
+
+export function Chip({ label, tone }: { label: string; tone?: 'accent' | 'plain' }) {
+  const t = useTheme();
+  const accent = tone === 'accent';
+  return (
+    <View style={[s.chip, { backgroundColor: accent ? t.accentSoft : t.chip }]}>
+      <Text style={[s.chipText, { color: accent ? t.accent : t.sub }]}>{label}</Text>
+    </View>
+  );
+}
+
+export function Centered({ loading, message, action, onAction }: { loading?: boolean; message?: string; action?: string; onAction?: () => void }) {
+  const t = useTheme();
+  return (
+    <View style={[s.center, { backgroundColor: t.bg }]}>
+      {loading ? <ActivityIndicator color={t.accent} /> : null}
+      {message ? <Text style={[s.msg, { color: t.sub }]}>{message}</Text> : null}
+      {action && onAction ? (
+        <Pressable onPress={onAction} style={({ pressed }) => [s.btn, { backgroundColor: t.accent, opacity: pressed ? 0.8 : 1 }]}>
+          <Text style={s.btnText}>{action}</Text>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
+const s = StyleSheet.create({
+  card: { borderRadius: 18, padding: 18, borderWidth: StyleSheet.hairlineWidth, marginHorizontal: 16, marginBottom: 12 },
+  secRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginHorizontal: 20, marginTop: 14, marginBottom: 8 },
+  sec: { fontSize: 17, fontWeight: '700' },
+  chip: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5 },
+  chipText: { fontSize: 13, fontWeight: '600' },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 14 },
+  msg: { fontSize: 15, textAlign: 'center', lineHeight: 22 },
+  btn: { borderRadius: 12, paddingHorizontal: 22, paddingVertical: 12 },
+  btnText: { color: '#fff', fontSize: 16, fontWeight: '700' },
+});

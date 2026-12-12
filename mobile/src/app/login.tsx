@@ -1,0 +1,62 @@
+// 로그인 화면 — 구글 계정으로 로그인 (웹앱과 같은 계정·데이터)
+import { useState } from 'react';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import * as Haptics from 'expo-haptics';
+import { useAuth } from '@/lib/auth';
+import { useTheme } from '@/lib/theme';
+
+export default function Login() {
+  const t = useTheme();
+  const { signIn } = useAuth();
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  const onPress = async () => {
+    setBusy(true);
+    setErr(null);
+    Haptics.selectionAsync().catch(() => {});
+    try {
+      const e = await signIn();
+      if (e) setErr(e);
+    } catch {
+      setErr('네트워크 오류 — 잠시 후 다시 시도해 주세요');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <SafeAreaView style={[s.wrap, { backgroundColor: t.bg }]}>
+      <View style={s.hero}>
+        <Text style={s.logo}>🌱</Text>
+        <Text style={[s.title, { color: t.text }]}>MyPM</Text>
+        <Text style={[s.sub, { color: t.sub }]}>연금 계좌를 한눈에, 은퇴까지 차근차근</Text>
+      </View>
+      <View style={s.bottom}>
+        <Pressable
+          onPress={onPress}
+          disabled={busy}
+          style={({ pressed }) => [s.btn, { backgroundColor: t.card, borderColor: t.line, opacity: pressed || busy ? 0.7 : 1 }]}
+        >
+          {busy ? <ActivityIndicator color={t.accent} /> : <Text style={[s.btnText, { color: t.text }]}>Google 계정으로 로그인</Text>}
+        </Pressable>
+        <Text style={[s.err, { color: t.up }]}>{err ?? ''}</Text>
+        <Text style={[s.note, { color: t.sub }]}>웹(mypm.growpension.com)과 같은 계정·데이터를 사용합니다.</Text>
+      </View>
+    </SafeAreaView>
+  );
+}
+
+const s = StyleSheet.create({
+  wrap: { flex: 1, justifyContent: 'space-between' },
+  hero: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8 },
+  logo: { fontSize: 64 },
+  title: { fontSize: 34, fontWeight: '800', letterSpacing: -0.5 },
+  sub: { fontSize: 16 },
+  bottom: { paddingHorizontal: 24, paddingBottom: 24, gap: 10 },
+  btn: { height: 54, borderRadius: 14, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  btnText: { fontSize: 17, fontWeight: '600' },
+  err: { fontSize: 14, textAlign: 'center', minHeight: 20 },
+  note: { fontSize: 13, textAlign: 'center' },
+});
