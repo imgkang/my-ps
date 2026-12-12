@@ -8,6 +8,7 @@ import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, Re
 import * as Haptics from 'expo-haptics';
 import { WdCompare } from '@/components/WdCompare';
 import { WdPeriodSheet, contribLabel, typeLabel } from '@/components/WdPeriodSheet';
+import { WdTimeline } from '@/components/WdTimeline';
 import { WebPanel } from '@/components/WebPanel';
 import { Card, Centered, SectionTitle } from '@/components/ui';
 import { Alert } from '@/lib/alert';
@@ -200,6 +201,7 @@ export default function PlanWithdraw() {
   const [scPick, setScPick] = useState(false);   // 시나리오 드롭다운 목록
   const [nameEdit, setNameEdit] = useState<Parameters<typeof NameEdit>[0]['cfg']>(null);
   const [cmp, setCmp] = useState<string[] | null>(null);
+  const [pList, setPList] = useState(false);   // 인출 구간 목록(자세히) 펼침
   const dataVersion = data?.derived.dataVersion;
 
   // 화면을 열 때와 데이터 버전이 바뀔 때 두 번 불릴 수 있어, 마지막 요청 결과만 쓴다
@@ -461,7 +463,13 @@ export default function PlanWithdraw() {
           <Text style={s.addText}>＋ 구간</Text>
         </Pressable>
       }>인출 구간</SectionTitle>
-      <Card style={{ paddingVertical: 4 }}>
+      <Card>
+        <WdTimeline view={view} onSave={(periods) => edit({ op: 'periods', periods })} onOpen={(i) => { tap(); setSheet({ idx: i, insertAt: i }); }} />
+      </Card>
+      <Pressable onPress={() => { tap(); setPList((x) => !x); }} style={s.pToggle}>
+        <Text style={[s.pToggleT, { color: t.sub }]}>구간 목록 자세히 {pList ? '▴' : '▾'}</Text>
+      </Pressable>
+      {pList ? <Card style={{ paddingVertical: 4 }}>
         {view.periods.map((p, i) => (
           <Pressable key={i} onPress={() => { tap(); setSheet({ idx: i, insertAt: i }); }}
             style={[s.pRow, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.line }]}>
@@ -481,7 +489,7 @@ export default function PlanWithdraw() {
           </Pressable>
         ))}
         {view.settings.minStartYear ? <Text style={[s.foot2, { color: t.sub }]}>{view.settings.minStartYear}년부터 인출할 수 있어요 (55세)</Text> : null}
-      </Card>
+      </Card> : null}
 
       {/* 인출 설정 */}
       <SectionTitle>인출 설정</SectionTitle>
@@ -709,6 +717,8 @@ const s = StyleSheet.create({
   empty: { fontSize: 14, lineHeight: 21 },
   addBtn: { borderRadius: 999, paddingHorizontal: 14, paddingVertical: 7 },
   addText: { color: '#fff', fontSize: 14, fontWeight: '700' },
+  pToggle: { alignSelf: 'center', paddingVertical: 8, paddingHorizontal: 16 },
+  pToggleT: { fontSize: 13, fontWeight: '600' },
   pRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 13 },
   pTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   pTitle: { fontSize: 15, fontWeight: '700', flexShrink: 1 },
