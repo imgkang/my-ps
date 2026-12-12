@@ -17,6 +17,7 @@
  *   loginGoogle(credential)         - 구글 ID 토큰으로 로그인 → 앱 토큰 저장. {ok,user} 반환
  *   me()                            - 현재 로그인 사용자 { email, name }
  *   logout()                        - 토큰 삭제
+ *   deleteAccount()                 - 계정·서버 데이터 영구 삭제(POST /api/auth/delete-account) 후 토큰 삭제
  *   isAuthenticated()               - 토큰 보유 여부(boolean)
  *   getBundle()                     - GET /api/sync (실패 시 캐시 폴백). { bundle, fromCache } 반환
  *   getMeta()                       - GET /api/sync/meta → { version, updated_at }
@@ -143,6 +144,12 @@
   // 현재 로그인 사용자 정보 ({ email, name }). 토큰 유효성 확인용.
   function me() {
     return request('/api/auth/me', { auth: true }).then(function (r) { return r.data; });
+  }
+
+  // 계정 삭제 — 서버의 계정과 모든 데이터 영구 삭제. 성공 시 토큰도 지운다.
+  function deleteAccount() {
+    return request('/api/auth/delete-account', { method: 'POST', auth: true, json: { confirm: 'DELETE' } })
+      .then(function (r) { logout(); return r.data; });
   }
 
   // 토큰 자동 갱신(슬라이딩 세션). 현재 유효한 토큰을 새 30일 토큰으로 교체한다.
@@ -279,6 +286,7 @@
     isConfigured: isConfigured,
     loginGoogle: loginGoogle,
     me: me,
+    deleteAccount: deleteAccount,
     refresh: refresh,
     tokenMsLeft: tokenMsLeft,
     logout: logout,

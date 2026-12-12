@@ -1,10 +1,10 @@
 // 홈 — 총 평가금액·수익·XIRR, 계좌별 요약 (서버 계산 결과 표시)
-import { Alert, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
+import { router } from 'expo-router';
 import { Card, Centered, Chip, SectionTitle } from '@/components/ui';
 import { ACC_ORDER, accName, isWifeAcc } from '@/lib/accounts';
-import { useAuth } from '@/lib/auth';
 import { asOf, eok, pct, signedEok, won } from '@/lib/format';
 import { signColor, useTheme } from '@/lib/theme';
 import { usePortfolio } from '@/lib/usePortfolio';
@@ -12,22 +12,17 @@ import { usePortfolio } from '@/lib/usePortfolio';
 export default function Home() {
   const t = useTheme();
   const insets = useSafeAreaInsets();
-  const { signOut } = useAuth();
-  const { data, error, loading, reload } = usePortfolio();
+    const { data, error, loading, reload } = usePortfolio();
 
   const refresh = async () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     await reload();
   };
-  const confirmLogout = () =>
-    Alert.alert('로그아웃', '이 기기에서 로그아웃할까요?\n데이터는 서버에 그대로 남아 있어요.', [
-      { text: '취소', style: 'cancel' },
-      { text: '로그아웃', style: 'destructive', onPress: () => { signOut(); } },
-    ]);
+  const openAccount = () => router.push('/account');
 
-  if (!data) return <Centered loading={loading} message={error ?? (loading ? '' : '데이터가 없습니다')} action={error ? '다시 시도' : undefined} onAction={reload} />;
+  if (!data) return <Centered loading={loading} message={error ?? (loading ? '' : '데이터가 없습니다')} action={error ? '다시 시도' : undefined} onAction={reload} link="계정 관리" onLink={openAccount} />;
   const d = data.derived.data;
-  if (!d) return <Centered message={'아직 서버에 저장된 데이터가 없어요.\n웹에서 계좌를 먼저 등록해 주세요.'} action="새로고침" onAction={reload} />;
+  if (!d) return <Centered message={'아직 서버에 저장된 데이터가 없어요.\n웹에서 계좌를 먼저 등록해 주세요.'} action="새로고침" onAction={reload} link="계정 관리" onLink={openAccount} />;
 
   const { totalValue, totalPrincipal, xirr, totalCash } = d.totals;
   const profit = totalValue - totalPrincipal;
@@ -50,8 +45,8 @@ export default function Home() {
     >
       <View style={s.header}>
         <Text style={[s.h1, { color: t.text }]}>내 연금</Text>
-        <Pressable onPress={confirmLogout} hitSlop={10}>
-          <Text style={[s.headerBtn, { color: t.sub }]}>로그아웃</Text>
+        <Pressable onPress={openAccount} hitSlop={10}>
+          <Text style={[s.headerBtn, { color: t.sub }]}>계정</Text>
         </Pressable>
       </View>
 

@@ -12,7 +12,7 @@ import { OAuth2Client } from 'google-auth-library';
 import { env } from './env.js';
 import { db, getTokenSecret } from './db.js';
 import { upsertGoogleUser } from './users.js';
-import { isEmailAllowed } from './allowlist.js';
+import { isEmailAllowed, removeAllowedEmail } from './allowlist.js';
 import { bumpActivity } from './engagement.js';
 import { tripLoginRedirect } from './trip.js';
 
@@ -59,6 +59,18 @@ export async function requireAuth(req: FastifyRequest, reply: FastifyReply) {
   (req as any).userId = uid;
   // 패시브 참여도: 인증요청 1건으로 last_active 갱신(활동일 집계는 실제 상호작용 시에만).
   try { bumpActivity(uid, { req: true }); } catch { /* 집계 실패는 무시 */ }
+}
+
+// 사용자 한 명의 모든 데이터를 삭제(트랜잭션). FK CASCADE 가 없는 오래된 DB 도 있어 테이블별로 명시 삭제.
+const USER_TABLES = ['data_bundle', 'data_backups', 'account_snapshots', 'derived', 'alerts', 'devices', 'user_activity', 'activity_daily'];
+export function deleteUserEverywhere(uid: number): void {
+  db.transaction(() => {
+    for (const t of USER_TABLES) {
+      const has = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name = ?").get(t);
+      if (has) db.prepare(`DELETE FROM ${t} WHERE user_id = ?`).run(uid);
+    }
+    db.prepare('DELETE FROM users WHERE id = ?').run(uid);
+  })();
 }
 
 // 라우트 내에서 인증된 사용자 ID 를 꺼내는 헬퍼.
@@ -146,6 +158,26 @@ export default async function authRoutes(app: FastifyInstance) {
   // 프론트는 페이지 로드 시 만료까지 10일 미만 남았을 때만 호출한다.
   app.post('/api/auth/refresh', { preHandler: requireAuth }, async (req) => {
     return { token: signToken(userId(req)) };
+  });
+
+  // 계정 삭제(회원 탈퇴) — 본인 계정과 모든 데이터를 즉시 영구 삭제.
+  //  - 실수 방지: body { confirm: 'DELETE' } 필수
+  //  - 소유자(OWNER_EMAIL) 계정은 서버 관리 계정이라 앱에서 삭제 불가(403)
+  //  - 허용목록의 이메일도 지움 → 다시 쓰려면 관리자가 다시 추가해야 함
+  //  - 삭제 후 기존 토큰은 requireAuth 의 사용자 존재 확인으로 자동 무효화
+  app.post('/api/auth/delete-account', { preHandler: requireAuth }, async (req, reply) => {
+    if ((req.body as any)?.confirm !== 'DELETE') return reply.code(400).send({ error: 'confirm required' });
+    const uid = userId(req);
+    const row = db.prepare('SELECT email FROM users WHERE id = ?').get(uid) as { email: string } | undefined;
+    if (!row) return reply.code(404).send({ error: 'not found' });
+    const email = row.email.toLowerCase();
+    if (env.OWNER_EMAIL && email === env.OWNER_EMAIL.toLowerCase()) {
+      return reply.code(403).send({ error: 'owner account cannot be deleted' });
+    }
+    deleteUserEverywhere(uid);
+    try { removeAllowedEmail(email); } catch { /* 소유자 보호 등 — 무시 */ }
+    req.log.info({ uid }, '[account] deleted');
+    return { ok: true };
   });
 
   // GIS redirect 모드 — Google이 인증 후 form POST로 credential 전달
