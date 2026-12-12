@@ -1,7 +1,7 @@
 // 미리보기 모드 — 개발 중(Expo Go·개발 서버)에만 켜지는 샘플 데이터 화면.
 //   정식 빌드(TestFlight·앱스토어)에서는 __DEV__ 가 false 라 버튼도, 샘플 응답도 모두 꺼진다.
 //   숫자는 화면 확인용으로 지어낸 값이며 서버 계산식과 무관하다(계산식은 서버 전용 원칙 유지).
-import type { WdCmpItem, AnnualView, Bundle, CashAdj, CashEdit, DepositEdit, Derived, DividendView, DivEntry, Holding, Me, PlanEdit, PlanEditResult, PlanItem, RecordsView, RecRow, Txn, WdEdit, WdPeriod, WdView } from './api';
+import type { WdCmpItem, AnnualView, Bundle, CashAdj, CashEdit, DepositEdit, Derived, DividendView, DivEntry, Holding, Me, PlanEdit, PlanEditResult, PlanItem, RecordsView, RecRow, Txn, WdEdit, WdPeriod, WdView, WdYearFx } from './api';
 
 export const DEMO_ENABLED = __DEV__;
 export const DEMO_TOKEN = '__mypm_demo__';
@@ -394,4 +394,35 @@ export function demoEditWd(e: WdEdit): { ok: true; version: number } {
   } else if (e.op === 'periods') demoWd.periods = e.periods.map((p) => ({ ...p }));
   else if (e.op === 'income' && e.monthlyManwon != null && e.who === 'my') demoWd.np = e.monthlyManwon;
   return { ok: true, version: 1 };
+}
+
+// 미리보기: 선택한 해의 계산식 (서버 compute/wdyear.ts 와 같은 모양, 표본 숫자로 단순화)
+export function demoWdYear(y: number): WdYearFx {
+  const v = demoWithdrawal();
+  const r = v.rows.find((x) => x.y === y);
+  if (!r) return { y, items: {} };
+  const man = (won: number) => `${Math.round(won / 1e4).toLocaleString('ko-KR')}만원`;
+  const items: WdYearFx['items'] = {};
+  for (const a of v.accounts) {
+    const w = r.w[a.id];
+    if (!w || w[0] + w[1] + w[2] <= 0) continue;
+    const lines: string[] = [];
+    if (w[0] > 0) lines.push(`비과세분 ${man(w[0])} — 세액공제를 받지 않은 원금이라 세금 없음`);
+    if (w[1] > 0) lines.push(`퇴직금 ${man(w[1])} × 퇴직소득세 실효 ${r.retireTax > 0 ? Math.round(r.retireTax / w[1] * 1000) / 10 : 0}% = 세금 ${man(r.retireTax)}`);
+    if (w[2] > 0) lines.push(`연금소득 ${man(w[2])} × 세율 ${Math.round(w[3] / w[2] * 1000) / 10}% = 세금 ${man(w[3])}`, '그해 연금소득 합계 ≤ 1,500만원 → 나이 기준 세율(70세 미만 5.5%)');
+    items[`acc:${a.id}`] = { title: '계좌 인출', lines };
+  }
+  const tax = r.retireTax + r.pensionTax + r.npTax + r.health;
+  const n = y - v.currentYear;
+  if (r.myPub > 0) items.pubMy = { title: '공적연금', lines: [`국민연금: 월 150만원(오늘 돈) × 12개월 × 물가(1+2.5%)^${n} = ${man(r.myPub)}`] };
+  items.retireTax = { title: '퇴직소득세', lines: ['퇴직금 인출 × 실효세율', '실효세율 = 퇴직소득세율 × 연금수령 감면(10년차까지 70%, 이후 60%)'] };
+  items.pensionTax = { title: '연금소득세', lines: [`연금소득 인출 × 세율 = ${man(r.pensionTax)}`, '연 1,500만원 초과면 전부 16.5%(분리과세), 아니면 나이 기준(70세 미만 5.5% · 80세 미만 4.4% · 이후 3.3%)'] };
+  items.npTax = { title: '공적연금 소득세', lines: [`공적연금 ${man(r.myPub + r.wifePub)} × 세율 = ${man(r.npTax)}`] };
+  items.health = { title: '건강보험료', lines: r.healthDep ? ['피부양자 → 0원 (각자 공적연금 연 2,000만원 이하 · 재산 요건 충족)']
+    : ['소득분: 공적연금 × 반영 50% × 보험료율 7.19%', '재산분: 월 보험료(오늘 돈) × 12 × 물가', `(소득분 + 재산분) × (1 + 장기요양 13.14%) = ${man(r.health)}`] };
+  items.tax = { title: '세금·보험료 합계', lines: [`퇴직 ${man(r.retireTax)} + 연금 ${man(r.pensionTax)} + 공적연금 ${man(r.npTax)} + 건보 ${man(r.health)} = ${man(tax)}`] };
+  items.total = { title: '총 인출', lines: [`계좌 ${man(r.priv)}${r.myPub + r.wifePub > 0 ? ` + 공적연금 ${man(r.myPub + r.wifePub)}` : ''}${r.housing > 0 ? ` + 주택연금 ${man(r.housing)}` : ''} = ${man(r.inc)}`] };
+  items.net = { title: '세후 실수령', lines: [`총 인출 ${man(r.inc)} − 세금·보험료 ${man(tax)} = ${man(r.inc - tax)}`] };
+  items.pv = { title: '오늘 돈 가치로', lines: [`세후 ${man(r.inc - tax)} ÷ 물가(1+2.5%)^${n} = ${man((r.inc - tax) / r.infl)}`] };
+  return { y, items };
 }

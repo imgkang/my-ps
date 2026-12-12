@@ -15,6 +15,7 @@ import type { FastifyInstance } from 'fastify';
 import { requireAuth, userId } from '../auth.js';
 import { simulateWithdrawalWithDrain } from '../compute/withdrawal.js';
 import { applyDrainSolved, buildWdInput, computeWdView, minPeriodStartYear, normSettings, normWdPlan, wdMaxYear } from '../compute/wdplan.js';
+import { wdYearFormulas } from '../compute/wdyear.js';
 import { recomputeDerivedForUser } from '../derived-store.js';
 import { EditError, editMypm } from './mypm-edit.js';
 import { ctxFor, derivedInfo, ensureShape, newCtx, readMypm } from './mypm-plan.js';
@@ -138,6 +139,15 @@ export default async function mypmWdPlanRoutes(app: FastifyInstance) {
     const uid = userId(req);
     const { version, mypm } = readMypm(uid);
     return { dataVersion: version, ...computeWdView(ctxFor(uid, mypm), mypm), scenarios: scenarioViews(mypm), scenBase: scenBaseOf(mypm) };
+  });
+
+  // 선택한 해의 항목별 계산식 설명 (앱 「자세히」)
+  app.get('/api/mypm/wdyear', async (req, reply) => {
+    const uid = userId(req);
+    const y = Number((req.query as any)?.y);
+    if (!Number.isFinite(y)) return reply.code(400).send({ error: 'y 필요' });
+    const { mypm } = readMypm(uid);
+    return wdYearFormulas(ctxFor(uid, mypm), mypm, y) || { y, items: {} };
   });
 
   // 시나리오 비교 — 저장하지 않고 계산만 (웹 runWdCompare)
