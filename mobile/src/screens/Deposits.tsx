@@ -1,7 +1,8 @@
 // 기록 › 원금 — 계좌별 입출금(원금) 기록
 //   합계·세공/퇴직금/안세공 구분은 서버 계산(/api/derived), 연도별 합계·목록은 기록을 단순 집계해 표시
 import { useMemo, useState } from 'react';
-import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert } from '@/lib/alert';
 import * as Haptics from 'expo-haptics';
 import { TxnEditor } from '@/components/TxnEditor';
 import { Card, Centered, SectionTitle } from '@/components/ui';

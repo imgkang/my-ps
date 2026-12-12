@@ -30,7 +30,7 @@
 - 작업 완료 후 커밋된 버전 번호를 사용자에게 알릴 것
 
 ## 현재 버전
-`v0.906` (MyPM / NonK / KDeal 공통)
+`v0.910` (MyPM / NonK / KDeal 공통)
 
 ## 가족여행 앱(/trip) 버전 — MyPM 과 별도 관리
 - 여행앱은 MyPM 과 **완전히 별개 프로그램**. 버전도 따로 매긴다.
@@ -56,7 +56,7 @@
   - 앱: 기록을 **더하기·묶기·정렬·필터·표시 형식** 하는 정도(연도별 합계, 목록 그룹 등)는 앱에서 직접 해도 됨
   - 서버 계산은 데이터가 바뀔 때(동기화·시세 갱신) 한 번 해서 저장해 두므로(`derived` 테이블) 조회 부담은 거의 없음
 - **앱의 데이터 수정은 서버 편집 API로 한 건씩** (`server/src/routes/mypm-edit.ts`, 예: `POST /api/mypm/deposits`)
-  - 지금 있는 것: 입출금 `POST /api/mypm/deposits`, 계좌기록 `POST /api/mypm/records`, 배당기록 `POST /api/mypm/dividends`. 조회용 계산은 `routes/mypm-view.ts`
+  - 지금 있는 것: 입출금 `POST /api/mypm/deposits`, 계좌기록 `POST /api/mypm/records`, 배당기록 `POST /api/mypm/dividends`, 매수·매도 `POST /api/mypm/trades`. 조회용 계산은 `routes/mypm-view.ts`
   - 앱은 번들 전체를 `PUT /api/sync` 하지 않는다(웹의 최신 데이터를 덮어쓸 위험). 서버가 최신 번들에 반영·version+1·derived 재계산
   - 웹 저장과 같은 연동 처리(현금·거래내역 등)를 서버 쪽에도 똑같이 넣을 것. 웹은 화면 복귀 시 새 버전을 받아 감
 - 앱 버전은 `mobile/app.json` 의 `version` 으로 따로 관리. 앱만 바뀐 커밋에서는 MyPM 버전을 올리지 않는다
@@ -83,8 +83,10 @@
   **브라우저에서 `Ctrl+Shift+R`** 만 하면 됨 (SW 캐시 갱신용)
 - `server/src/` 또는 `server/package.json` 이 바뀌면 Webhook이 **`npm run build` + MyPMBackend 재시작까지 자동** 수행
   (구현: `server/src/routes/webhook.ts` `gitPullAndPurge`). **사용자에게 수동 빌드·재시작을 안내하지 말 것.**
+  - `server/package.json`·lock 이 바뀌면 빌드 전 **`npm install` 도 자동**
+  - pull 직전 집 PC 의 바뀐 lock 파일(`mobile/package-lock.json` 등)은 **자동으로 되돌림** → 앱용 npm install 로 pull 이 막히지 않음
 - 자동 배포가 하지 **않는** 것 (이때만 사용자 안내):
-  - `npm install` — 새 npm 패키지를 추가했다면 집 PC에서 `npm install` 후 재시작 필요
+  - 집 PC 에서 lock 파일 외의 저장소 파일을 직접 고쳐 pull 이 거부된 경우 → 로그 `[deploy] git pull 실패`
   - `.env` 변경 반영 — `.env` 를 고친 뒤에는 재시작 필요(admin.html "서버 제어" 재시작 버튼)
   - 빌드 실패 시 재시작 생략(기존 서버 유지) → admin.html 서버 로그의 `[deploy] 빌드 실패` 확인
 - Webhook 미동작 등 폴백 절차는 docs/DEPLOY.md 참고

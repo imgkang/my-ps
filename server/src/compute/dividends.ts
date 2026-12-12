@@ -81,7 +81,11 @@ export interface DivRecordView {
 }
 
 // 한 해의 배당 항목(월·종목 단위). auto = ETF 분배금 자료로 추정한 것
-export interface DivEntry { month: number; day: number | null; code: string; name: string; amt: number; perAcc: Record<string, number>; auto: boolean; recId?: string }
+//   자동 추정에는 「실제로 기록」용 초안(ps: 주당 배당금, shares: 계좌별 수량 — 마지막 분배 기준일 수량)도 함께
+export interface DivEntry {
+  month: number; day: number | null; code: string; name: string; amt: number; perAcc: Record<string, number>; auto: boolean; recId?: string;
+  ps?: number; shares?: Record<string, number>;
+}
 
 interface Ctx {
   records: any[]; holdings: any[]; active: string[]; activeSet: Set<string>;
@@ -147,8 +151,9 @@ function divQtyAsOf(c: Ctx, code: string, accId: string | null, rd: string, cur:
   return cur;
 }
 
+type AutoMo = { amt: number; day: number; perAcc: Record<string, number>; qtyTot: number; qtyByAcc: Record<string, number> };
 function autoMonthly(c: Ctx, year: number) {
-  const out = new Map<string, { name: string; byMo: Record<number, { amt: number; day: number; perAcc: Record<string, number> }> }>();
+  const out = new Map<string, { name: string; byMo: Record<number, AutoMo> }>();
   for (const h of c.holdings) {
     let qty = 0; const byAcc: { id: string; qty: number }[] = [];
     for (const id of c.active) { const q = Number(h.accounts?.[id]?.qty) || 0; if (q > 0) { byAcc.push({ id, qty: q }); qty += q; } }
@@ -159,7 +164,7 @@ function autoMonthly(c: Ctx, year: number) {
     const recs = c.etf.get(code); if (!recs?.length) continue;
     const te = c.trades.get(code);
     const canRecon = !!(te && byAcc.length);
-    const byMo: Record<number, { amt: number; day: number; perAcc: Record<string, number> }> = {};
+    const byMo: Record<number, AutoMo> = {};
     for (const rec of recs) {
       const bucket = /^\d{4}-\d{2}/.test(rec.pay || '') ? rec.pay : rec.rd;
       if (+bucket.slice(0, 4) !== year) continue;
@@ -167,12 +172,13 @@ function autoMonthly(c: Ctx, year: number) {
       const q = divQtyAsOf(c, code, null, rec.rd, qty, te, canRecon);
       if (!q) continue;
       const amt = q * rec.ps;
-      const e = (byMo[mo] = byMo[mo] || { amt: 0, day: +bucket.slice(8, 10) || 1, perAcc: {} });
+      const e = (byMo[mo] = byMo[mo] || { amt: 0, day: +bucket.slice(8, 10) || 1, perAcc: {}, qtyTot: 0, qtyByAcc: {} });
       e.amt += amt;
       e.day = +bucket.slice(8, 10) || e.day;
+      e.qtyTot = q; e.qtyByAcc = {}; // 마지막 분배 기준일 수량(「실제로 기록」 초안용) — 웹 _autoDivMonthly 와 동일
       if (byAcc.length) {
-        for (const b of byAcc) { const qa = divQtyAsOf(c, code, b.id, rec.rd, b.qty, te, canRecon); if (qa > 0) e.perAcc[b.id] = (e.perAcc[b.id] || 0) + qa * rec.ps; }
-      } else if (uncl) e.perAcc.__unc__ = (e.perAcc.__unc__ || 0) + amt;
+        for (const b of byAcc) { const qa = divQtyAsOf(c, code, b.id, rec.rd, b.qty, te, canRecon); if (qa > 0) { e.perAcc[b.id] = (e.perAcc[b.id] || 0) + qa * rec.ps; e.qtyByAcc[b.id] = qa; } }
+      } else if (uncl) { e.perAcc.__unc__ = (e.perAcc.__unc__ || 0) + amt; e.qtyByAcc.__unc__ = q; }
     }
     if (Object.keys(byMo).length) out.set(code, { name: h.name || code, byMo });
   }
@@ -208,7 +214,11 @@ function yearEntries(c: Ctx, year: number): DivEntry[] {
   for (const [code, d] of autoMonthly(c, year)) for (const mo of Object.keys(d.byMo).map(Number)) {
     if (manCM.has(code + ':' + mo)) continue;
     const e = d.byMo[mo];
-    out.push({ month: mo, day: e.day, code, name: d.name || nameOf(code), amt: e.amt, perAcc: Object.keys(e.perAcc).length ? e.perAcc : { __unc__: e.amt }, auto: true });
+    const shares = Object.fromEntries(Object.entries(e.qtyByAcc).filter(([a, q]) => a !== '__unc__' && q > 0));
+    out.push({
+      month: mo, day: e.day, code, name: d.name || nameOf(code), amt: e.amt, perAcc: Object.keys(e.perAcc).length ? e.perAcc : { __unc__: e.amt }, auto: true,
+      ...(e.qtyTot > 0 ? { ps: Math.round(e.amt / e.qtyTot), shares } : {}),
+    });
   }
   return out;
 }
@@ -223,6 +233,19 @@ export interface DividendView {
   byAccount: { accId: string; amt: number; estimated: number }[];
   yoc: { rate: number; principal: number } | null; // 투자배당률: 전년도 말 누적 원금 기준
   records: DivRecordView[];
+}
+
+// 자동 추정 한 건(종목·월)을 실제 배당으로 확정할 때 쓸 값 — 웹 confirmAutoDividend 와 같은 계산
+//   이미 같은 종목·월에 실제 기록이 있으면 'exists'
+export function autoEstimateFor(mypm: any, etf: Map<string, Dist[]>, year: number, month: number, code: string):
+  'exists' | null | { name: string; day: number; amt: number; ps: number; qtyTot: number; shares: Record<string, number> } {
+  const c = makeCtx(mypm, etf);
+  if (c.records.some((r) => r.year === year && r.month === month && codesOf(r).includes(code) && recAmount(r, code) > 0)) return 'exists';
+  const d = autoMonthly(c, year).get(code);
+  const e = d?.byMo[month];
+  if (!d || !e || !(e.qtyTot > 0)) return null;
+  const shares = Object.fromEntries(Object.entries(e.qtyByAcc).filter(([a, q]) => a !== '__unc__' && q > 0));
+  return { name: d.name, day: e.day || 1, amt: e.amt, ps: Math.round(e.amt / e.qtyTot), qtyTot: e.qtyTot, shares };
 }
 
 export function computeDividends(mypm: any, etf: Map<string, Dist[]>, year: number, now = new Date()): DividendView {

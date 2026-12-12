@@ -1,12 +1,13 @@
 // 기록 › 배당 — 실제 배당 + ETF 분배금 자료로 추정한 예상 배당. 계산은 서버(/api/mypm/dividends)
 import { useEffect, useState } from 'react';
-import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert } from '@/lib/alert';
 import * as Haptics from 'expo-haptics';
-import { DividendEditor } from '@/components/DividendEditor';
+import { DividendEditor, type DivDraft } from '@/components/DividendEditor';
 import { StackBars } from '@/components/StackBars';
 import { Card, Centered, SectionTitle } from '@/components/ui';
 import { accName } from '@/lib/accounts';
-import { api, AuthError, type DividendView, type DivRecordView } from '@/lib/api';
+import { api, AuthError, type DivEntry, type DividendView, type DivRecordView } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { eok, won } from '@/lib/format';
 import { useTheme, type Theme } from '@/lib/theme';
@@ -41,7 +42,9 @@ export default function Dividends() {
   const [chart, setChart] = useState<'month' | 'year'>('month');
   const [sel, setSel] = useState<number | null>(null);
   const [mode, setMode] = useState<'stock' | 'account'>('stock');
-  const [editor, setEditor] = useState<{ rec: DivRecordView | null } | null>(null); // 배당 추가·수정 시트
+  const [editor, setEditor] = useState<{ rec: DivRecordView | null; draft?: DivDraft } | null>(null); // 배당 추가·수정 시트
+  const [pendAll, setPendAll] = useState(false); // 확정 안 된 예상 배당 — 처음엔 5건만
+  const [busyKey, setBusyKey] = useState<string | null>(null); // 확정 저장 중인 예상 항목
   const dataVersion = data?.derived.dataVersion;
 
   useEffect(() => {
@@ -70,6 +73,44 @@ export default function Dividends() {
   const list = mode === 'stock'
     ? view.byStock.map((x) => ({ key: x.code, name: x.name, amt: x.amt, est: x.estimated }))
     : view.byAccount.map((x) => ({ key: x.accId, name: x.accId === '__unc__' ? '계좌 미지정' : accName(x.accId, settings), amt: x.amt, est: x.estimated }));
+
+  // 예상 배당 → 실제 기록 (웹 「✓ 확정」 / 「실제 배당 기록」)
+  const pad2 = (x: number) => String(x).padStart(2, '0');
+  const estDate = (e: DivEntry) => `${year}-${pad2(e.month)}-${pad2(e.day || 1)}`;
+  const todayStr = (() => { const d = new Date(); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`; })();
+  const pending = view.entries.filter((e) => e.auto && e.ps && estDate(e) <= todayStr).sort((a, b) => (estDate(a) < estDate(b) ? 1 : -1));
+  const showNeg = (neg: { accId: string; cash: number }[]) => {
+    if (neg.length) Alert.alert('현금이 부족한 계좌가 있어요', neg.map((n) => `${accName(n.accId, settings)}: ${won(n.cash)}원`).join('\n'));
+  };
+  const confirmEst = (e: DivEntry) => {
+    if (!token) return;
+    Alert.alert(`${e.name} ${e.month}월`, `예상 ${won(Math.round(e.amt))}원을 실제 배당으로 확정할까요?\n확정하면 계좌 현금에 들어가고, 이후엔 일반 기록처럼 고치거나 지울 수 있어요.`, [
+      { text: '취소', style: 'cancel' },
+      { text: '확정', onPress: async () => {
+        const key = e.code + ':' + e.month;
+        setBusyKey(key);
+        try {
+          const r = await api.editDividend(token, { op: 'confirm', year, month: e.month, code: e.code });
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+          reload();
+          showNeg(r.negative);
+        } catch (err) {
+          if (err instanceof AuthError) { await signOut(); return; }
+          Alert.alert('확정하지 못했어요', err instanceof Error ? err.message : '잠시 후 다시 시도해 주세요');
+        } finally { setBusyKey(null); }
+      } },
+    ]);
+  };
+  const recordEst = (e: DivEntry) => setEditor({ rec: null, draft: { date: estDate(e), perShare: { [e.code]: e.ps || 0 }, shares: { [e.code]: e.shares ?? {} } } });
+  const estMenu = (e: DivEntry) => {
+    tap();
+    if (!e.ps) return;
+    Alert.alert(`${e.name} ${e.month}월 예상 ${won(Math.round(e.amt))}원`, '실제로 받은 배당으로 기록할까요?', [
+      { text: '그대로 확정', onPress: () => confirmEst(e) },
+      { text: '금액 고쳐서 기록', onPress: () => recordEst(e) },
+      { text: '취소', style: 'cancel' },
+    ]);
+  };
 
   return (
     <ScrollView
@@ -120,14 +161,15 @@ export default function Dividends() {
                 </View>
                 {monthEntries.length === 0 ? <Text style={[s.infoK, { color: t.sub }]}>배당 없음</Text> : null}
                 {monthEntries.map((e, k) => (
-                  <View key={e.code + k} style={s.infoRow}>
+                  <Pressable key={e.code + k} disabled={!e.auto || !e.ps} onPress={() => estMenu(e)} style={s.infoRow}>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
                       <Text style={[s.infoK, { color: t.sub }]} numberOfLines={1}>{e.name}</Text>
                       {e.auto ? <EstTag t={t} /> : null}
                     </View>
-                    <Text style={[s.infoV, { color: t.text }]}>{won(e.amt)}</Text>
-                  </View>
+                    <Text style={[s.infoV, { color: t.text }]}>{won(e.amt)}{e.auto && e.ps ? <Text style={{ color: t.accent }}>  ›</Text> : null}</Text>
+                  </Pressable>
                 ))}
+                {monthEntries.some((e) => e.auto && e.ps) ? <Text style={[s.infoK, { color: t.sub, fontSize: 12.5 }]}>「예상」을 누르면 실제 배당으로 기록할 수 있어요</Text> : null}
               </View>
             ) : null}
           </>
@@ -166,6 +208,34 @@ export default function Dividends() {
         })}
       </Card>
 
+      {pending.length ? (
+        <>
+          <SectionTitle>확정 안 된 예상 배당</SectionTitle>
+          <Card style={{ paddingVertical: 4 }}>
+            <Text style={[s.pendHint, { color: t.sub }]}>지급일이 지났어요. 실제로 받았으면 확정해 주세요.</Text>
+            {(pendAll ? pending : pending.slice(0, 5)).map((e) => {
+              const key = e.code + ':' + e.month;
+              return (
+                <View key={key} style={[s.rRow, { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.line }]}>
+                  <Pressable onPress={() => estMenu(e)} style={{ flex: 1, paddingRight: 10 }}>
+                    <Text style={[s.rDate, { color: t.text }]}>{pad2(e.month)}.{pad2(e.day || 1)}  <Text style={{ fontWeight: '700' }}>{won(Math.round(e.amt))}</Text></Text>
+                    <Text style={[s.rItems, { color: t.sub }]} numberOfLines={1}>{e.name} · 주당 {won(e.ps || 0)}원</Text>
+                  </Pressable>
+                  <Pressable onPress={() => { tap(); confirmEst(e); }} disabled={busyKey === key} hitSlop={6} style={[s.okBtn, { borderColor: t.accent }]}>
+                    <Text style={[s.okText, { color: t.accent }]}>{busyKey === key ? '저장 중' : '확정'}</Text>
+                  </Pressable>
+                </View>
+              );
+            })}
+            {pending.length > 5 ? (
+              <Pressable onPress={() => { tap(); setPendAll((v) => !v); }} style={[s.more, { borderTopColor: t.line }]}>
+                <Text style={[s.okText, { color: t.accent }]}>{pendAll ? '접기' : `${pending.length - 5}건 더 보기`}</Text>
+              </Pressable>
+            ) : null}
+          </Card>
+        </>
+      ) : null}
+
       <SectionTitle right={
         <Pressable onPress={() => { tap(); setEditor({ rec: null }); }} hitSlop={8} style={[s.addBtn, { backgroundColor: t.accent }]}>
           <Text style={s.addText}>＋ 추가</Text>
@@ -190,6 +260,7 @@ export default function Dividends() {
       <DividendEditor
         visible={!!editor}
         rec={editor?.rec ?? null}
+        draft={editor?.draft ?? null}
         accIds={accIds}
         holdings={data.holdings}
         settings={settings}
@@ -197,7 +268,7 @@ export default function Dividends() {
         onSaved={(neg) => {
           setEditor(null);
           reload();
-          if (neg.length) Alert.alert('현금이 부족한 계좌가 있어요', neg.map((n) => `${accName(n.accId, settings)}: ${won(n.cash)}원`).join('\n'));
+          showNeg(neg);
         }}
       />
     </ScrollView>
@@ -243,6 +314,10 @@ const s = StyleSheet.create({
   rRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 11 },
   rDate: { fontSize: 15, fontWeight: '600', fontVariant: ['tabular-nums'] },
   rItems: { fontSize: 13, marginTop: 2 },
+  pendHint: { fontSize: 13, paddingTop: 8, paddingBottom: 6 },
+  more: { alignItems: 'center', paddingVertical: 12, borderTopWidth: StyleSheet.hairlineWidth },
+  okBtn: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6 },
+  okText: { fontSize: 13, fontWeight: '700' },
   chev: { fontSize: 20, marginLeft: 8, marginTop: -2 },
   addBtn: { borderRadius: 999, paddingHorizontal: 11, paddingVertical: 6 },
   addText: { color: '#fff', fontSize: 13, fontWeight: '700' },

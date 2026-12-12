@@ -8,6 +8,7 @@
 //   → { ok, version, txn? }
 //   POST /api/mypm/records   계좌기록 한 건 (아래 설명)
 //   POST /api/mypm/dividends 배당기록 한 건 (아래 설명)
+//   POST /api/mypm/trades    매수·매도 한 건 (아래 설명)
 //
 // 입출금 저장 시 함께 바뀌는 것(웹 saveTxn/deleteTxn 과 동일):
 //   - 해당 계좌 현금(cashAccounts) += 금액
@@ -18,6 +19,10 @@ import { db } from '../db.js';
 import { requireAuth, userId } from '../auth.js';
 import { activeAccountIds } from '../compute/derived.js';
 import { recomputeDerivedForUser } from '../derived-store.js';
+import { autoEstimateFor, etfIndex } from '../compute/dividends.js';
+import { resolve } from 'node:path';
+
+const ETF_PATH = resolve(process.cwd(), '..', 'etf_distributions.json'); // 서버는 server/ 에서 실행
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const BASE_ACC = new Set(['dc', 'pension1', 'pension2', 'irp', 'isa', 'wife_dc', 'wife_pension1', 'wife_pension2', 'wife_irp', 'wife_isa']);
@@ -48,6 +53,34 @@ function editMypm<T>(uid: number, fn: (m: any) => T): { version: number; result:
       .run(version, JSON.stringify(bundle), bundle.exportedAt, uid);
     return { version, result };
   })();
+}
+
+// 웹 snapshotHoldingsToday — 보유 상태를 오늘(한국 날짜)로 보유수량 이력에 기록(바뀐 종목만, 사라진 종목은 0)
+const kstToday = () => new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
+function snapshotHoldingsToday(m: any) {
+  const hist: Record<string, { d: string; a: Record<string, number> }[]> =
+    m.holdingsHist && typeof m.holdingsHist === 'object' && !Array.isArray(m.holdingsHist) ? m.holdingsHist : (m.holdingsHist = {});
+  const today = kstToday();
+  const accsOf = (h: any) => { const a: Record<string, number> = {}; for (const [id, v] of Object.entries<any>(h.accounts || {})) { const q = Number(v?.qty) || 0; if (q > 0) a[id] = q; } return a; };
+  const eq = (a: Record<string, number>, b: Record<string, number>) => { const ka = Object.keys(a || {}), kb = Object.keys(b || {}); return ka.length === kb.length && ka.every((k) => a[k] === b[k]); };
+  const upsert = (code: string, a: Record<string, number>) => {
+    const arr = (hist[code] = hist[code] || []);
+    const i = arr.findIndex((e) => e.d === today);
+    if (i >= 0) arr[i] = { d: today, a }; else { arr.push({ d: today, a }); arr.sort((x, y) => (x.d < y.d ? -1 : x.d > y.d ? 1 : 0)); }
+    for (let k = arr.length - 1; k > 0; k--) if (eq(arr[k].a, arr[k - 1].a)) arr.splice(k, 1);
+  };
+  const held = new Set<string>();
+  for (const h of Array.isArray(m.holdings) ? m.holdings : []) {
+    const code = String(h.code); held.add(code);
+    const arr = hist[code]; const last = arr?.length ? arr[arr.length - 1] : null;
+    const a = accsOf(h);
+    if (!last || !eq(last.a, a)) upsert(code, a);
+  }
+  for (const code of Object.keys(hist)) {
+    if (held.has(code)) continue;
+    const arr = hist[code]; const last = arr[arr.length - 1];
+    if (last && Object.keys(last.a).length) upsert(code, {});
+  }
 }
 
 export default async function mypmEditRoutes(app: FastifyInstance) {
@@ -110,6 +143,8 @@ export default async function mypmEditRoutes(app: FastifyInstance) {
   //   종목 배당: { op:'add'|'update', id?, date, stocksPerShare:{코드: 주당원}, stocksShares:{코드:{계좌id: 수량}} }
   //   기타 배당: { op:'add'|'update', id?, date, misc:{ memo, accounts:{계좌id: 원} }, skipCash? }
   //   삭제:      { op:'delete', id }
+  //   자동 추정 확정: { op:'confirm', year, month, code } — ETF 분배금 자료로 추정한 그 종목·월을 실제 기록으로 저장
+  //                  (웹 confirmAutoDividend 와 같은 값: 주당 = 추정액 ÷ 기준일 수량, 계좌별 수량 = 기준일 수량)
   //   함께 바뀌는 것: 계좌 현금(cashAccounts) ± 배당금, 거래내역(cashAdjRecords)의 '배당입력(자동)' 기록(divId)
   //   (기타 배당의 skipCash=true 는 현금·거래내역을 건드리지 않음)
   //   → { ok, version, id?, negative:[{accId, cash}] }  (반영 후 현금이 마이너스가 된 계좌)
@@ -117,7 +152,7 @@ export default async function mypmEditRoutes(app: FastifyInstance) {
     const uid = userId(req);
     const b = (req.body || {}) as any;
     const op = String(b.op || '');
-    if (!['add', 'update', 'delete'].includes(op)) return reply.code(400).send({ error: '알 수 없는 요청이에요' });
+    if (!['add', 'update', 'delete', 'confirm'].includes(op)) return reply.code(400).send({ error: '알 수 없는 요청이에요' });
     try {
       const { version, result } = editMypm(uid, (m) => {
         m.dividendRecords = Array.isArray(m.dividendRecords) ? m.dividendRecords : [];
@@ -146,6 +181,25 @@ export default async function mypmEditRoutes(app: FastifyInstance) {
         };
         const removeAdj = (divId: string) => { m.cashAdjRecords = m.cashAdjRecords.filter((r: any) => r.divId !== divId); };
         const negative = () => [...touched].filter((a) => (Number(cash[a]) || 0) < 0).map((accId) => ({ accId, cash: Number(cash[accId]) || 0 }));
+
+        if (op === 'confirm') {
+          const year = Number(b.year), month = Number(b.month), code = String(b.code || '');
+          if (!(year >= 2000 && year <= 2100) || !(month >= 1 && month <= 12) || !code) throw new EditError(400, '확정할 배당을 찾을 수 없어요');
+          const est = autoEstimateFor(m, etfIndex(ETF_PATH), year, month, code);
+          if (est === 'exists') throw new EditError(409, '이미 실제 기록이 있는 배당이에요');
+          if (!est) throw new EditError(404, '확정할 예상 배당이 없어요');
+          const hasAcc = Object.keys(est.shares).length > 0;
+          const accounts: Record<string, number> = {};
+          if (hasAcc) for (const [a, q] of Object.entries(est.shares)) accounts[a] = Math.round(est.ps * q);
+          const recId = String(Date.now()) + Math.floor(Math.random() * 1000);
+          recs.push({
+            id: recId, year, month, day: est.day,
+            stocksPerShare: { [code]: est.ps }, stocksShares: { [code]: hasAcc ? est.shares : est.qtyTot }, accounts,
+          });
+          applyCash(accounts, +1);
+          pushAdj(recId, `${year}-${String(month).padStart(2, '0')}-${String(est.day).padStart(2, '0')}`, accounts);
+          return { id: recId, negative: negative() };
+        }
 
         const id = String(b.id || '');
         const idx = op === 'add' ? -1 : recs.findIndex((r) => String(r.id) === id);
@@ -202,6 +256,111 @@ export default async function mypmEditRoutes(app: FastifyInstance) {
         if (cur) recs[idx] = rec; else recs.push(rec);
         if (!rec.skipCash) { applyCash(rec.accounts, +1); pushAdj(recId, date, rec.accounts); }
         return { id: recId, negative: negative() };
+      });
+      try { recomputeDerivedForUser(uid); } catch (e) { req.log.error(e, 'derived recompute failed'); }
+      return { ok: true, version, ...result };
+    } catch (e) {
+      if (e instanceof EditError) return reply.code(e.code).send({ error: e.message });
+      throw e;
+    }
+  });
+
+  // 매수·매도 한 건 — 웹 saveAccTrade / deleteTrade 와 같은 규칙
+  //   { op:'add', type:'buy'|'sell', accId, code, date, qty, price, name?, newPrice? }
+  //     · 매수: 계좌 현금 ≥ 금액이어야 함. 수량 += qty, 평균단가 = 가중평균(반올림), 현금 −= 금액
+  //     · 매도: 보유 수량 ≥ qty. 수량 −= qty(0이면 계좌에서 제거, 평균단가 유지), 현금 += 금액
+  //     · 처음 사는 종목이면 보유종목에 새로 추가(name·newPrice 는 앱이 시세 조회로 채움)
+  //   { op:'delete', id } — 거래를 되돌림(매수 취소: 수량 −, 현금 + / 매도 취소: 현금이 모자라면 거부)
+  //   함께 바뀌는 것: 거래내역(trades), 현금(cashAccounts), 현금 이력(cashAdjRecords, tradeId 연결), 보유수량 이력(holdingsHist)
+  app.post('/api/mypm/trades', async (req, reply) => {
+    const uid = userId(req);
+    const b = (req.body || {}) as any;
+    const op = String(b.op || '');
+    if (!['add', 'delete'].includes(op)) return reply.code(400).send({ error: '알 수 없는 요청이에요' });
+    try {
+      const { version, result } = editMypm(uid, (m) => {
+        m.holdings = Array.isArray(m.holdings) ? m.holdings : [];
+        m.trades = Array.isArray(m.trades) ? m.trades : [];
+        m.cashAccounts = m.cashAccounts && typeof m.cashAccounts === 'object' ? m.cashAccounts : {};
+        m.cashAdjRecords = Array.isArray(m.cashAdjRecords) ? m.cashAdjRecords : [];
+        const cash: Record<string, number> = m.cashAccounts;
+        const fmt = (n: number) => Math.round(n).toLocaleString('ko-KR');
+
+        if (op === 'delete') {
+          const r = m.trades.find((x: any) => x.id === b.id);
+          if (!r) throw new EditError(404, '이미 삭제된 거래예요');
+          const h = m.holdings.find((x: any) => String(x.code) === String(r.code));
+          const qty = Number(r.qty) || 0;
+          const total = qty * (Number(r.price) || 0);
+          const cur = Number(cash[r.accId]) || 0;
+          if (r.type === 'buy') {
+            if (h?.accounts?.[r.accId]) {
+              const a = h.accounts[r.accId];
+              const nq = (Number(a.qty) || 0) - qty;
+              if (nq < 0) throw new EditError(400, '보유 수량이 부족해 삭제할 수 없어요');
+              a.qty = nq;
+              if (nq === 0) delete h.accounts[r.accId];
+            }
+            cash[r.accId] = cur + total;
+          } else {
+            if (cur < total) throw new EditError(400, '계좌 현금이 부족해 삭제할 수 없어요');
+            if (h) {
+              h.accounts = h.accounts || {};
+              const a = h.accounts[r.accId] || { qty: 0, avgPrice: 0 };
+              a.qty = (Number(a.qty) || 0) + qty;
+              h.accounts[r.accId] = a;
+            }
+            cash[r.accId] = cur - total;
+          }
+          m.trades = m.trades.filter((x: any) => x.id !== b.id);
+          m.cashAdjRecords = m.cashAdjRecords.filter((x: any) => x.tradeId !== b.id);
+          snapshotHoldingsToday(m);
+          return { id: String(b.id) };
+        }
+
+        const type = b.type === 'sell' ? 'sell' : b.type === 'buy' ? 'buy' : '';
+        const accId = String(b.accId || '');
+        const code = String(b.code || '').trim().toUpperCase();
+        const date = String(b.date || '');
+        const qty = Math.round(Number(b.qty) || 0);
+        const price = Math.round(Number(b.price) || 0);
+        if (!type) throw new EditError(400, '매수·매도를 선택해 주세요');
+        if (!activeAccountIds(m.appSettings).includes(accId)) throw new EditError(400, '계좌를 선택해 주세요');
+        if (!/^[0-9A-Z]{6}$/.test(code)) throw new EditError(400, '종목코드를 확인해 주세요');
+        if (!DATE_RE.test(date) || isNaN(Date.parse(date))) throw new EditError(400, '날짜를 확인해 주세요');
+        if (!(qty > 0)) throw new EditError(400, '수량을 입력해 주세요');
+        if (!(price > 0)) throw new EditError(400, '단가를 입력해 주세요');
+
+        let h = m.holdings.find((x: any) => String(x.code) === code);
+        if (!h) {
+          if (type === 'sell') throw new EditError(400, '보유하지 않은 종목은 매도할 수 없어요');
+          const np = Math.max(0, Number(b.newPrice) || 0);
+          h = { code, name: String(b.name || '').trim().slice(0, 60) || code, quantity: 0, accounts: {}, price: np || price, change: 0, changeRate: 0, suffix: null, updatedAt: Date.now() };
+          m.holdings.push(h);
+        }
+        h.accounts = h.accounts || {};
+        const total = qty * price;
+        const curCash = Number(cash[accId]) || 0;
+        const a = h.accounts[accId] || { qty: 0, avgPrice: 0 };
+        const curQty = Number(a.qty) || 0;
+        const curAvg = Number(a.avgPrice) || 0;
+        if (type === 'buy' && curCash < total) throw new EditError(400, `계좌 현금이 부족해요 (필요 ${fmt(total)}원, 현재 ${fmt(curCash)}원)`);
+        if (type === 'sell' && qty > curQty) throw new EditError(400, `보유 수량이 부족해요 (보유 ${fmt(curQty)}주)`);
+        if (type === 'buy') {
+          const nq = curQty + qty;
+          h.accounts[accId] = { qty: nq, avgPrice: nq > 0 ? Math.round((curQty * curAvg + qty * price) / nq) : price };
+          cash[accId] = curCash - total;
+        } else {
+          const nq = curQty - qty;
+          h.accounts[accId] = { qty: nq, avgPrice: curAvg };
+          if (nq === 0) delete h.accounts[accId];
+          cash[accId] = curCash + total;
+        }
+        const rec = { id: genId(), date, type, accId, code, name: h.name, qty, price, total };
+        m.trades.push(rec);
+        m.cashAdjRecords.push({ id: genId(), date, accId, type: type === 'buy' ? 'sub' : 'add', amount: total, note: type === 'buy' ? '매수' : '매도', tradeId: rec.id });
+        snapshotHoldingsToday(m);
+        return { id: rec.id };
       });
       try { recomputeDerivedForUser(uid); } catch (e) { req.log.error(e, 'derived recompute failed'); }
       return { ok: true, version, ...result };

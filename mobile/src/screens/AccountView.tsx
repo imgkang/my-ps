@@ -1,6 +1,7 @@
 // 설정 › 계정 — 로그인 계정 확인, 로그아웃, 개인정보처리방침, 계정 삭제(앱스토어 필수: 앱 안에서 탈퇴 가능해야 함)
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert } from '@/lib/alert';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import * as WebBrowser from 'expo-web-browser';
