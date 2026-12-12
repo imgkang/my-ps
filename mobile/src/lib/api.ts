@@ -1,6 +1,6 @@
 // 백엔드 API 클라이언트 — 앱은 서버가 계산한 결과만 받아 표시한다(계산식은 서버 전용).
 import { API_BASE } from './config';
-import { demoBundle, demoDerived, demoDividends, demoEditDeposit, demoMe, demoRecords, isDemo } from './demo';
+import { demoBundle, demoDerived, demoDividends, demoEditCash, demoEditDeposit, demoMe, demoRecords, isDemo } from './demo';
 
 export class AuthError extends Error {}
 
@@ -39,11 +39,14 @@ export interface Txn {
   id?: string; accId: string; date: string; amount: number; anse?: number;
   transfer?: { role?: 'from' | 'to'; total?: number };
 }
+// 현금 이력 한 건 — 직접 넣은 조정, 또는 입출금(txnId)·매매(tradeId)·배당(divId)이 남긴 연동 기록
+export interface CashAdj { id: string; date: string; accId: string; type: 'add' | 'sub'; amount: number; note?: string; txnId?: string; tradeId?: string; divId?: string }
+export const isLinkedAdj = (r: CashAdj) => !!(r.txnId || r.tradeId || r.divId);
 // 매수·매도 한 건
 export interface Trade { id: string; date: string; type: 'buy' | 'sell'; accId: string; code: string; name?: string; qty: number; price: number; total?: number }
 export interface Bundle {
   version?: number;
-  mypm?: { holdings?: Holding[]; appSettings?: AppSettings; cashAccounts?: Record<string, number>; deposits?: { transactions?: Txn[] }; trades?: Trade[] };
+  mypm?: { holdings?: Holding[]; appSettings?: AppSettings; cashAccounts?: Record<string, number>; deposits?: { transactions?: Txn[] }; trades?: Trade[]; cashAdjRecords?: CashAdj[] };
 }
 // 계좌기록(서버 계산): 기록별 평가액 v·원금 p·직전 대비 기간손익 profit·기간수익률 rate(%)
 export interface RecRow {
@@ -121,6 +124,12 @@ export interface DividendEditResult { ok: true; version: number; id: string; neg
 export type TradeEdit =
   | { op: 'add'; type: 'buy' | 'sell'; accId: string; code: string; date: string; qty: number; price: number; name?: string; newPrice?: number }
   | { op: 'delete'; id: string };
+// 현금 조정 한 건 — 더하기·빼기, 또는 잔액 맞추기(실제 예수금 입력 → 차이만큼 조정 기록)
+export type CashEdit =
+  | { op: 'add'; accId: string; date: string; type: 'add' | 'sub'; amount: number; note?: string }
+  | { op: 'update'; id: string; accId: string; date: string; type: 'add' | 'sub'; amount: number; note?: string }
+  | { op: 'delete'; id: string }
+  | { op: 'set'; accId: string; date: string; balance: number; note?: string };
 export interface StockHit { code: string; name: string }
 
 async function post<T>(path: string, token: string, body: unknown): Promise<T> {
@@ -142,6 +151,8 @@ export const api = {
     isDemo(t) ? Promise.resolve<DividendEditResult>({ ok: true, version: 1, id: 'demo', negative: [] }) : post<DividendEditResult>('/api/mypm/dividends', t, e),
   editTrade: (t: string, e: TradeEdit) =>
     isDemo(t) ? Promise.resolve({ ok: true as const, version: 1, id: 'demo' }) : post<{ ok: true; version: number; id: string }>('/api/mypm/trades', t, e),
+  editCash: (t: string, e: CashEdit) =>
+    isDemo(t) ? Promise.resolve(demoEditCash(e)) : post<{ ok: true; version: number; id: string; cash: number }>('/api/mypm/cash', t, e),
   // 종목 검색·시세 — 서버 시세 중계(/api/price)로 네이버 자동완성·기본정보 조회
   searchStock: async (t: string, q: string): Promise<StockHit[]> => {
     if (isDemo(t)) return [{ code: '069500', name: 'KODEX 200' }, { code: '133690', name: 'TIGER 미국나스닥100' }].filter((x) => x.name.includes(q) || x.code.startsWith(q));

@@ -1,7 +1,7 @@
 // 미리보기 모드 — 개발 중(Expo Go·개발 서버)에만 켜지는 샘플 데이터 화면.
 //   정식 빌드(TestFlight·앱스토어)에서는 __DEV__ 가 false 라 버튼도, 샘플 응답도 모두 꺼진다.
 //   숫자는 화면 확인용으로 지어낸 값이며 서버 계산식과 무관하다(계산식은 서버 전용 원칙 유지).
-import type { Bundle, DepositEdit, Derived, DividendView, DivEntry, Holding, Me, RecordsView, RecRow, Txn } from './api';
+import type { Bundle, CashAdj, CashEdit, DepositEdit, Derived, DividendView, DivEntry, Holding, Me, RecordsView, RecRow, Txn } from './api';
 
 export const DEMO_ENABLED = __DEV__;
 export const DEMO_TOKEN = '__mypm_demo__';
@@ -26,10 +26,21 @@ const demoTxns: Txn[] = Object.entries(DEMO_PRINCIPAL).flatMap(([accId, total]) 
 
 export const demoMe: Me = { id: 0, email: 'preview@example.com', name: '미리보기' };
 
+// 샘플 현금과 현금 이력(직접 조정 몇 건 + 입금 연동 한 건)
+const demoCash: Record<string, number> = { dc: 1450000, pension1: 820000, pension2: 310000, irp: 1240000, wife_pension1: 300000 };
+const demoCashAdj: CashAdj[] = [
+  { id: 'ca1', date: '2026-11-28', accId: 'irp', type: 'sub', amount: 12000, note: '수수료' },
+  { id: 'ca2', date: '2026-10-02', accId: 'pension1', type: 'add', amount: 3150, note: '예탁금 이용료' },
+  { id: 'ca3', date: '2026-09-15', accId: 'dc', type: 'add', amount: 48000, note: '잔액 맞추기' },
+  { id: 'ca4', date: '2026-09-15', accId: 'pension1', type: 'add', amount: 1000000, note: '납입', txnId: 'pension1_2026' },
+];
+
 export const demoBundle: Bundle = {
   version: 1,
   mypm: {
     appSettings: { hasWife: true, wifeTitle: '배우자' },
+    cashAccounts: demoCash,
+    cashAdjRecords: demoCashAdj,
     deposits: { transactions: demoTxns },
     holdings: [
       H('360750', 'TIGER 미국S&P500', 24310, 215, { pension1: { qty: 2000, avgPrice: 17500 }, irp: { qty: 800, avgPrice: 18200 } }),
@@ -69,6 +80,28 @@ export function demoEditDeposit(e: DepositEdit): { ok: true; version: number } {
     if (t) Object.assign(t, { accId: e.accId, date: e.date, amount: e.amount, anse: e.anse || undefined });
   }
   return { ok: true, version: 1 };
+}
+
+// 미리보기: 현금 조정도 메모리에만 반영
+export function demoEditCash(e: CashEdit): { ok: true; version: number; id: string; cash: number } {
+  const sg = (r: CashAdj) => (r.type === 'add' ? r.amount : -r.amount);
+  if (e.op === 'delete') {
+    const i = demoCashAdj.findIndex((x) => x.id === e.id);
+    if (i < 0) return { ok: true, version: 1, id: e.id, cash: 0 };
+    const r = demoCashAdj[i];
+    demoCash[r.accId] = (demoCash[r.accId] || 0) - sg(r);
+    demoCashAdj.splice(i, 1);
+    return { ok: true, version: 1, id: e.id, cash: demoCash[r.accId] };
+  }
+  const cur = demoCash[e.accId] || 0;
+  const type = e.op === 'set' ? (e.balance >= cur ? 'add' : 'sub') : e.type;
+  const amount = e.op === 'set' ? Math.abs(e.balance - cur) : e.amount;
+  if (e.op === 'update') {
+    const r = demoCashAdj.find((x) => x.id === e.id);
+    if (r) { demoCash[r.accId] = (demoCash[r.accId] || 0) - sg(r); Object.assign(r, { accId: e.accId, date: e.date, type, amount, note: e.note }); }
+  } else demoCashAdj.push({ id: `demo_${Date.now()}`, accId: e.accId, date: e.date, type, amount, note: e.note || (e.op === 'set' ? '잔액 맞추기' : '') });
+  demoCash[e.accId] = (demoCash[e.accId] || 0) + (type === 'add' ? amount : -amount);
+  return { ok: true, version: 1, id: '', cash: demoCash[e.accId] };
 }
 
 // 미리보기: 계좌기록 샘플(분기마다 한 번 기록한 것처럼). 숫자는 화면 확인용으로 지어낸 값
