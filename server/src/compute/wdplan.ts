@@ -623,7 +623,8 @@ export interface WdYearRow {
 export interface WdView {
   ready: boolean; message?: string; currentYear: number;
   hasWife: boolean; wifeTitle: string; myBirthYear: number; wifeBirthYear: number;
-  settings: { returnRate: number; inflation: number; endAge: number; pensionMode: 'include' | 'add'; minStartYear: number | null; maxYear: number };
+  settings: { returnRate: number; inflation: number; endAge: number; pensionMode: 'include' | 'add'; minStartYear: number | null; maxYear: number;
+    retireAge: number; basicWithdraw: number; myAutoConsolidate: boolean; wifeAutoConsolidate: boolean };
   periods: WdPeriodView[];
   incomes: { who: 'my' | 'wife'; k: string; label: string; monthlyManwon: number; mode: string; years: number; modes: string[]; startYear: number }[];
   housing: { monthlyManwon: number; startYear: number; startMonth: number } | null;
@@ -702,7 +703,8 @@ export function computeWdView(ctx: AnnualCtx, mypm: any): WdView {
   const base: WdView = {
     ready: false, currentYear: cy, hasWife, wifeTitle, myBirthYear: myBY, wifeBirthYear: wifeBY,
     settings: { returnRate: Number(wp.returnRate) || 4, inflation: Number(wp.inflation) || 2.2, endAge: wdEndAge(wp), pensionMode: wdPensionMode(wp),
-      minStartYear: minPeriodStartYear(s), maxYear: wdMaxYear(wp, myBY) },
+      minStartYear: minPeriodStartYear(s), maxYear: wdMaxYear(wp, myBY),
+      retireAge: Number(wp.retireAge) || 60, basicWithdraw: Number(wp.basicWithdraw) || 0, myAutoConsolidate: !!wp.myAutoConsolidate, wifeAutoConsolidate: !!wp.wifeAutoConsolidate },
     periods: periodViews(wp, s, []), incomes, housing, metrics: null, shortfall: null,
     cons: { virtual: false, my: false, wife: false, myYear: null, wifeYear: null }, isaRouting: [],
     startYear: Number(wp.startYear) || 0, accounts: [], rows: [],

@@ -2,13 +2,14 @@
 //   계좌별 시작 잔액·세금·생존 나이 같은 계산은 모두 서버(/api/mypm/withdrawal), 앱은 받아서 더하고 표시만 한다.
 //   편집: 인출 구간, 수익률·물가·계산 종료 나이·연금수입 포함/가산, 공적연금·주택연금 월액 — 서버 /api/mypm/wdplan
 //   시나리오: 저장·불러오기·이름·삭제·순서 /api/mypm/wdplan(op scen*), 비교 /api/mypm/wdcompare (WdCompare)
-//   계좌 통합·인출 준비·세율 설정은 아직 웹 화면(아래 버튼).
+//   맨 위: 도움말(?)·인출설정·계좌 통합(가상) — WdTools. 계좌 통합 실제 실행·인출 준비는 아직 웹 화면(아래 버튼).
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Dimensions, KeyboardAvoidingView, Modal, Platform, Pressable, RefreshControl, ScrollView, type ScrollViewInstance, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { WdCompare } from '@/components/WdCompare';
 import { WdPeriodSheet, contribLabel, typeLabel } from '@/components/WdPeriodSheet';
 import { WdTimeline } from '@/components/WdTimeline';
+import { WdConsSheet, WdHelpSheet, WdSettingsSheet } from '@/components/WdTools';
 import { WebPanel } from '@/components/WebPanel';
 import { Card, Centered, Pv, SectionTitle } from '@/components/ui';
 import { Alert } from '@/lib/alert';
@@ -293,6 +294,7 @@ export default function PlanWithdraw() {
   hsync.lock = (on) => setLockY(on);
   hsync.settle = (i) => { const n = Math.max(0, Math.min(i, rows.length - 1)); if (n === rows.findIndex((x) => x.y === fxYearRef.current)) return; hsync.fromScroll = true; setSel(n); };
   const [web, setWeb] = useState(false);
+  const [tool, setTool] = useState<'help' | 'set' | 'cons' | null>(null);   // 도움말·인출설정·계좌 통합 창
   const [scPick, setScPick] = useState(false);   // 시나리오 드롭다운 목록
   const [nameEdit, setNameEdit] = useState<Parameters<typeof NameEdit>[0]['cfg']>(null);
   const [cmp, setCmp] = useState<string[] | null>(null);
@@ -472,6 +474,21 @@ export default function PlanWithdraw() {
     <ScrollView style={{ backgroundColor: t.bg }} contentContainerStyle={{ paddingTop: 4, paddingBottom: 120 }}
       directionalLockEnabled scrollEnabled={!lockY}
       refreshControl={<RefreshControl refreshing={pulling} onRefresh={onPull} tintColor={t.accent} />}>
+
+      {/* 제목 줄: 도움말 · 인출설정 · 계좌 통합 (웹 인출계획 제목 옆 버튼) */}
+      <View style={s.toolRow}>
+        <Text style={[s.toolTitle, { color: t.text }]}>인출계획</Text>
+        <Pressable onPress={() => { tap(); setTool('help'); }} hitSlop={8} style={[s.helpDot, { borderColor: t.sub }]}>
+          <Text style={[s.helpQ, { color: t.sub }]}>?</Text>
+        </Pressable>
+        <View style={{ flex: 1 }} />
+        <Pressable onPress={() => { tap(); setTool('set'); }} style={[s.toolBtn, { borderColor: t.line, backgroundColor: t.card }]}>
+          <Text style={[s.toolBtnT, { color: t.text }]}>인출설정</Text>
+        </Pressable>
+        <Pressable onPress={() => { tap(); setTool('cons'); }} style={[s.toolBtn, { borderColor: view.cons.virtual ? t.accent : t.line, backgroundColor: view.cons.virtual ? t.accentSoft : t.card }]}>
+          <Text style={[s.toolBtnT, { color: view.cons.virtual ? t.accent : t.text }]}>계좌 통합{view.cons.virtual ? ' ✓' : ''}</Text>
+        </Pressable>
+      </View>
 
       {/* 현재가치 표시 안내 — 화면 맨 위 한 번만 */}
       <View style={s.legend}>
@@ -851,10 +868,13 @@ export default function PlanWithdraw() {
       ) : null}
 
       <Pressable onPress={() => { tap(); setWeb(true); }} style={[s.webBtn, { borderColor: t.line, backgroundColor: t.card }]}>
-        <Text style={[s.webText, { color: t.text }]}>계좌 통합·인출 준비·세율 설정 ›</Text>
+        <Text style={[s.webText, { color: t.text }]}>계좌 통합 실제 실행·인출 준비·세율 설정 ›</Text>
         <Text style={[s.small, { color: t.sub, marginTop: 3 }]}>아직 웹 인출계획 화면에서 할 수 있어요</Text>
       </Pressable>
 
+      <WdHelpSheet visible={tool === 'help'} onClose={() => setTool(null)} />
+      <WdSettingsSheet visible={tool === 'set'} view={view} onClose={() => setTool(null)} onSaved={() => { setTool(null); load(); reload(); }} />
+      <WdConsSheet visible={tool === 'cons'} onClose={() => setTool(null)} onSaved={() => { load(); reload(); }} onOpenWeb={() => setWeb(true)} />
       {sheet ? <WdPeriodSheet visible view={view} idx={sheet.idx} insertAt={sheet.insertAt} onClose={() => setSheet(null)} onSaved={() => { setSheet(null); load(); reload(); }} /> : null}
       <NumEdit cfg={numEdit} onClose={() => setNumEdit(null)} t={t} />
       <NameEdit cfg={nameEdit} onClose={() => setNameEdit(null)} t={t} />
@@ -884,6 +904,12 @@ const s = StyleSheet.create({
   warn: { borderRadius: 12, padding: 12, marginTop: 12 },
   warnText: { fontSize: 13.5, lineHeight: 20 },
   empty: { fontSize: 14, lineHeight: 21 },
+  toolRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 20, paddingTop: 8, paddingBottom: 6 },
+  toolTitle: { fontSize: 20, fontWeight: '800' },
+  helpDot: { width: 22, height: 22, borderRadius: 11, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
+  helpQ: { fontSize: 13, fontWeight: '800' },
+  toolBtn: { borderRadius: 999, borderWidth: 1, paddingHorizontal: 12, paddingVertical: 7 },
+  toolBtnT: { fontSize: 13.5, fontWeight: '700' },
   legend: { flexDirection: 'row', alignItems: 'flex-start', flexWrap: 'wrap', paddingHorizontal: 20, paddingTop: 4, paddingBottom: 2 },
   legendT: { fontSize: 11.5 },
   pToggle: { alignSelf: 'center', paddingVertical: 8, paddingHorizontal: 16 },

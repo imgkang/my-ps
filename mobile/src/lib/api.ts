@@ -1,6 +1,6 @@
 // 백엔드 API 클라이언트 — 앱은 서버가 계산한 결과만 받아 표시한다(계산식은 서버 전용).
 import { API_BASE } from './config';
-import { demoAnnual, demoBundle, demoDerived, demoDividends, demoEditCash, demoEditDeposit, demoEditPlan, demoEditWd, demoMe, demoWdCompare, demoWithdrawal, demoWdYear, demoRecords, isDemo } from './demo';
+import { demoAnnual, demoBundle, demoDerived, demoDividends, demoEditCash, demoEditDeposit, demoEditPlan, demoEditWd, demoMe, demoWdCompare, demoWithdrawal, demoWdYear, demoWdCons, demoRecords, isDemo } from './demo';
 
 export class AuthError extends Error {}
 
@@ -99,6 +99,7 @@ function demoResponse(path: string): unknown {
   if (path.startsWith('/api/mypm/dividends')) return demoDividends(Number(new URLSearchParams(path.split('?')[1] || '').get('year')));
   if (path === '/api/mypm/annual') return demoAnnual();
   if (path === '/api/mypm/withdrawal') return demoWithdrawal();
+  if (path === '/api/mypm/wdcons') return demoWdCons();
   if (path.startsWith('/api/mypm/wdyear')) return demoWdYear(Number(new URLSearchParams(path.split('?')[1] || '').get('y')));
   if (path.startsWith('/api/mypm/records')) return demoRecords(new URLSearchParams(path.split('?')[1] || '').get('acc'));
   throw new Error('미리보기 모드에서는 쓸 수 없는 기능이에요');
@@ -218,7 +219,8 @@ export interface WdIncome { who: 'my' | 'wife'; k: 'np' | 'gp' | 'sp'; label: st
 export interface WdView {
   dataVersion: number; ready: boolean; message?: string; currentYear: number;
   hasWife: boolean; wifeTitle: string; myBirthYear: number; wifeBirthYear: number;
-  settings: { returnRate: number; inflation: number; endAge: number; pensionMode: 'include' | 'add'; minStartYear: number | null; maxYear: number };
+  settings: { returnRate: number; inflation: number; endAge: number; pensionMode: 'include' | 'add'; minStartYear: number | null; maxYear: number;
+    retireAge?: number; basicWithdraw?: number; myAutoConsolidate?: boolean; wifeAutoConsolidate?: boolean };   // 인출설정 창
   periods: WdPeriod[]; incomes: WdIncome[]; housing: { monthlyManwon: number; startYear: number; startMonth: number } | null;
   metrics: WdMetrics | null; shortfall: { maxMonthly: number | null; target: number } | null;
   cons: { virtual: boolean; my: boolean; wife: boolean; myYear: number | null; wifeYear: number | null };
@@ -230,6 +232,13 @@ export interface WdView {
 // 선택한 해의 항목별 계산식 (/api/mypm/wdyear?y=) — 키: acc:<id>, pubMy, pubWife, housing, retireTax, pensionTax, npTax, health, tax, total, net, pv
 export interface WdFx { title: string; lines: string[] }
 export interface WdYearFx { y: number; items: Record<string, WdFx> }
+// 계좌 통합(가상) 화면 (/api/mypm/wdcons) — 금액은 원, 기준연도 말 예상
+export interface WdConsAcc { id: string; name: string; dc: boolean; total: number; anse: number; dcRaw: number }
+export interface WdConsPerson { who: 'my' | 'wife'; baseYear: number; accounts: WdConsAcc[]; auto: { pp1Ids: string[]; pp2Ids: string[] } | null; dcEarnedManwon: number }
+export interface WdConsView {
+  ready: boolean; message?: string; startYear: number; hasWife: boolean; wifeTitle: string; people: WdConsPerson[];
+  applied: { myPP1Anse: number; wifePP1Anse: number } | null; autoOn: { my: boolean; wife: boolean }; realAvailable: boolean;
+}
 // 인출계획 시나리오 (웹과 같은 목록 — 번들 mypm.wdScenarios)
 export interface WdScenario { idx: number; name: string; savedAt: string; startYear: number | null; returnRate: number | null; monthlyNet: number | null; survivalAge: number | null; hasPlan: boolean }
 export interface WdCmpRun {
@@ -245,7 +254,11 @@ export interface WdCmpResult extends WdCmpRun {
 export interface WdCmpItem { key: string; name: string; r: WdCmpResult | null; stress: Record<string, WdCmpRun | null> | null }
 export type WdPeriodInput = Pick<WdPeriod, 'startYear' | 'type' | 'totalAmount' | 'myAmount' | 'wifeAmount' | 'wifeContrib' | 'wifeRatio' | 'pct' | 'drainYear' | 'wifeDrainYear' | 'splitValType'>;
 export type WdEdit =
-  | { op: 'settings'; returnRate?: number; inflation?: number; endAge?: number; pensionMode?: 'include' | 'add' }
+  | { op: 'settings'; returnRate?: number; inflation?: number; endAge?: number; pensionMode?: 'include' | 'add';
+      retireAge?: number; basicWithdraw?: number; myAutoConsolidate?: boolean; wifeAutoConsolidate?: boolean }
+  | { op: 'consApply'; my?: { pp1Ids: string[]; pp1AnseMv: number }; wife?: { pp1Ids: string[]; pp1AnseMv: number } }
+  | { op: 'consClear' }
+  | { op: 'dcEarned'; who: 'my' | 'wife'; manwon: number }
   | { op: 'periods'; periods: WdPeriodInput[] }
   | { op: 'income'; who: 'my' | 'wife'; k: string; monthlyManwon?: number; mode?: string; years?: number }
   | { op: 'housing'; monthlyManwon: number }
@@ -295,6 +308,7 @@ export const api = {
     isDemo(t) ? Promise.resolve<IsaPreview>({ B: 150000000, baseOnly: 90000000, X: 150000000, seg: 3000000, rate: 6, count: 24, prinThis: 2400 })
       : post<IsaPreview>('/api/mypm/annual/isa-preview', t, { plan, isaTransfer }),
   withdrawal: (t: string) => request<WdView>('/api/mypm/withdrawal', t),
+  wdCons: (t: string) => request<WdConsView>('/api/mypm/wdcons', t),
   wdYear: (t: string, y: number) => request<WdYearFx>(`/api/mypm/wdyear?y=${y}`, t),
   wdCompare: (t: string, keys: string[], endAge?: number | null) =>
     (isDemo(t) ? Promise.resolve(demoWdCompare(keys, endAge)) : post<{ items: WdCmpItem[] }>('/api/mypm/wdcompare', t, { keys, endAge: endAge ?? null })),
