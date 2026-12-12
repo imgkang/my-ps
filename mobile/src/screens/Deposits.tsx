@@ -5,6 +5,7 @@ import { useMemo, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Line, Path, Rect } from 'react-native-svg';
 import * as Haptics from 'expo-haptics';
+import { AccountChips } from '@/components/AccountChips';
 import { BulkTxnSheet } from '@/components/BulkTxnSheet';
 import { smoothPath } from '@/components/LineChart';
 import { TransferSheet } from '@/components/TransferSheet';
@@ -169,6 +170,9 @@ export default function Deposits() {
       contentContainerStyle={{ paddingTop: 4, paddingBottom: 120 }}
       refreshControl={<RefreshControl refreshing={loading} onRefresh={() => { tap(); reload(); }} tintColor={t.accent} />}
     >
+      {/* 계좌 선택 — 기록 › 계좌 화면과 같은 위치·모양 */}
+      <AccountChips accIds={accIds} value={acc} onChange={(id) => { setAcc(id); setYearSel(null); setOpen(null); }} settings={settings} />
+
       {/* 추가 버튼은 스크롤 없이 바로 보이게 맨 위에 */}
       <View style={s.actions}>
         <Pressable onPress={() => { tap(); setEditor({ txn: null }); }} style={({ pressed }) => [s.action, { backgroundColor: t.accent, borderColor: t.accent, opacity: pressed ? 0.8 : 1 }]}>
@@ -186,11 +190,6 @@ export default function Deposits() {
         <Text style={[s.label, { color: t.sub }]}>{acc ? `${accName(acc, settings)} 순입금` : '전체 순입금 합계'}</Text>
         <Text style={[s.big, { color: t.text }]}>{total ? won(total) : '-'}{total ? <Text style={[s.unit, { color: t.sub }]}> 원</Text> : null}</Text>
         <SourceChips src={src} />
-        {acc ? (
-          <Pressable onPress={() => { tap(); setAcc(null); setYearSel(null); }} hitSlop={8}>
-            <Text style={[s.clear, { color: t.accent }]}>전체 계좌 보기</Text>
-          </Pressable>
-        ) : null}
       </Card>
 
       {chart ? (
@@ -314,7 +313,6 @@ const s = StyleSheet.create({
   label: { fontSize: 14 },
   big: { fontSize: 30, fontWeight: '800', marginTop: 6, fontVariant: ['tabular-nums'] },
   unit: { fontSize: 17, fontWeight: '600' },
-  clear: { fontSize: 14, fontWeight: '600', marginTop: 12 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10 },
   srcChip: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
   srcChipText: { fontSize: 12.5, fontWeight: '700', fontVariant: ['tabular-nums'] },
