@@ -1,7 +1,7 @@
 // 미리보기 모드 — 개발 중(Expo Go·개발 서버)에만 켜지는 샘플 데이터 화면.
 //   정식 빌드(TestFlight·앱스토어)에서는 __DEV__ 가 false 라 버튼도, 샘플 응답도 모두 꺼진다.
 //   숫자는 화면 확인용으로 지어낸 값이며 서버 계산식과 무관하다(계산식은 서버 전용 원칙 유지).
-import type { WdCmpItem, AnnualView, Bundle, CashAdj, CashEdit, DepositEdit, Derived, DividendView, DivEntry, Holding, Me, PlanEdit, PlanEditResult, PlanItem, RecordsView, RecRow, Txn, WdEdit, WdPeriod, WdView, WdYearFx } from './api';
+import type { WdCmpItem, AnnualView, Bundle, CashAdj, CashEdit, DepositEdit, Derived, DividendView, DivEntry, Holding, Me, PlanEdit, PlanEditResult, PlanItem, RecordsView, RecRow, Txn, WdEdit, WdPeriod, WdView, WdYearFx, WdConsView } from './api';
 
 export const DEMO_ENABLED = __DEV__;
 export const DEMO_TOKEN = '__mypm_demo__';
@@ -284,6 +284,7 @@ export function demoEditPlan(e: PlanEdit): PlanEditResult {
 
 // 미리보기: 인출계획 샘플 — 단순 계산으로 지어낸 숫자(서버 계산식과 무관)
 const demoWd = {
+  retireAge: 60, basicWithdraw: 15, myCons: true, wifeCons: true, consApplied: null as null | { myPP1Anse: number; wifePP1Anse: number },
   returnRate: 4, inflation: 2.2, endAge: 95, pensionMode: 'include' as 'include' | 'add',
   periods: [
     { startYear: 2033, type: 'fixed', totalAmount: 400, myAmount: 300, wifeAmount: 100, wifeContrib: 'fixed', wifeRatio: 50, pct: 4, drainYear: null, wifeDrainYear: null, splitValType: 'pv' },
@@ -333,8 +334,9 @@ export function demoWithdrawal(): WdView {
   const last = rows[rows.length - 1];
   const fin = Object.values(last.bal || {}).reduce((a, b) => a + b, 0);
   return {
-    dataVersion: 1, ready: true, currentYear: cy, hasWife: true, wifeTitle: '아내', myBirthYear: by, wifeBirthYear: wby,
-    settings: { returnRate: demoWd.returnRate, inflation: demoWd.inflation, endAge: demoWd.endAge, pensionMode: demoWd.pensionMode, minStartYear: 2030, maxYear: end },
+    dataVersion: 1, ready: true, currentYear: cy, hasWife: true, wifeTitle: '배우자', myBirthYear: by, wifeBirthYear: wby,
+    settings: { returnRate: demoWd.returnRate, inflation: demoWd.inflation, endAge: demoWd.endAge, pensionMode: demoWd.pensionMode, minStartYear: 2030, maxYear: end,
+      retireAge: demoWd.retireAge, basicWithdraw: demoWd.basicWithdraw, myAutoConsolidate: demoWd.myCons, wifeAutoConsolidate: demoWd.wifeCons },
     periods,
     incomes: [{ who: 'my', k: 'np', label: '국민연금', monthlyManwon: demoWd.np, mode: 'none', years: 0, modes: ['none', 'delay', 'early'], startYear: 2040 },
       { who: 'wife', k: 'np', label: '국민연금', monthlyManwon: 80, mode: 'early', years: 1, modes: ['none', 'delay', 'early'], startYear: 2043 }],
@@ -342,7 +344,7 @@ export function demoWithdrawal(): WdView {
     metrics: { totalWithdraw: 0, totalTax: 0, finalBalance: Math.round(fin / 1e6), pvBalance: Math.round(fin / last.infl / 1e6), monthlyNetManwon: 352, minMonthlyNetManwon: 318,
       effectiveTaxRate: 6.8, depletedYear: null, depletedEarly: false, survivalAge: 100, endAge: demoWd.endAge, gapFrom: null, gapTo: null, myDryYear: null, wifeDryYear: null,
       tax: { avg: 18.4, max: 26.1, maxYear: 2041, firstYear: 2033, first: 14.2 }, health: { avg: 13.3, max: 13.3, maxYear: 2033, firstYear: 2033, first: 13.3, depN: 0 } },
-    shortfall: null, cons: { virtual: false, my: false, wife: false, myYear: null, wifeYear: null }, isaRouting: [],
+    shortfall: null, cons: { virtual: !!demoWd.consApplied, my: !!demoWd.consApplied, wife: !!demoWd.consApplied, myYear: null, wifeYear: null }, isaRouting: [],
     startYear: 2033,
     accounts: accs.map((a) => ({ id: a.id, name: a.name, color: a.color, who: a.who, dc: a.dc, joinYear: null,
       init: { anse: a.dc ? 0 : a.bal * 0.2, dcPrincipal: a.dc ? a.bal : 0, regular: a.dc ? 0 : a.bal * 0.8, total: a.bal } })),
@@ -392,8 +394,14 @@ export function demoEditWd(e: WdEdit): { ok: true; version: number } {
     if (e.inflation != null) demoWd.inflation = e.inflation;
     if (e.endAge != null) demoWd.endAge = e.endAge;
     if (e.pensionMode) demoWd.pensionMode = e.pensionMode;
+    if (e.retireAge != null) demoWd.retireAge = e.retireAge;
+    if (e.basicWithdraw != null) demoWd.basicWithdraw = e.basicWithdraw;
+    if (e.myAutoConsolidate != null) demoWd.myCons = e.myAutoConsolidate;
+    if (e.wifeAutoConsolidate != null) demoWd.wifeCons = e.wifeAutoConsolidate;
   } else if (e.op === 'periods') demoWd.periods = e.periods.map((p) => ({ ...p }));
   else if (e.op === 'income' && e.monthlyManwon != null && e.who === 'my') demoWd.np = e.monthlyManwon;
+  else if (e.op === 'consApply') { demoWd.consApplied = { myPP1Anse: (e.my?.pp1AnseMv ?? 0) * 1e6, wifePP1Anse: (e.wife?.pp1AnseMv ?? 0) * 1e6 }; demoWd.myCons = true; demoWd.wifeCons = true; }
+  else if (e.op === 'consClear') demoWd.consApplied = null;
   return { ok: true, version: 1 };
 }
 
@@ -426,4 +434,24 @@ export function demoWdYear(y: number): WdYearFx {
   items.net = { title: '세후 실수령', lines: [`총 인출 ${man(r.inc)} − 세금·보험료 ${man(tax)} = ${man(r.inc - tax)}`] };
   items.pv = { title: '오늘 돈 가치로', lines: [`세후 ${man(r.inc - tax)} ÷ 물가(1+2.5%)^${n} = ${man((r.inc - tax) / r.infl)}`] };
   return { y, items };
+}
+
+// 미리보기: 계좌 통합(가상) 화면
+export function demoWdCons(): WdConsView {
+  const M = 1e6;
+  return {
+    ready: true, startYear: 2033, hasWife: true, wifeTitle: '배우자', realAvailable: false,
+    applied: demoWd.consApplied, autoOn: { my: demoWd.myCons, wife: demoWd.wifeCons },
+    people: [
+      { who: 'my', baseYear: 2032, dcEarnedManwon: 0, auto: { pp1Ids: ['pension2', 'irp'], pp2Ids: ['pension1'] }, accounts: [
+        { id: 'dc', name: 'IRP(DC)', dc: true, total: 210 * M, anse: 0, dcRaw: 210 * M },
+        { id: 'pension1', name: '개인연금 1', dc: false, total: 160 * M, anse: 32 * M, dcRaw: 0 },
+        { id: 'pension2', name: '개인연금 2', dc: false, total: 90 * M, anse: 18 * M, dcRaw: 0 },
+        { id: 'irp', name: 'IRP', dc: false, total: 70 * M, anse: 14 * M, dcRaw: 0 },
+      ] },
+      { who: 'wife', baseYear: 2032, dcEarnedManwon: 0, auto: { pp1Ids: [], pp2Ids: ['wife_pension1'] }, accounts: [
+        { id: 'wife_pension1', name: '배우자 개인연금 1', dc: false, total: 110 * M, anse: 20 * M, dcRaw: 0 },
+      ] },
+    ],
+  };
 }

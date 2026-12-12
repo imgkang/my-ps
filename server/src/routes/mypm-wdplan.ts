@@ -7,6 +7,10 @@
 //                          { op:'scenSave', name, overIdx? }                    현재 설정을 시나리오로 저장(새로/덮어쓰기)
 //                          { op:'scenLoad'|'scenDelete', idx, name }            불러오기(가정·인출설정·적립계획) / 삭제
 //                          { op:'scenRename', idx, name, newName } · { op:'scenMove', idx, name, dir:-1|1 }
+//                          settings 에 retireAge?, basicWithdraw?(백만원/계좌/년), myAutoConsolidate?, wifeAutoConsolidate? (웹 인출설정 창)
+//                          { op:'consApply', my?:{pp1Ids, pp1AnseMv}, wife?:{…} } 계좌 통합 가상 적용 · { op:'consClear' } 해제
+//                          { op:'dcEarned', who, manwon }                       DC 중 근로소득 처리액(IRP 이전 불가)
+//   GET  /api/mypm/wdcons       → 계좌 통합 화면(사람별 후보 계좌·자동 제안·적용값, compute/wdcons.ts)
 //   → { ok, version }
 //   POST /api/mypm/wdcompare { keys:['cur'|'0'|'1'…] (2~3개), endAge? } → 시나리오 비교(지금 잔액에서 다시 계산, 수익률 ±1·±2%p 포함)
 //
@@ -16,6 +20,7 @@ import { requireAuth, userId } from '../auth.js';
 import { simulateWithdrawalWithDrain } from '../compute/withdrawal.js';
 import { applyDrainSolved, buildWdInput, computeWdView, minPeriodStartYear, normSettings, normWdPlan, wdMaxYear } from '../compute/wdplan.js';
 import { wdYearFormulas } from '../compute/wdyear.js';
+import { wdConsBuild, wdConsView } from '../compute/wdcons.js';
 import { recomputeDerivedForUser } from '../derived-store.js';
 import { EditError, editMypm } from './mypm-edit.js';
 import { ctxFor, derivedInfo, ensureShape, newCtx, readMypm } from './mypm-plan.js';
@@ -141,6 +146,13 @@ export default async function mypmWdPlanRoutes(app: FastifyInstance) {
     return { dataVersion: version, ...computeWdView(ctxFor(uid, mypm), mypm), scenarios: scenarioViews(mypm), scenBase: scenBaseOf(mypm) };
   });
 
+  // 계좌 통합(가상) 화면
+  app.get('/api/mypm/wdcons', async (req) => {
+    const uid = userId(req);
+    const { version, mypm } = readMypm(uid);
+    return { dataVersion: version, ...wdConsView(ctxFor(uid, mypm), mypm) };
+  });
+
   // 선택한 해의 항목별 계산식 설명 (앱 「자세히」)
   app.get('/api/mypm/wdyear', async (req, reply) => {
     const uid = userId(req);
@@ -178,7 +190,7 @@ export default async function mypmWdPlanRoutes(app: FastifyInstance) {
     const uid = userId(req);
     const b = (req.body || {}) as any;
     const op = String(b.op || '');
-    if (!['settings', 'periods', 'income', 'housing', ...SCEN_OPS].includes(op)) return reply.code(400).send({ error: '알 수 없는 요청이에요' });
+    if (!['settings', 'periods', 'income', 'housing', 'consApply', 'consClear', 'dcEarned', ...SCEN_OPS].includes(op)) return reply.code(400).send({ error: '알 수 없는 요청이에요' });
     const { values, xirr } = derivedInfo(uid);
     try {
       const { version, result } = editMypm(uid, (m) => {
@@ -265,7 +277,36 @@ export default async function mypmWdPlanRoutes(app: FastifyInstance) {
             wp.publicPensionMode = b.pensionMode;
             for (const p of wp.periods || []) p.publicPensionMode = b.pensionMode;
           }
+          // 웹 인출설정 창 (applyWdSettings)
+          if (b.retireAge != null) {
+            const v = Math.round(num(b.retireAge));
+            if (!(v >= 40 && v <= 90)) throw new EditError(400, '그래프 시작 나이는 40~90세 사이로 입력해 주세요');
+            wp.retireAge = v;
+          }
+          if (b.basicWithdraw != null) {
+            const v = num(b.basicWithdraw);
+            if (!(v >= 0 && v <= 1000)) throw new EditError(400, '기본인출액은 0~1,000백만원 사이로 입력해 주세요');
+            wp.basicWithdraw = v;
+          }
+          if (typeof b.myAutoConsolidate === 'boolean') wp.myAutoConsolidate = b.myAutoConsolidate;
+          if (typeof b.wifeAutoConsolidate === 'boolean') wp.wifeAutoConsolidate = b.wifeAutoConsolidate;
+          // 통합 사용을 끄면 계좌 통합의 '가상 적용'도 해제 (웹과 같이 토글이 통합 여부의 기준)
+          if (m.wdConsolidated && (!wp.myAutoConsolidate || (m.appSettings?.hasWife && !wp.wifeAutoConsolidate))) delete m.wdConsolidated;
           wdChanged = true;
+        } else if (op === 'consApply') {
+          const pick = (x: any) => (x && typeof x === 'object' ? { pp1Ids: Array.isArray(x.pp1Ids) ? x.pp1Ids.map(String) : [], pp1AnseMv: num(x.pp1AnseMv) || 0 } : undefined);
+          const res = wdConsBuild(newCtx(uid, m, values, xirr), m, { my: pick(b.my), wife: pick(b.wife) });
+          if (!res) throw new EditError(400, '인출 구간1 시작연도를 먼저 설정해 주세요');
+          m.wdConsolidated = res;
+          // 가상 적용 = 통합 사용 (인출설정의 연금계좌통합도 켬)
+          m.wdPlan = { ...raw, myAutoConsolidate: true, ...(m.appSettings?.hasWife ? { wifeAutoConsolidate: true } : {}) };
+        } else if (op === 'consClear') {
+          delete m.wdConsolidated;
+        } else if (op === 'dcEarned') {
+          const who = b.who === 'wife' ? 'wife' : 'my';
+          const v = Math.round(num(b.manwon));
+          if (!(v >= 0 && v <= 1_000_000)) throw new EditError(400, '근로소득 처리액을 확인해 주세요');
+          m.wdPlan = { ...raw, dcEarned: { ...(raw.dcEarned || {}), [who]: v } };
         } else if (op === 'periods') {
           wp.periods = readPeriods(b.periods, wp, s, cy);
           if (wp.periods[0]?.startYear) wp.startYear = wp.periods[0].startYear;
@@ -308,6 +349,10 @@ export default async function mypmWdPlanRoutes(app: FastifyInstance) {
             if (b.inflation != null) next.inflation = wp.inflation;
             if (b.endAge != null) next.endAge = wp.endAge;
             if (b.pensionMode === 'include' || b.pensionMode === 'add') { next.publicPensionMode = wp.publicPensionMode; next.periods = wp.periods; }
+            if (b.retireAge != null) next.retireAge = wp.retireAge;
+            if (b.basicWithdraw != null) next.basicWithdraw = wp.basicWithdraw;
+            if (typeof b.myAutoConsolidate === 'boolean') next.myAutoConsolidate = wp.myAutoConsolidate;
+            if (typeof b.wifeAutoConsolidate === 'boolean') next.wifeAutoConsolidate = wp.wifeAutoConsolidate;
           } else { next.periods = wp.periods; next.startYear = wp.startYear; }
           if (!raw._v2) next.periods = wp.periods;   // 구버전 금액 단위를 바꿔 읽었으면 바꾼 값으로 저장
           m.wdPlan = next;
