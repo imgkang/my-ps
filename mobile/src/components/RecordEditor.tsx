@@ -1,6 +1,7 @@
 // 계좌기록 추가·수정 시트 — 날짜 + 계좌별 평가액. 저장은 서버(/api/mypm/records)가 한 건 반영
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert } from '@/lib/alert';
 import * as Haptics from 'expo-haptics';
 import { accName } from '@/lib/accounts';
 import { api, AuthError, type AppSettings, type RecRow } from '@/lib/api';

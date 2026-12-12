@@ -3,7 +3,8 @@
 //   기타 배당: 메모 + 계좌별 금액(마이너스 가능), 「현금에 반영 안 함」 선택
 // 저장은 서버(/api/mypm/dividends)가 한 건 반영하고, 계좌 현금·거래내역도 함께 바꾼다
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { Alert } from '@/lib/alert';
 import * as Haptics from 'expo-haptics';
 import { accName } from '@/lib/accounts';
 import { api, AuthError, type AppSettings, type DivRecordView, type Holding } from '@/lib/api';
@@ -20,9 +21,13 @@ const signWon = (n: number) => (n > 0 ? '+' : n < 0 ? '−' : '') + won(Math.abs
 
 interface Row { code: string; name: string }
 
-export function DividendEditor({ visible, rec, accIds, holdings, settings, onClose, onSaved }: {
+// 새 기록 초안(예상 배당을 「수정해서 기록」할 때) — 날짜·종목별 주당·계좌별 수량을 미리 채움
+export interface DivDraft { date: string; perShare: Record<string, number>; shares: Record<string, Record<string, number>> }
+
+export function DividendEditor({ visible, rec, draft, accIds, holdings, settings, onClose, onSaved }: {
   visible: boolean;
   rec: DivRecordView | null; // null 이면 새 기록
+  draft?: DivDraft | null;
   accIds: string[];          // 활성 계좌
   holdings: Holding[];
   settings: AppSettings;
@@ -47,26 +52,26 @@ export function DividendEditor({ visible, rec, accIds, holdings, settings, onClo
     const out: Row[] = holdings
       .filter((h) => accIds.some((a) => (Number(h.accounts?.[a]?.qty) || 0) > 0))
       .map((h) => ({ code: h.code, name: h.name || h.code }));
-    for (const code of Object.keys(rec?.shares ?? {}).concat(rec?.items.map((i) => i.code) ?? [])) {
+    for (const code of Object.keys(rec?.shares ?? {}).concat(rec?.items.map((i) => i.code) ?? [], Object.keys(draft?.perShare ?? {}))) {
       if (!out.some((r) => r.code === code)) out.push({ code, name: rec?.items.find((i) => i.code === code)?.name || holdings.find((h) => h.code === code)?.name || code });
     }
     return out;
-  }, [holdings, accIds, rec]);
+  }, [holdings, accIds, rec, draft]);
 
   useEffect(() => {
     if (!visible) return;
     setBusy(false);
     setOpen(new Set());
-    setDate(rec ? (rec.date.length === 10 ? rec.date : rec.date + '-01') : today());
+    setDate(rec ? (rec.date.length === 10 ? rec.date : rec.date + '-01') : draft?.date ?? today());
     setKind(rec?.misc ? 'misc' : 'stock');
     const p: Record<string, string> = {};
     const sh: Record<string, Record<string, string>> = {};
     for (const r of rows) {
-      const stored = rec?.shares[r.code];
+      const stored = rec ? rec.shares[r.code] : draft?.shares[r.code];
       sh[r.code] = stored
         ? Object.fromEntries(Object.entries(stored).map(([a, q]) => [a, String(q)]))
         : Object.fromEntries(accIds.map((a) => [a, String(curQty(r.code, a))]));
-      let v = rec?.perShare[r.code];
+      let v = rec ? rec.perShare[r.code] : draft?.perShare[r.code];
       if (v == null && rec && !rec.misc) { // 구버전 기록: 금액 ÷ 지금 수량으로 추정 (웹과 동일)
         const amt = rec.items.find((i) => i.code === r.code)?.amt ?? 0;
         const q = accIds.reduce((s, a) => s + curQty(r.code, a), 0);
@@ -80,7 +85,7 @@ export function DividendEditor({ visible, rec, accIds, holdings, settings, onClo
     setMisc(Object.fromEntries(accIds.map((a) => [a, rec?.misc && rec.accounts[a] ? String(rec.accounts[a]) : ''])));
     setSkipCash(!!rec?.skipCash);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visible, rec]);
+  }, [visible, rec, draft]);
 
   const qtySum = (code: string) => Object.values(shares[code] ?? {}).reduce((s, v) => s + (Number(v) || 0), 0);
   // 서버와 같은 계산: 계좌별 = Σ round(주당 × 수량)
@@ -178,7 +183,10 @@ export function DividendEditor({ visible, rec, accIds, holdings, settings, onClo
           </Pressable>
         </View>
         <ScrollView contentContainerStyle={{ padding: 20, gap: 18, paddingBottom: 60 }} keyboardShouldPersistTaps="handled">
-          {!rec ? (
+          {draft && !rec ? (
+            <Text style={[s.note, { color: t.accent, backgroundColor: t.accentSoft }]}>예상 배당으로 미리 채웠어요. 실제 받은 금액과 다르면 고쳐서 저장하세요.</Text>
+          ) : null}
+          {!rec && !draft ? (
             <View style={[s.seg, { backgroundColor: t.line }]}>
               {([['stock', '종목 배당'], ['misc', '기타 (이자 등)']] as const).map(([k, l]) => (
                 <Pressable key={k} onPress={() => { Haptics.selectionAsync().catch(() => {}); setKind(k); }} style={[s.segBtn, kind === k && { backgroundColor: t.card }]}>
@@ -295,6 +303,7 @@ const s = StyleSheet.create({
   head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingTop: 18, paddingBottom: 14, borderBottomWidth: StyleSheet.hairlineWidth },
   headTitle: { fontSize: 17, fontWeight: '700' },
   headBtn: { fontSize: 16, minWidth: 40 },
+  note: { fontSize: 13.5, borderRadius: 10, padding: 10, overflow: 'hidden', fontWeight: '600' },
   seg: { flexDirection: 'row', borderRadius: 10, padding: 2 },
   segBtn: { flex: 1, borderRadius: 8, paddingVertical: 8, alignItems: 'center' },
   segText: { fontSize: 14, fontWeight: '700' },

@@ -1,6 +1,7 @@
 // 입출금 추가·수정 시트 — 저장은 서버(/api/mypm/deposits)가 최신 데이터에 한 건 반영
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert } from '@/lib/alert';
 import * as Haptics from 'expo-haptics';
 import { accName, isIsaAcc, wdStartedAccs } from '@/lib/accounts';
 import { api, AuthError, type AppSettings, type Txn } from '@/lib/api';

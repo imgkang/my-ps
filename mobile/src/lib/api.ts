@@ -47,7 +47,11 @@ export interface RecRow {
 }
 export interface RecordsView { dataVersion: number; accIds: string[]; records: RecRow[]; years: RecRow[] }
 // 배당기록(서버 계산): 실제 + ETF 분배금 자료로 추정한 자동 배당(auto)
-export interface DivEntry { month: number; day: number | null; code: string; name: string; amt: number; perAcc: Record<string, number>; auto: boolean; recId?: string }
+// auto(예상)에는 「실제로 기록」 초안: ps 주당 배당금, shares 계좌별 기준일 수량
+export interface DivEntry {
+  month: number; day: number | null; code: string; name: string; amt: number; perAcc: Record<string, number>; auto: boolean; recId?: string;
+  ps?: number; shares?: Record<string, number>;
+}
 export interface DividendView {
   dataVersion: number; year: number;
   years: { year: number; total: number }[];
@@ -104,7 +108,8 @@ type DivBody =
 export type DividendEdit =
   | ({ op: 'add'; date: string } & DivBody)
   | ({ op: 'update'; id: string; date: string } & DivBody)
-  | { op: 'delete'; id: string };
+  | { op: 'delete'; id: string }
+  | { op: 'confirm'; year: number; month: number; code: string }; // 예상 배당을 그대로 실제 기록으로
 export interface DividendEditResult { ok: true; version: number; id: string; negative: { accId: string; cash: number }[] }
 
 async function post<T>(path: string, token: string, body: unknown): Promise<T> {

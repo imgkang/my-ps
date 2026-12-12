@@ -18,6 +18,10 @@ import { db } from '../db.js';
 import { requireAuth, userId } from '../auth.js';
 import { activeAccountIds } from '../compute/derived.js';
 import { recomputeDerivedForUser } from '../derived-store.js';
+import { autoEstimateFor, etfIndex } from '../compute/dividends.js';
+import { resolve } from 'node:path';
+
+const ETF_PATH = resolve(process.cwd(), '..', 'etf_distributions.json'); // 서버는 server/ 에서 실행
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const BASE_ACC = new Set(['dc', 'pension1', 'pension2', 'irp', 'isa', 'wife_dc', 'wife_pension1', 'wife_pension2', 'wife_irp', 'wife_isa']);
@@ -110,6 +114,8 @@ export default async function mypmEditRoutes(app: FastifyInstance) {
   //   종목 배당: { op:'add'|'update', id?, date, stocksPerShare:{코드: 주당원}, stocksShares:{코드:{계좌id: 수량}} }
   //   기타 배당: { op:'add'|'update', id?, date, misc:{ memo, accounts:{계좌id: 원} }, skipCash? }
   //   삭제:      { op:'delete', id }
+  //   자동 추정 확정: { op:'confirm', year, month, code } — ETF 분배금 자료로 추정한 그 종목·월을 실제 기록으로 저장
+  //                  (웹 confirmAutoDividend 와 같은 값: 주당 = 추정액 ÷ 기준일 수량, 계좌별 수량 = 기준일 수량)
   //   함께 바뀌는 것: 계좌 현금(cashAccounts) ± 배당금, 거래내역(cashAdjRecords)의 '배당입력(자동)' 기록(divId)
   //   (기타 배당의 skipCash=true 는 현금·거래내역을 건드리지 않음)
   //   → { ok, version, id?, negative:[{accId, cash}] }  (반영 후 현금이 마이너스가 된 계좌)
@@ -117,7 +123,7 @@ export default async function mypmEditRoutes(app: FastifyInstance) {
     const uid = userId(req);
     const b = (req.body || {}) as any;
     const op = String(b.op || '');
-    if (!['add', 'update', 'delete'].includes(op)) return reply.code(400).send({ error: '알 수 없는 요청이에요' });
+    if (!['add', 'update', 'delete', 'confirm'].includes(op)) return reply.code(400).send({ error: '알 수 없는 요청이에요' });
     try {
       const { version, result } = editMypm(uid, (m) => {
         m.dividendRecords = Array.isArray(m.dividendRecords) ? m.dividendRecords : [];
@@ -146,6 +152,25 @@ export default async function mypmEditRoutes(app: FastifyInstance) {
         };
         const removeAdj = (divId: string) => { m.cashAdjRecords = m.cashAdjRecords.filter((r: any) => r.divId !== divId); };
         const negative = () => [...touched].filter((a) => (Number(cash[a]) || 0) < 0).map((accId) => ({ accId, cash: Number(cash[accId]) || 0 }));
+
+        if (op === 'confirm') {
+          const year = Number(b.year), month = Number(b.month), code = String(b.code || '');
+          if (!(year >= 2000 && year <= 2100) || !(month >= 1 && month <= 12) || !code) throw new EditError(400, '확정할 배당을 찾을 수 없어요');
+          const est = autoEstimateFor(m, etfIndex(ETF_PATH), year, month, code);
+          if (est === 'exists') throw new EditError(409, '이미 실제 기록이 있는 배당이에요');
+          if (!est) throw new EditError(404, '확정할 예상 배당이 없어요');
+          const hasAcc = Object.keys(est.shares).length > 0;
+          const accounts: Record<string, number> = {};
+          if (hasAcc) for (const [a, q] of Object.entries(est.shares)) accounts[a] = Math.round(est.ps * q);
+          const recId = String(Date.now()) + Math.floor(Math.random() * 1000);
+          recs.push({
+            id: recId, year, month, day: est.day,
+            stocksPerShare: { [code]: est.ps }, stocksShares: { [code]: hasAcc ? est.shares : est.qtyTot }, accounts,
+          });
+          applyCash(accounts, +1);
+          pushAdj(recId, `${year}-${String(month).padStart(2, '0')}-${String(est.day).padStart(2, '0')}`, accounts);
+          return { id: recId, negative: negative() };
+        }
 
         const id = String(b.id || '');
         const idx = op === 'add' ? -1 : recs.findIndex((r) => String(r.id) === id);
