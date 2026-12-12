@@ -132,6 +132,9 @@ export interface WithdrawalInput {
   wifePension: PersonPension;
   housing?: HousingPensionCfg;
   health?: HealthInsCfg;
+  // 인출기록(앱): 확정한 달의 실제 인출액. [연도] → { n: 확정한 달 수, acc: 계좌별 실제 인출 합계(원) }
+  //   그해 계좌별 인출 = 실제 합계 + 계획 인출 × (12 − n)/12 — 남은 달은 계획대로 꺼낸다고 본다
+  actuals?: Record<string, { n: number; acc: Record<string, number> }>;
 }
 
 export interface YearWithdrawal {
@@ -169,6 +172,7 @@ export interface WithdrawalResult {
   lateStart?: Record<string, { year: number; state: AccState }>;
   debug?: string[];
   drainSolved?: DrainSolved[];
+  planned?: Record<string, Record<string, number>>;   // 인출기록이 있는 해: 기록 반영 전 계획 인출(계좌별 원)
 }
 
 export interface DrainSolved {
@@ -219,6 +223,7 @@ export function simulateWithdrawal(input: WithdrawalInput): WithdrawalResult {
   for (const accId of allAccIds) state[accId] = { ...initState[accId] };
 
   const withdrawals: Record<string, Record<string, YearWithdrawal>> = {};
+  const planned: Record<string, Record<string, number>> = {};
   const balances: Record<string, Record<string, AccState> | null> = {};
   const summary: Record<string, YearSummary> = {};
 
@@ -672,6 +677,38 @@ export function simulateWithdrawal(input: WithdrawalInput): WithdrawalResult {
       }
     }
 
+    // 5. 인출기록 반영: 확정한 달은 실제 인출액, 남은 달은 계획(위에서 계산한 계좌별 인출)의 비율만큼.
+    //    한 계좌 안에서는 세법 순서(안세공 → 퇴직원금 → 과세분)로 빠져나간다고 보고 세금을 다시 낸다.
+    const act = input.actuals?.[String(yr)];
+    if (act && act.n > 0 && yr >= startYear) {
+      const plan: Record<string, number> = {};
+      for (const id of allAccIds) { const w = withdrawals[yr][id]; plan[id] = w.anseOut + w.dcOut + w.regularOut; }
+      planned[yr] = plan;
+      const restN = Math.max(0, 12 - Math.min(12, act.n));
+      for (const id of allAccIds) state[id] = { ..._snap[id] };
+      for (const id of allAccIds) withdrawals[yr][id] = { anseOut: 0, dcOut: 0, regularOut: 0, pensionTax: 0 };
+      totalRT = 0; totalPT = 0;
+      const wifeSet = new Set(getActiveWifeAccIds());
+      let myU = 0, wifeU = 0;
+      for (const id of allAccIds) {
+        const want = Math.max(0, (act.acc[id] || 0) + plan[id] * restN / 12);
+        if (want <= 0) continue;
+        const st = state[id], w = withdrawals[yr][id];
+        let rem = want;
+        const a = Math.min(Math.max(0, st.anse), rem); w.anseOut += a; st.anse -= a; st.total -= a; rem -= a;
+        const d = Math.min(Math.max(0, st.dcPrincipal || 0), rem); w.dcOut += d; st.dcPrincipal -= d; st.total -= d; rem -= d; totalRT += d * rTR;
+        const g = Math.min(Math.max(0, st.regular), rem);
+        if (g > 0) {
+          const pt = g * getPTR((id.startsWith('wife_') || wifeExtraSet.has(id)) ? wifeBY : myBY, yr);
+          w.regularOut += g; w.pensionTax = pt; st.regular -= g; st.total -= g; totalPT += pt; rem -= g;
+        }
+        if (rem > 1) { if (wifeSet.has(id)) wifeU += rem; else myU += rem; }
+      }
+      applyPensionTaxThreshold(myWithdrawIds);
+      applyPensionTaxThreshold(getActiveWifeAccIds());
+      myUnmet = myU; wifeUnmet = wifeU;
+    }
+
     const totalPriv = allAccIds.reduce((s, id) =>
       s + withdrawals[yr][id].anseOut + withdrawals[yr][id].dcOut + withdrawals[yr][id].regularOut, 0);
     const npTax = myPubTax + wifePubTax;
@@ -700,7 +737,7 @@ export function simulateWithdrawal(input: WithdrawalInput): WithdrawalResult {
     for (const accId of allAccIds) balances[yr]![accId] = { ...state[accId] };
   }
 
-  return { years, withdrawals, balances, summary, initState, allAccIds, startYear, wifeExtraIds, lateStart: input.lateStart, debug };
+  return { years, withdrawals, balances, summary, initState, allAccIds, startYear, wifeExtraIds, lateStart: input.lateStart, debug, planned };
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

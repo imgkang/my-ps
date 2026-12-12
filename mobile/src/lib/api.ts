@@ -1,6 +1,6 @@
 // 백엔드 API 클라이언트 — 앱은 서버가 계산한 결과만 받아 표시한다(계산식은 서버 전용).
 import { API_BASE } from './config';
-import { demoAnnual, demoBundle, demoDerived, demoDividends, demoEditCash, demoEditDeposit, demoEditPlan, demoEditWd, demoMe, demoWdCompare, demoWithdrawal, demoWdYear, demoWdCons, demoRecords, isDemo } from './demo';
+import { demoAnnual, demoBundle, demoDerived, demoDividends, demoEditCash, demoEditDeposit, demoEditPlan, demoEditWd, demoMe, demoWdCompare, demoWithdrawal, demoWdYear, demoWdCons, demoWdRec, demoRecords, isDemo } from './demo';
 
 export class AuthError extends Error {}
 
@@ -100,6 +100,7 @@ function demoResponse(path: string): unknown {
   if (path === '/api/mypm/annual') return demoAnnual();
   if (path === '/api/mypm/withdrawal') return demoWithdrawal();
   if (path === '/api/mypm/wdcons') return demoWdCons();
+  if (path === '/api/mypm/wdrec') return demoWdRec();
   if (path.startsWith('/api/mypm/wdyear')) return demoWdYear(Number(new URLSearchParams(path.split('?')[1] || '').get('y')));
   if (path.startsWith('/api/mypm/records')) return demoRecords(new URLSearchParams(path.split('?')[1] || '').get('acc'));
   throw new Error('미리보기 모드에서는 쓸 수 없는 기능이에요');
@@ -206,6 +207,7 @@ export interface WdYearRow {
   myPub: number; wifePub: number; housing: number; priv: number; inc: number;
   retireTax: number; pensionTax: number; npTax: number; health: number; healthDep: boolean;
   target: number; shortfall: number; myUnmet: number; wifeUnmet: number; infl: number; // infl: 올해 대비 물가 배수(현재가치 환산용)
+  rec?: number; plan?: Record<string, number> | null;   // 인출기록으로 확정한 달 수 · 기록 반영 전 계좌별 계획 인출(원)
 }
 export interface WdMetrics {
   totalWithdraw: number; totalTax: number; finalBalance: number; pvBalance: number; // 백만원
@@ -265,7 +267,24 @@ export type WdEdit =
   | { op: 'scenSave'; name?: string; overIdx?: number; overName?: string }
   | { op: 'scenLoad' | 'scenDelete'; idx: number; name: string }
   | { op: 'scenRename'; idx: number; name: string; newName: string }
-  | { op: 'scenMove'; idx: number; name: string; dir: -1 | 1 };
+  | { op: 'scenMove'; idx: number; name: string; dir: -1 | 1 }
+  | { op: 'recConfirm'; ym: string; acc: Record<string, number> }   // 인출기록: 그달 실제 인출액(만원) 확정
+  | { op: 'recDelete'; ym: string }
+  | { op: 'recDay'; day: number };
+
+// 인출기록 (서버 compute/wdrec.ts) — 금액은 모두 원
+export interface WdRecAcc { id: string; name: string; color: string; who: 'my' | 'wife' }
+export interface WdRecMonth {
+  m: number; ym: string; date: string; status: 'done' | 'due' | 'future';
+  plan: Record<string, number>; planTotal: number; act: Record<string, number> | null; actTotal: number; at: string | null;
+}
+export interface WdRecYear { y: number; myAge: number | null; planYear: number; actYear: number; planDone: number; done: number; months: WdRecMonth[] }
+export interface WdRecView {
+  ready: boolean; message?: string; today: string; day: number; startYear: number; currentYear: number;
+  accounts: WdRecAcc[]; years: WdRecYear[];
+  total: { act: number; planDone: number; months: number; firstYm: string | null };
+  due: string[]; next: { ym: string; date: string; plan: Record<string, number>; planTotal: number } | null;
+}
 
 async function post<T>(path: string, token: string, body: unknown): Promise<T> {
   const res = await fetch(API_BASE + path, {
@@ -309,6 +328,7 @@ export const api = {
       : post<IsaPreview>('/api/mypm/annual/isa-preview', t, { plan, isaTransfer }),
   withdrawal: (t: string) => request<WdView>('/api/mypm/withdrawal', t),
   wdCons: (t: string) => request<WdConsView>('/api/mypm/wdcons', t),
+  wdRec: (t: string) => request<WdRecView>('/api/mypm/wdrec', t),
   wdYear: (t: string, y: number) => request<WdYearFx>(`/api/mypm/wdyear?y=${y}`, t),
   wdCompare: (t: string, keys: string[], endAge?: number | null) =>
     (isDemo(t) ? Promise.resolve(demoWdCompare(keys, endAge)) : post<{ items: WdCmpItem[] }>('/api/mypm/wdcompare', t, { keys, endAge: endAge ?? null })),

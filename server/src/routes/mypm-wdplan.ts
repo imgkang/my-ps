@@ -10,6 +10,9 @@
 //                          settings 에 retireAge?, basicWithdraw?(백만원/계좌/년), myAutoConsolidate?, wifeAutoConsolidate? (웹 인출설정 창)
 //                          { op:'consApply', my?:{pp1Ids, pp1AnseMv}, wife?:{…} } 계좌 통합 가상 적용 · { op:'consClear' } 해제
 //                          { op:'dcEarned', who, manwon }                       DC 중 근로소득 처리액(IRP 이전 불가)
+//                          { op:'recConfirm', ym:'YYYY-MM', acc:{ [accId]: 만원 } } 인출기록 그달 확정(실제 인출액)
+//                          { op:'recDelete', ym } 확정 취소 · { op:'recDay', day:1~28 } 매월 인출일
+//   GET  /api/mypm/wdrec        → 인출기록 화면(연도·월별 계획 대비 실제, compute/wdrec.ts)
 //   GET  /api/mypm/wdcons       → 계좌 통합 화면(사람별 후보 계좌·자동 제안·적용값, compute/wdcons.ts)
 //   → { ok, version }
 //   POST /api/mypm/wdcompare { keys:['cur'|'0'|'1'…] (2~3개), endAge? } → 시나리오 비교(지금 잔액에서 다시 계산, 수익률 ±1·±2%p 포함)
@@ -21,6 +24,7 @@ import { simulateWithdrawalWithDrain } from '../compute/withdrawal.js';
 import { applyDrainSolved, buildWdInput, computeWdView, minPeriodStartYear, normSettings, normWdPlan, wdMaxYear } from '../compute/wdplan.js';
 import { wdYearFormulas } from '../compute/wdyear.js';
 import { wdConsBuild, wdConsView } from '../compute/wdcons.js';
+import { wdRecView } from '../compute/wdrec.js';
 import { recomputeDerivedForUser } from '../derived-store.js';
 import { EditError, editMypm } from './mypm-edit.js';
 import { ctxFor, derivedInfo, ensureShape, newCtx, readMypm } from './mypm-plan.js';
@@ -146,6 +150,13 @@ export default async function mypmWdPlanRoutes(app: FastifyInstance) {
     return { dataVersion: version, ...computeWdView(ctxFor(uid, mypm), mypm), scenarios: scenarioViews(mypm), scenBase: scenBaseOf(mypm) };
   });
 
+  // 인출기록 화면
+  app.get('/api/mypm/wdrec', async (req) => {
+    const uid = userId(req);
+    const { version, mypm } = readMypm(uid);
+    return { dataVersion: version, ...wdRecView(ctxFor(uid, mypm), mypm) };
+  });
+
   // 계좌 통합(가상) 화면
   app.get('/api/mypm/wdcons', async (req) => {
     const uid = userId(req);
@@ -190,7 +201,7 @@ export default async function mypmWdPlanRoutes(app: FastifyInstance) {
     const uid = userId(req);
     const b = (req.body || {}) as any;
     const op = String(b.op || '');
-    if (!['settings', 'periods', 'income', 'housing', 'consApply', 'consClear', 'dcEarned', ...SCEN_OPS].includes(op)) return reply.code(400).send({ error: '알 수 없는 요청이에요' });
+    if (!['settings', 'periods', 'income', 'housing', 'consApply', 'consClear', 'dcEarned', 'recConfirm', 'recDelete', 'recDay', ...SCEN_OPS].includes(op)) return reply.code(400).send({ error: '알 수 없는 요청이에요' });
     const { values, xirr } = derivedInfo(uid);
     try {
       const { version, result } = editMypm(uid, (m) => {
@@ -307,6 +318,31 @@ export default async function mypmWdPlanRoutes(app: FastifyInstance) {
           const v = Math.round(num(b.manwon));
           if (!(v >= 0 && v <= 1_000_000)) throw new EditError(400, '근로소득 처리액을 확인해 주세요');
           m.wdPlan = { ...raw, dcEarned: { ...(raw.dcEarned || {}), [who]: v } };
+        } else if (op === 'recConfirm' || op === 'recDelete' || op === 'recDay') {
+          const r = m.wdRecords && typeof m.wdRecords === 'object' ? m.wdRecords : (m.wdRecords = {});
+          if (!r.months || typeof r.months !== 'object') r.months = {};
+          if (op === 'recDay') {
+            const d = Math.round(num(b.day));
+            if (!(d >= 1 && d <= 28)) throw new EditError(400, '인출일은 1~28일 중에서 골라 주세요');
+            r.day = d;
+          } else {
+            const ym = String(b.ym || '');
+            if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(ym)) throw new EditError(400, '달을 확인해 주세요');
+            if (op === 'recDelete') delete r.months[ym];
+            else {
+              const now = new Date();
+              const curYm = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+              if (ym > curYm) throw new EditError(400, '아직 오지 않은 달은 확정할 수 없어요');
+              if (Number(ym.slice(0, 4)) < (Number(wp.startYear) || 9999)) throw new EditError(400, '인출 시작 전의 달이에요');
+              const acc: Record<string, number> = {};
+              for (const [id, v] of Object.entries(b.acc && typeof b.acc === 'object' ? b.acc : {})) {
+                const n = num(v);
+                if (!(n >= 0 && n <= 1_000_000)) throw new EditError(400, '인출액을 확인해 주세요');
+                if (n > 0) acc[String(id).slice(0, 60)] = Math.round(n * 10000);
+              }
+              r.months[ym] = { at: new Date().toISOString(), acc };
+            }
+          }
         } else if (op === 'periods') {
           wp.periods = readPeriods(b.periods, wp, s, cy);
           if (wp.periods[0]?.startYear) wp.startYear = wp.periods[0].startYear;
